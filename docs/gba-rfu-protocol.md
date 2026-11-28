@@ -38,8 +38,6 @@ The game still waits for the other endpoint at steps such as identity and trade 
 | Japanese Emerald | The core recognizes game code `BPEJ`; synthetic startup and reset tests pass. | Actual Japanese Emerald link play. |
 | Automated checks | Two emulated GBA systems exchange test data to check ordering, delay, retries, queues and some reset cases. | Whether the commercial game completes a connection, trade or battle. |
 
-Automated tests schedule events in service ticks, not milliseconds. Their results cannot be converted into an RTT limit or the game's real timeout budget. Other completed and outstanding checks are listed above.
-
 ## Protocol details
 
 For the game's commands, data formats, acknowledgements and synthetic-test scope, see the [RFU protocol details](gba-rfu-protocol-details.md).
