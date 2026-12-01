@@ -14,36 +14,11 @@ tradeoffs in both a nearby source comment and the relevant design/evidence
 document; a focused test should protect the chosen behavior. Compatibility
 claims remain bounded by the ROMs and scenarios actually tested.
 
-## Next project goals — recommended working order (2026-11-12)
+## Project direction
 
-The public-release milestone is complete. The next goals are:
-
-This was the broad priority order recorded on 2026-11-12. The later GBA
-cross-device route and its dated one-week plan below supersede it for current
-Pokémon-link work; the other goals are not scheduled in the current week.
-
-1. **Add targeted end-to-end homebrew tests.** Select clearly licensed GBA
-   homebrew only where it closes a specific gap in the existing suite. Avoid
-   an open-ended ROM hunt. The 2026-11-10 OBJ Y-boundary regression is the
-   current example of a focused, pixel-exact test.
-2. **Write emulator-development articles and personal notes.** Keep them
-   useful as future reference and as a public presentation of the work.
-   Simplify code when a concrete explanation benefits from it; a broad
-   architecture rewrite is not a prerequisite.
-3. **Support local Pokémon link trading and battles.** This stays lower because
-   the primary use is single-player and the link feature is occasional, while
-   it needs a dual-system session and frontend integration. If an immediate
-   trading/battle need appears, move it ahead of goals 1–2. The bounded target
-   is two local GB systems and Pokémon exchange/battle flows; remote network
-   play is outside scope. RetroArch cores demonstrate dual-system sessions
-   through libretro subsystems: see the
-   [SameBoy](https://docs.libretro.com/library/sameboy/) and
-   [Gearboy](https://docs.libretro.com/library/gearboy/) guides. Focused link
-   tests are part of that milestone.
-
-The order favors the repository's current single-player use and bounded
-improvements with clear evidence. It is a working priority, not a commitment
-to implement every item before revisiting scope.
+Targeted homebrew tests cover identified compatibility gaps. Game-specific
+link support starts with profiles that have reproducible evidence. The
+project also documents emulator design and compatibility decisions.
 
 ### Milestone 1 — public repository (complete 2026-11-11)
 
@@ -78,160 +53,41 @@ Original two-system tests cover NI identity,
 local adapter IDs, delayed traffic/credit, retries and immutable packet
 snapshots. These tests do not establish general game or WAN compatibility.
 Reset/reconnect races, recovery and measured network timeout budgets remain
-open and are outside this week's scope; see the
-[RFU design and reproducible test scope](gba-rfu-protocol.md).
+open. See the [RFU design and reproducible test scope](gba-rfu-protocol.md).
 Commercial-game session records remain private. GBA save states remain deferred.
 
 The [Pokémon cable experiment](gba-pokemon-cable.md) adds an explicit device
 choice and a buffered English Emerald protocol profile. Component and frontend
 contracts are tested; bounded cross-device LAN and relay trade observations
 are recorded in that document. WAN behavior remains experimental. Repeated
-delayed sessions, reconnect and battle checks are deferred beyond the current
-week; see the schedule below. The
+delayed sessions, reconnect and Cable battle coverage remain open. The
 [cable investigation](gba-pokemon-cable.md#latency-and-deferred-investigation)
 describes the current handshake, fixed-delay tests and open performance work.
 
 The async RFU frontend has a bounded English Emerald trade checkpoint with
 fixed LAN delay and substantially reduced stutter. Ubuntu input responsiveness
-remains to be investigated later, outside this week's scope. Keep latency
-optimization separate from data integrity and callback/barrier correctness. See the
-[canonical scope and evidence](gba-rfu-protocol.md#scope-and-evidence).
+remains unverified. See the [RFU validation results](gba-rfu-protocol.md#current-validation-results).
 
-### Current one-week plan — 2026-11-24 through 2026-11-30
+### Link validation results and acceptance criteria
 
-This schedule narrows the broader link-validation roadmap for this week. It
-does not change the eventual acceptance gates.
+English Emerald Wireless Adapter tests have recorded a LAN trade and a relay
+trade with each player's own post-trade save independently reopened offline.
+Colosseum Single Battle has completed over LAN and relay. The reversed-role
+relay run did not capture formal Win/Loss screens. See the
+[player guide](gba-link-play.md) and [RFU validation results](gba-rfu-protocol.md#current-validation-results).
 
-1. **Complete (2026-11-24):** Both isolated saves from the distinct-trainer
-   English Emerald Wireless Adapter LAN trade were closed and independently
-   reopened offline. In-game Continue showed each original trainer profile,
-   and each party screen showed the post-trade party. The exchanged-save files,
-   ROM, screenshots and logs remain private.
-2. **Complete:** Align the player guide and RFU/cable evidence documents with
-   this roadmap and the verified scope.
-3. **Pending (requested 2026-11-24):** Run one bounded English Emerald
-   Wireless Adapter LAN trade with different species, including a received
-   Haunter or Kadabra that should evolve on one endpoint while the other
-   endpoint receives a non-evolving Pokémon. Use fresh isolated save copies;
-   check both endpoints through evolution, saving, normal exit and independent
-   offline reload. Keep the ROM and original saves unchanged. This is an
-   exploratory trade-only check; it does not pass or skip the later LAN battle
-   or varied-save acceptance gates.
-
-Limited Wireless Adapter LAN and relay single-battle observations are recorded
-in the [RFU design notes](gba-rfu-protocol.md). The user confirmed both saves
-reopened offline with the expected relay trade results. The broader acceptance
-gates below remain open.
-
-### Link documentation, maintainability and validation
-
-Prioritize a dependable English Emerald Wireless Adapter experience over
-optimizing cable WAN latency. Keep cable usable for the validated Emerald
-scope; investigate Ruby and Sapphire separately, since those games require a
-cable and the current network profile does not support them. RFU or cable
-support for other games and languages needs its own evidence.
-
-Work in small, independently reviewable changes:
-
-1. **Clarify player-facing support.** Document device selection, supported
-   game versions, connection setup, and the practical distinction between LAN
-   and experimental relay play. Separate implementation, automated tests,
-   game checkpoints and hardware verification; link to the RFU and cable
-   evidence documents instead of duplicating status. Keep private session
-   procedures, saves and logs outside the public repository.
-2. **Make protocol documents easier to navigate.** Lead the RFU and cable
-   documents with current behavior, guest-visible compatibility decisions,
-   validation and limits. Preserve historical detail when it explains a
-   design choice; move personal operational notes out of the repository.
-3. **Improve code boundaries incrementally.** Review libretro packet
-   encoding, transport state and diagnostics for separation; then review GBA
-   cable and RFU state boundaries independently. Keep ROM-specific behavior
-   explicit. Do not combine broad file moves with protocol changes.
-4. **Protect and validate the current path.** Retain focused regressions for
-   handshake, queued data, reset and disconnect; run the appropriate suite
-   after each change. Confirm save persistence when testing trades and track
-   reconnect and repeated-session reliability separately.
-5. **Use measured evidence to decide whether to optimize.** Performance
-   improvement is not a prerequisite for the relay trial. Consider a change
-   only if the fixed-delay baseline shows that RTT increases the guest-visible
-   game wait, then test it against ordering, late packets, resets, disconnects
-   and role reversal. Do not claim general WAN or game compatibility from one
-   relay run.
-
-### Deferred link validation — LAN, saves, baseline, then relay (2026-11-24)
-
-Keep the current connection mechanism while functional acceptance is in
-progress. Use the gates below to establish reproducibility and expand the
-tested scope beyond the documented trade and battle observations.
-
-1. **Pass reproducible real socket/LAN functional acceptance.** Verify link
-   setup, a completed trade with both saves independently reopened, and a
-   battle with matching state and complementary outcomes. Record the game,
-   core revision, frontend versions, endpoint roles and procedure. Local
-   two-system execution or queued-packet simulations alone do not pass this
-   gate; acceptance applies only to the device/profile actually tested.
-2. **Check indirect save-content dependence.** After gate 1 passes, repeat
-   connection, trade and battle with multiple distinct, randomized valid test
-   saves. Vary player identity, progress and party contents to check whether
-   connection maintenance, predictions or synthesized adapter/serial behavior
-   implicitly assume particular save data. Record each save's private ID,
-   variation/seed, procedure and result, including trade persistence and
-   battle agreement. Include a trade-evolution edge case: first trade a
-   Haunter or Kadabra to a player whose offered Pokémon does not evolve, then
-   (if the isolated saves permit it) trade two evolution-triggering Pokémon.
-   Check both endpoints' evolution scenes, final species, normal save/exit and
-   independent offline reload. The asymmetric case covers the game's different
-   post-trade evolution and save/finish paths; record an error by its observed
-   phase instead of assuming a transport defect from the species alone. Fix any
-   functional failure before proceeding.
-3. **Establish a comparable fixed-delay baseline.** After gates 1–2 pass,
-   measure wall-clock time from the game's communication-start/wait message to
-   continued flow across multiple controlled, measured fixed-delay levels.
-   Use comparable saves, roles and inputs with repeated trials. Keep this
-   baseline separate from a relay session; do not add artificial delay to the
-   relay path.
-4. **Complete formal current-version RFU relay acceptance.** One exploratory
-   current-version trade was reported on 2026-11-24, but it does not replace
-   this gate. Only after gates 1–3 pass, use the actual RetroArch relay with no
-   additional fixed-delay bridge.
-   Record core revision/hash, both RetroArch versions, endpoint roles, relay
-   region/server and reported RTT, trade outcome, guest-visible waits/stutter,
-   normal exit, SRAM writes and each save's independent offline reload. A
-   first result supports only a limited observation for the tested profile;
-   it does not establish general WAN reliability. Historical v9 and v11 RFU
-   builds completed relay trades, but those runs do not satisfy this
-   current-version gate. Use this checkpoint to assess the present build as
-   the intended WAN profile. Use isolated save copies and preserve private
-   logs. Later, repeat independent sessions with roles reversed before making
-   a reliability claim. Record disconnects with their phase and keep a
-   trade-time disconnect distinct from a peer disconnect during normal
-   shutdown.
-5. **Optional matched Cable relay comparison.** If assessing whether RFU gives
-   a better experience than Link Cable, run a separate Cable relay comparison
-   with the same devices, core/frontend versions, network and relay path,
-   comparable saves, and equivalent trade/exit/reload stages. Retain repeated
-   trials and document disconnects and recovery risk. This is not a substitute
-   for the RFU gate and is not scheduled for the current week.
-6. **Consider performance changes only when justified by measurements.** A
-   measured baseline and the relay observation do not require an optimization.
-   Evaluate one only if RTT demonstrably lengthens the guest-visible wait; if
-   changed, rerun the applicable LAN, save and relay checks before accepting
-   it.
-
-Keep commercial ROMs, saves, screenshots and other game-derived artifacts
-outside the repository and CI. Public documentation may record concise,
-bounded results; repository/CI checks use original or clearly licensed assets.
-
-Ruby/Sapphire compatibility, additional languages and release packaging are
-separate follow-ups. A prerelease can describe the bounded tested scope;
-broader release claims require evidence for the advertised scenarios.
-
-Deferred frontend follow-up, outside the current week: remove unnecessary guest
-restarts when starting or cancelling a network link. Audit how the existing Wireless Adapter /
-Link Cable core option interacts with session startup. Define which mode
-changes require a reset, then check that connecting,
-cancelling and reconnecting preserve running game progress when the mode is
-unchanged. Keep this separate from RFU latency and smoothness validation.
+- Functional acceptance applies to the tested game, device, core and frontend.
+  It requires reproducible two-endpoint connection, a completed trade with
+  both saves independently reopened, and a battle with matching state and
+  complementary outcomes. Repeating the checks with different saves helps
+  establish that link behavior is independent of trainer progress and party.
+- Broader relay reliability requires repeated sessions on the current build,
+  including reversed roles. Controlled fixed-delay measurements and actual
+  relay results describe different conditions. Use measured guest-visible
+  waits to judge latency changes, and recheck functional behavior after a change.
+- Use original or clearly licensed assets for repository and CI tests. Public
+  game results describe the tested scenario and its limits. See the
+  [ROM test policy](../AGENTS.md#rom-test-policy).
 
 The bounded gameplay and Steam Deck checkpoints are complete. The intermittent
 Deck tearing report is closed for now: it did not recur in the latest Deck
@@ -276,19 +132,15 @@ M9 adds a bounded CGB gameplay and battery-SRAM regression. Broader CGB title
 compatibility remains exploratory; public regressions use original fixtures
 and licensed homebrew.
 
-Routine Steam Deck revalidation is deferred by user decision. Use macOS Steam
-RetroArch as the representative frontend for ongoing acceptance; retain the
-existing Deck results and reopen Deck checks if a platform-specific issue or a
-release target makes them necessary. Similar RetroArch behavior across
-platforms is the working assumption, not a claim that every host difference
-has been tested.
+The macOS Steam and Steam Deck results cover the frontend setups recorded
+below. Other host and frontend combinations require their own evidence.
 
 | Order | Milestone | Deliverable and exit condition |
 | --- | --- | --- |
 | M1 — complete (2026-10-28) | Meaningful game progress | The pinned Adjustris run visibly fills and clears a bottom row, then moves the next piece right. The local checker rejects an incomplete row and a post-clear piece that does not respond. See the [profile and report](homebrew-check.md#adjustris-row-clear-and-post-clear-control-check). |
 | M2 — complete (2026-10-28) | Repeatable save and resume | The default Big2Small profile completes Peanut Pathway, compares its saved 02% progress with an empty 00% slot, restores SRAM in fresh core processes, and verifies further directional input. This is runner/core evidence; the separate RetroArch disk-persistence evidence remains distinct. |
 | M3 — complete (2026-10-29) | Steam Deck playable checkpoint | Five-minute session on the hash-identified cross-compiled core; normal play, audio, and save progress after reopening the game. An intermittent tearing report remains documented; see the [session record](steam-deck-check.md). |
-| M4 — closed for now (2026-10-29) | Intermittent Steam Deck tearing | The report did not recur in the latest Deck check, and Mac testing shows no tearing. No cause or core defect was confirmed. Reopen only if it becomes reproducible; see the [diagnostic record](dmg-validation.md#yellow-intro-lightning-investigation-2026-10-29). |
+| M4 — closed for now (2026-10-29) | Intermittent Steam Deck tearing | The report did not recur in the latest Deck check, and Mac testing shows no tearing. No cause or core defect was confirmed. Reopen only if it becomes reproducible; see the [diagnostic record](dmg-validation.md#private-game-specific-visual-report-2026-10-29). |
 | Current status — complete (2026-10-29) | Personal-use DMG/libretro playable baseline | The tested Mac and Steam Deck use cases are sufficient for the current goal. This closes the current work round, not the full-emulator compatibility gap list. |
 | M5 — complete (2026-10-31) | DMG save states | Core/libretro automated checks pass. RetroArch 1.22.2 saved GB Pong, restored its scene after advancing, and accepted further directional input. The same slot restored after a full frontend relaunch. Steam Deck same-session and full-relaunch restore/control also pass by user report; installed hash and versions were not supplied. See [Mac evidence](save-states.md#macos-retroarch-acceptance-2026-10-30) and [Deck evidence](steam-deck-check.md#m5-save-state-checkpoint--user-reported-pass-2026-10-31). |
 | M6 — complete (2026-10-31) | RetroArch rewind | Existing serialization supports the bounded GB Pong Mac session: score/paddle regression, release and continued control, repeated rewind, and selected near-60 FPS observations. Deck R rewind and control after release pass in Ping Pong by user report; exact ROM/core hash, versions and measured performance were not supplied. Update the installed `.info` as well as the library; old metadata can disable rewind. See [evidence and handoff](rewind.md). |
@@ -758,7 +610,7 @@ pixel formats. All 400 callbacks passed, and a temporary negative control
 reintroducing live-frame submission failed at pixel `(0, 10)`. `make test`
 passed. See the [scoped evidence](dmg-validation.md#frame-coherence-at-the-libretro-callback-boundary-2026-10-29).
 
-The [scene investigation](dmg-validation.md#yellow-intro-lightning-investigation-2026-10-29)
+The [scene investigation](dmg-validation.md#private-game-specific-visual-report-2026-10-29)
 and [callback regression](dmg-validation.md#frame-coherence-at-the-libretro-callback-boundary-2026-10-29)
 remain as evidence. Reopen M4 only if a horizontal tear is reproducible again;
 then compare the same scene and core behavior before changing the PPU or video
@@ -782,51 +634,19 @@ These are previously recorded results, not checks rerun for this replan.
 | Gameplay | GB Pong's visible paddle movement is covered by `make test`; Big2Small completes one puzzle and verifies restored progress/input; Adjustris clears one row and controls the next piece. Tobu Tobu Girl and Canyon Racer remain bounded gameplay checks. [Homebrew evidence](homebrew-check.md). | These profiles do not establish broad game compatibility, audio quality, or hardware accuracy. |
 | Frontend and persistence | Ubuntu RetroArch baseline, Steam Deck user reports, SRAM/RTC interface tests and selected disk-persistence observations. [Validation matrix](dmg-validation.md), [historical records](development-history.md). | M3 passed for one hash-identified Deck build; intermittent tearing did not recur in the latest Deck check, and Mac testing showed none. No cause was confirmed; exact device/frontend versions were not recorded. |
 
-## Work selection and validation
+## Validation principles
 
-- Keep one milestone as the active work item. A reproducible startup, control,
-  progress, audio or save defect can interrupt it; record the observed failure
-  and acceptance condition first, then return to the milestone after the fix.
-- Use focused public-interface tests for core behavior and a game check for
-  integration. Follow the [testing workflow](testing.md) for implementation
-  changes; optional ROM suites should match the behavior changed. Documentation
-  changes require link and consistency checks rather than new emulator runs.
-- Reuse current results when the ROM, core, input, initial state and question
-  are unchanged. Repeat to establish reproducibility or validate a changed
-  behavior, not simply to accumulate another passing report.
-- Reference-emulator output is diagnostic evidence. Exact hardware claims need
-  model-matched hardware evidence or a hardware-backed expected result. A
-  one-callback synthetic input difference or a pixel mismatch alone does not
-  justify a timing change.
-- Core and libretro failures must remain observable through tests or logging;
-  missing output must not become success. Keep ROMs, BIOS data and artifacts
-  under the [repository ROM policy](../AGENTS.md#rom-test-policy).
-
-## Deferred work and promotion conditions
-
-| Work | Resume when | First bounded deliverable |
-| --- | --- | --- |
-| Detailed PPU FIFO/arbitration, OAM corruption and exact timing | A game exposes a concrete effect, or model-matched evidence establishes a specific incorrect behavior. | One reproduced boundary and focused regression. Keep disputed `m3_scx_high_5_bits` optional; no standalone timing sweep. |
-| Input/frame phase changes | A playable game reproducibly misses input or shows a control defect, or hardware-backed evidence resolves a specific boundary. | Controlled input-to-visible-result case. Keep completed-frame output and current stepping meanwhile. |
-| Additional games, mapper variants, APU or serial behavior | A named target covers an identified gap or exposes a defect. | One observable gameplay or hardware contract; do not claim whole-family coverage. Link play remains unsupported. |
-| Performance and cleanup | Profiling finds a player-visible bottleneck, or build/test friction blocks active work. | Measure before/after; preserve behavior. GBIT adapter relocation, endian cleanup, Makefile parallelism and broad source reorganization have no independent deadline. |
-| Run-ahead and replay | A user selects one after the save-state checkpoint. | Validate determinism, frontend behavior and performance for that feature; serialization support alone does not establish these results. The bounded M6 rewind checkpoint is complete above. |
-| Recalbox | That device becomes an active frontend target. | Verify actual controls, video/audio and saves; the ARM64 headless result already exists. See [Recalbox](recalbox.md). |
-| Windows | Windows becomes an active delivery target. | Native build/CI, then RetroArch gameplay and persistence. |
-| NES and other systems | A separate scope decision after the active GBA target. | Define one target and acceptance game before adding cross-system abstractions. |
-
-macOS is the current development environment; Ubuntu remains the CI platform.
-The bounded Steam Deck checkpoint passed for one identified build; the
-intermittent tearing report is closed for now with no confirmed core defect.
-Platform work must preserve portable core
-behavior and keep operating-system-specific access at the edge.
+Use focused public-interface tests for core behavior and game checks for
+integration. See the [testing workflow](testing.md). Reference-emulator
+results guide diagnosis. Exact hardware claims need model-matched hardware
+evidence or a hardware-backed expected result. Core and libretro failures
+must remain observable through tests or logging.
 
 ## Evidence and history
 
 Keep current implementation status in the [DMG validation matrix](dmg-validation.md),
-commands in the [testing workflow](testing.md), and game profiles/results in the
-[homebrew guide](homebrew-check.md). Update this roadmap when the active task,
-acceptance condition or scope changes; do not copy every test run into it.
+commands in the [testing workflow](testing.md), and game profiles and results in the
+[homebrew guide](homebrew-check.md).
 
 Dated implementation and investigation records from the previous roadmap are
 preserved chronologically in [development history](development-history.md).

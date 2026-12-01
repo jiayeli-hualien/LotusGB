@@ -26,111 +26,20 @@ for the first navigation trial. This keeps the test focused on NPC navigation
 and menu handling rather than unrelated game progression. Later, test from a
 more distant checkpoint if needed.
 
-### ARM VM preflight (2026-11-24)
+### Observed tooling results
 
-The selected target is the Ubuntu ARM VM, and `uname -m` reports `aarch64`.
-Its installed RetroArch executable and LotusGBA core are both ARM64 binaries.
-A temporary test copy of the ROM and save was used with
-NCI port `55356` and output directories under `/tmp/emerald-agent-test/`.
-
-The working short-run profile uses `video_driver = "gl"`,
-`video_context_driver = "wayland"`, `video_vsync = "false"`,
-`audio_enable = "false"`, and `input_driver = "udev"`, with
-`WAYLAND_DISPLAY=wayland-0`, `XDG_RUNTIME_DIR=/run/user/1000`,
-`LIBGL_ALWAYS_SOFTWARE=1`, and `GALLIUM_DRIVER=llvmpipe`. With the display
-loop unblocked, NCI status and screenshot capture both passed. The initial
-title-menu check verified A, Down, and Up through a private ydotool socket; the
-later navigation results are recorded below.
-
-RetroArch redirects the save into a core-specific subdirectory, so the
-disposable save must be at
-`/tmp/emerald-agent-test/saves/LotusGBA/PokemonEmeraldUE.srm`. The initial
-copy was one directory too high and the core skipped it. After correcting the
-path, Continue loaded the prepared checkpoint in Petalburg City's Pokémon
-Wireless Club Direct Corner. This save already starts at the relevant link-room
-attendant and does not need a route from the overworld.
-
-The one-instance navigation and link-entry smoke check covered these steps:
-
-1. A opened Continue; A loaded the save.
-2. One short Right press moved one tile toward the right-side attendant. Up
-   faced the attendant, and A opened dialogue. The text identified the room as
-   `POKéMON WIRELESS CLUB DIRECT CORNER`.
-3. A advanced to the `TRADE CENTER` / `COLOSSEUM` / `EXIT` menu. Down selected
-   Colosseum; A opened `SINGLE BATTLE` / `DOUBLE BATTLE` / `MULTI BATTLE` /
-   `INFO` / `EXIT`.
-4. A selected Single Battle. The game requested a save and then an overwrite
-   confirmation. Both were confirmed on the disposable copy only.
-5. The next menu offered `JOIN GROUP`, `BECOME LEADER`, and `EXIT`. Selecting
-   Become Leader showed `Please do visit again.` and the captured game screen
-   then went black. NCI still reported the core as playing. The one-instance
-   run did not produce a legible wait/lobby screen, so the black screen could
-   not be distinguished from an expected wait state or a link/core problem.
-   No second game instance was present, so no two-player handshake or battle
-   lobby was verified.
-
-The screenshot supports this partial text map: three attendants and service
-counters line the far side of the room, with connection terminals in front of
-them; the player starts on the open central floor beside the middle terminal.
-One tile Right aligns the player with the right-side attendant; Up faces the
-counter, and A opens its dialogue. This is a route-level description, not yet a
-tile-perfect passability map.
-
-On this profile, a 120 ms Right press produced one tile of map movement. For
-the role menu, 120 ms Down did not move the cursor consistently, 300 ms Down
-skipped two items, and a 35 ms pulse moved exactly one item. Use short pulses
-for menus and inspect the resulting screenshot before confirming. These are
-wall-clock timings, not guest-frame timings.
-
-The original save and the disposable save had matching SHA-256 values at the
-final check.
-The active RetroArch config was not changed. The test RetroArch process and
-private ydotool daemon were stopped; the VM's pre-existing ydotool daemon was
-left running.
-
-### RAM observer navigation smoke test (2026-11-25)
-
-Using a separate temporary RetroArch instance, NCI port `55358`, and a copied
-save, the BPEE decoder reported the player at `(9, 4)`, facing south, in
-Pokémon Center 2F. A 120 ms Right press moved the player to `(10, 4)` and
-reported east; a 120 ms Up press kept the player on that tile and reported
-north. A then opened the Direct Corner dialogue, confirmed by screenshot text:
-`POKéMON WIRELESS CLUB DIRECT CORNER.` The RAM map identified all three room
-attendants and their coordinates before the interaction. This verifies the
-single-player route-and-talk loop, not menu handling or a two-endpoint link.
-
-The disposable save hash was unchanged after the run. The temporary RetroArch
-window was closed; the pre-existing ydotool daemon was left running.
-
-### Local Mac host attempt (2026-11-24)
-
-The local macOS ARM64 host has RetroArch 1.22.2 and an arm64 LotusGBA core. A
-disposable copy of the prepared test save and the same ROM were placed under a
-temporary directory; the isolated core option selects
-`Wireless Adapter`, and the host was configured for NCI port `55357` and
-netplay port `55435`. The host log confirms that LotusGBA started its GBA
-netplay transport.
-
-The first Mac run crashed after the NCI `GET_STATUS` request. The macOS report
-shows `EXC_BAD_ACCESS` in RetroArch's `command_get_status`, reached through
-`command_parse_msg` and `command_network_poll`; the core's input polling is
-only the caller path. Do not use NCI status/observe/pause helpers on this Mac
-build until this is resolved. A status-free screenshot request has not yet
-been checked.
-
-A subsequent launch, including one after the user reopened RetroArch from the
-Applications folder, exited before loading content with `SIGABRT` in AppKit's
-application-registration path. `open -n` also returned `kLSNoExecutableErr`.
-The reopened GUI instance uses the normal profile (`network_cmd_enable=false`
-and the default save directory under Documents), so it was left unloaded and
-untouched. The next attempt should first quit that normal instance, then start
-the isolated profile as the only RetroArch process, avoid `GET_STATUS`, and
-check with NCI `SCREENSHOT` only. The VM client was not started, so no
-two-endpoint connection was attempted.
-
-Earlier X11 attempts crashed in `XScreenSaverQueryExtension`; the synchronous
-Wayland renderer also stalled until vsync was disabled. Keep this llvmpipe
-profile to short tests because it can use substantial CPU.
+- **2026-11-24, Ubuntu ARM64:** NCI status, screenshots and inputs worked
+  with an isolated software-rendered Wayland profile. One instance reached
+  the Colosseum role menu. The screen went black after choosing Become Leader,
+  so the run did not establish lobby entry or a two-player handshake.
+- **2026-11-25, Ubuntu:** The BPEE RAM observer identified the room attendants,
+  and inputs moved the player to the Direct Corner attendant. Screenshot text
+  confirmed the dialogue. This checked single-player navigation, not a
+  two-endpoint link.
+- **2026-11-24, macOS ARM64, RetroArch 1.22.2:** Netplay transport started.
+  An NCI status query crashed in the frontend. A later launch failed before
+  content loaded. Screenshot-only NCI and a two-endpoint link remain unverified
+  for that setup.
 
 The Wireless Club Direct Corner menu includes `TRADE CENTER`, `COLOSSEUM`, and
 `EXIT`. The battle-mode menu includes `SINGLE BATTLE`, `DOUBLE BATTLE`,
