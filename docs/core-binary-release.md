@@ -2,9 +2,12 @@
 
 `Core Binary Release` builds the LotusGB Game Boy / Game Boy Color libretro
 core for macOS arm64, Linux x86-64 and arm64, Windows x86-64, and Steam Deck
-(Linux x86-64). It uploads build artifacts to the GitHub Actions run. A
-`core-v*` tag or a manual `workflow_dispatch` starts the workflow. The workflow
-does not create a GitHub Release or publish release assets.
+(Linux x86-64). PRs and manual runs upload build artifacts to GitHub Actions.
+Pushing a `core-v*` tag also runs the CI suite on the tagged commit. After the
+suite and all five platform jobs pass, the workflow publishes a GitHub Release
+with generated notes and five platform ZIPs. The Steam Deck ZIP retains its
+separate SHA-256 sidecar. Visitors can download the release assets without
+signing in when the repository is public.
 
 The regular C++ core build remains `src/libretro/Makefile`. Linux builds use
 native Ubuntu runners, macOS uses an Apple Silicon runner, Windows uses a
@@ -97,10 +100,11 @@ contain the native core, the
 matching `.info`, `LICENSE`, `THIRD_PARTY_NOTICES.txt`, `manifest.json` and
 `SHA256SUMS`. The Steam Deck artifact is the existing ZIP package and its
 SHA-256 sidecar. The workflow
-records SHA-256 values. In addition, the existing `CI` workflow runs
-`make test` on PRs. These checks establish build and basic dynamic-load/frame
-delivery behavior; they do not establish broad game compatibility or full
-device acceptance.
+records SHA-256 values. The `CI` workflow runs `make test`, the pinned GBIT
+fork's tests and the GBIT instruction integration tests on PRs and as a
+required check for tagged releases. These checks cover the tested
+regressions and basic dynamic-load/frame delivery behavior. Broad game
+compatibility and full device acceptance require additional testing.
 
 Local acceptance on 2026-11-26: the macOS arm64 core built with the workflow
 flags, passed `tools/verify_core_binary.py`, and loaded GB Pong for 120 frames
@@ -129,5 +133,4 @@ The macOS artifact is an arm64 development binary. It is not Developer ID
 signed or notarized. The Windows binary is a MinGW-built x86-64 DLL, and this
 workflow does not run Windows RetroArch. Linux arm64 depends on GitHub's
 arm64-hosted Ubuntu runner. The Steam Deck target remains x86-64; ARM Linux
-receives a separate native artifact. The workflow only uploads Actions
-artifacts and never creates a formal GitHub Release.
+receives a separate native artifact.
