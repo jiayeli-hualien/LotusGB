@@ -75,6 +75,7 @@ std::vector<uint8_t> readFile(const std::string &path) {
                                  std::istreambuf_iterator<char>());
 }
 
+uint32_t expectedPixelForBgr555(uint16_t color);
 uint32_t expectedSolidRedPixel();
 void runUntilSolidRed(unsigned additionalFrames = 16);
 
@@ -1978,6 +1979,84 @@ void runRemoteNetplaySioCheck() {
     biosStartupMode = "Automatic";
 }
 
+void runNetplayCompletedVideoCheck() {
+    // Draw red, wait for A, then draw green and start a cable transfer.
+    const uint32_t instructions[] = {
+        0xE3A03301, // mov r3, #0x04000000
+        0xE3A01000, // mov r1, #0
+        0xE1C310B0, // strh r1, [r3] (disable forced blank)
+        0xE59F003C, // ldr r0, =PALETTE
+        0xE3A0101F, // mov r1, #0x1f
+        0xE1C010B0, // strh r1, [r0]
+        0xE59F2034, // ldr r2, =SIOCNT
+        0xE3A01000, // mov r1, #0
+        0xE1C210BC, // strh r1, [r2, #12] (RCNT)
+        0xE3A01A02, // mov r1, #0x2000
+        0xE1C210B0, // strh r1, [r2]
+        0xE59F3024, // ldr r3, =KEYINPUT
+        0xE1D310B0, // ldrh r1, [r3]
+        0xE3110001, // tst r1, #1
+        0x1AFFFFFC, // bne key poll
+        0xE3A01E3E, // mov r1, #0x3e0
+        0xE1C010B0, // strh r1, [r0]
+        0xE59F1010, // ldr r1, =0x2083
+        0xE1C210B0, // strh r1, [r2]
+        0xEAFFFFFE, // b .
+        0x05000000, 0x04000128, 0x04000130, 0x00002083,
+    };
+    std::vector<uint8_t> rom(0xC0, 0);
+    rom[0] = 0x2E;
+    rom[3] = 0xEA;
+    std::copy_n("BPEE", 4, rom.begin() + 0xAC);
+    for (uint32_t word : instructions)
+        for (unsigned byte = 0; byte < 4; ++byte)
+            rom.push_back(static_cast<uint8_t>(word >> (8 * byte)));
+
+    linkDeviceOption = "Link Cable";
+    biosStartupMode = "Skip BIOS";
+    const retro_game_info game{"completed-video-probe.gba", rom.data(), rom.size(), nullptr};
+    assert(retro_load_game(&game));
+    sentNetpackets.clear();
+    netpacket->start(0, [](int, const void *data, size_t len, uint16_t) {
+        const auto *bytes = static_cast<const uint8_t *>(data);
+        sentNetpackets.emplace_back(bytes, bytes + len);
+    }, nullptr);
+    assert(netpacket->connected(1));
+    retro_run();
+    assert(sentNetpackets.size() == 1 && sentNetpackets.front().size() == 27);
+    const auto startup = sentNetpackets.front();
+    netpacket->receive(startup.data(), startup.size(), 1);
+    retro_run();
+    const auto redFrame = receivedPixels;
+    assert(redFrame.size() == 240 * 160 && redFrame.back() == expectedSolidRedPixel());
+
+    const uint8_t ready[] = {'L', 'G', 'B', 'A', 1, 1, 1, 0, 0, 0, 0, 0, 0, 0};
+    netpacket->receive(ready, sizeof(ready), 1);
+    pressedJoypad = 1u << RETRO_DEVICE_ID_JOYPAD_A;
+    const auto refreshes = videoRefreshCount;
+    retro_run();
+    assert(videoRefreshCount == refreshes + 1);
+    const auto start = std::find_if(sentNetpackets.begin(), sentNetpackets.end(),
+        [](const auto &packet) { return packet.size() == 20 && packet[4] == 2; });
+    assert(start != sentNetpackets.end());
+    assert(receivedPixels == redFrame);
+
+    std::vector<uint8_t> reply{'L', 'G', 'B', 'A', 3};
+    reply.insert(reply.end(), start->begin() + 5, start->begin() + 9);
+    reply.insert(reply.end(), {0xCD, 0xAB});
+    netpacket->receive(reply.data(), reply.size(), 1);
+    retro_run();
+    const auto green = expectedPixelForBgr555(0x03E0);
+    assert(receivedPixels[240] == green);
+    assert(receivedPixels.back() == green);
+
+    pressedJoypad = 0;
+    netpacket->stop();
+    retro_unload_game();
+    linkDeviceOption = "Wireless Adapter";
+    biosStartupMode = "Automatic";
+}
+
 void runPokemonCableSelectionCheck() {
     assert(linkDeviceOptionRegistered);
     // Original ARM guest probes adapter presence through the public subsystem.
@@ -2786,6 +2865,7 @@ int main() {
     runHleNestedSerialInterruptCheck();
     runLocalLinkSubsystemCheck();
     runRemoteNetplaySioCheck();
+    runNetplayCompletedVideoCheck();
     runPokemonCableSelectionCheck();
     runRemoteEmeraldRfuNetpacketCheck('J');
     runRemoteEmeraldRfuNetpacketCheck('E');
@@ -2799,5 +2879,6 @@ int main() {
     retro_unload_game();
     runMode0TileSpriteHomebrewAndCheck();
     runLocalLinkSubsystemCheck();
+    runNetplayCompletedVideoCheck();
     retro_deinit();
 }

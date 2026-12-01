@@ -252,7 +252,7 @@ void submitVideo() {
         return;
     const unsigned width = linkChild ? 2 * WIDTH : WIDTH;
     const auto draw = [width](const GbaSystem &source, unsigned screenOffset) {
-        const auto &pixels = source.frameBuffer();
+        const auto &pixels = source.completedFrameBuffer();
         for (unsigned y = 0; y < HEIGHT; ++y) {
             for (unsigned x = 0; x < WIDTH; ++x) {
                 const uint16_t color = pixels[y * WIDTH + x];
