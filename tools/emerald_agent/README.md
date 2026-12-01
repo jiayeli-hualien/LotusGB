@@ -88,7 +88,8 @@ dialogue, menu text/selection, or link state. For maps using generated layouts
 such as the Battle Frontier's special floors, dynamic layouts may not match the
 static profile and decoding can fail with a clear message.
 
-Regenerate the checked-in profile from a matching decomp checkout with:
+GitHub source archives omit the generated profile. Generate it from a
+matching decomp checkout before using `emerald_map.py` from an archive:
 
 ```sh
 python3 tools/emerald_agent/generate_map_profile.py /path/to/pokeemerald

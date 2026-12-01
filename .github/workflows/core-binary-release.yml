@@ -151,16 +151,17 @@ jobs:
             --core build/steamdeck-package/lotusgb_libretro.so \
             --rom tests/roms/gb-pong/gb-pong.gb \
             --frames 120
-      - name: Verify package checksum
+      - name: Verify and stage binary
         run: |
-          cd build/packages
-          sha256sum --check LotusGB-Steam-Deck-x86_64.zip.sha256
+          python3 tools/verify_core_binary.py \
+            --platform steam-deck-x86_64 \
+            --core build/steamdeck-package/lotusgb_libretro.so \
+            --info build/steamdeck-package/lotusgb_libretro.info \
+            --output "$RUNNER_TEMP/core-release"
       - uses: actions/upload-artifact@v7
         with:
-          name: LotusGB-steam-deck-x86_64
-          path: |
-            build/packages/LotusGB-Steam-Deck-x86_64.zip
-            build/packages/LotusGB-Steam-Deck-x86_64.zip.sha256
+          name: LotusGB-Steam-Deck-x86_64
+          path: ${{ runner.temp }}/core-release
           if-no-files-found: error
 
   release-tests:
@@ -181,7 +182,7 @@ jobs:
       - name: Package release assets
         run: |
           mkdir release-assets
-          for platform in linux-x86_64 linux-arm64 windows-x86_64 macos-arm64; do
+          for platform in linux-x86_64 linux-arm64 windows-x86_64 macos-arm64 Steam-Deck-x86_64; do
             name="LotusGB-$platform"
             (
               cd "artifacts/$name"
@@ -189,12 +190,6 @@ jobs:
               zip -r "../../release-assets/$name.zip" .
             )
           done
-          (
-            cd artifacts/LotusGB-steam-deck-x86_64
-            package=LotusGB-Steam-Deck-x86_64.zip
-            sha256sum --check "$package.sha256"
-            cp "$package" "$package.sha256" ../../release-assets/
-          )
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}

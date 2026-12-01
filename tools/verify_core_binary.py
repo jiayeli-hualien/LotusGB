@@ -11,6 +11,7 @@ import subprocess
 
 PLATFORMS = {
     'linux-x86_64': ('lotusgb_libretro.so', r'ELF 64-bit.*shared object.*x86-64'),
+    'steam-deck-x86_64': ('lotusgb_libretro.so', r'ELF 64-bit.*shared object.*x86-64'),
     'linux-aarch64': ('lotusgb_libretro.so', r'ELF 64-bit.*shared object.*ARM aarch64'),
     'windows-x86_64': ('lotusgb_libretro.dll', r'PE32\+.*(x86-64|x86_64)'),
     'macos-arm64': ('lotusgb_libretro.dylib', r'Mach-O 64-bit.*arm64'),

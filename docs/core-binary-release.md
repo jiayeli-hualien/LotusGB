@@ -5,9 +5,12 @@ core for macOS arm64, Linux x86-64 and arm64, Windows x86-64, and Steam Deck
 (Linux x86-64). PRs and manual runs upload build artifacts to GitHub Actions.
 Pushing a `core-v*` tag also runs the CI suite on the tagged commit. After the
 suite and all five platform jobs pass, the workflow publishes a GitHub Release
-with generated notes and five platform ZIPs. The Steam Deck ZIP retains its
-separate SHA-256 sidecar. Visitors can download the release assets without
-signing in when the repository is public.
+with generated notes and five platform ZIPs. Visitors can download the release
+assets without signing in when the repository is public.
+
+GitHub also generates source ZIP and tar.gz archives from the tag. These
+include the licensed test fixtures and their notices. The optional Emerald
+agent's generated map profile is omitted from both source archives.
 
 The regular C++ core build remains `src/libretro/Makefile`. Linux builds use
 native Ubuntu runners, macOS uses an Apple Silicon runner, Windows uses a
@@ -86,21 +89,24 @@ Use the existing package target after installing Zig 0.17.0 at
 make package-retroarch-steam-deck
 ```
 
-The package is `build/packages/LotusGB-Steam-Deck-x86_64.zip`; it contains the
-core, matching `.info`, instructions, license and manifest. This target builds
-the Linux x86-64 ABI used by Steam Deck and does not require a Deck to build.
+The local package is `build/packages/LotusGB-Steam-Deck-x86_64.zip`; it contains
+the core, matching `.info`, instructions, license and manifest. This target
+builds the Linux x86-64 ABI used by Steam Deck and does not require a Deck to
+build. The GitHub Release workflow stages the built core in the common layout
+below. On Steam Deck, copy the `.so` and `.info` from the release ZIP to the
+configured RetroArch core and info directories, respectively.
 
 ## Artifact contents and acceptance checks
 
 Each platform job loads the just-built core through the libretro API, runs the
 MIT-licensed GB Pong ROM for 120 frames, and requires one valid 160×144 video
 callback for each frame. It then checks the binary format/architecture and
-that `.info` lists `gb|gbc`. The four platform-specific workflow artifacts
-contain the native core, the
-matching `.info`, `LICENSE`, `THIRD_PARTY_NOTICES.txt`, `manifest.json` and
-`SHA256SUMS`. The Steam Deck artifact is the existing ZIP package and its
-SHA-256 sidecar. The workflow
-records SHA-256 values. The `CI` workflow runs `make test`, the pinned GBIT
+that `.info` lists `gb|gbc`. All five release ZIPs contain the platform's core,
+the matching `.info`, `LICENSE`, `THIRD_PARTY_NOTICES.txt`, `manifest.json`
+and `SHA256SUMS` at the archive root. After extracting any ZIP, run
+`sha256sum -c SHA256SUMS` (or `shasum -a 256 -c SHA256SUMS` on macOS) from its
+extracted directory to verify the core and info files. The `CI` workflow runs
+`make test`, the pinned GBIT
 fork's tests and the GBIT instruction integration tests on PRs and as a
 required check for tagged releases. These checks cover the tested
 regressions and basic dynamic-load/frame delivery behavior. Broad game
