@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Load a built LotusGB core through libretro and run a licensed homebrew ROM."""
+"""Load a built libretro core and run a licensed homebrew ROM."""
 import argparse
 import ctypes
 from pathlib import Path
@@ -25,6 +25,8 @@ def main() -> None:
     parser.add_argument('--core', type=Path, required=True)
     parser.add_argument('--rom', type=Path, required=True)
     parser.add_argument('--frames', type=int, default=120)
+    parser.add_argument('--size', type=int, nargs=2, metavar=('WIDTH', 'HEIGHT'),
+                        default=(160, 144))
     args = parser.parse_args()
     core_path = args.core.resolve()
     rom_path = args.rom.resolve()
@@ -67,7 +69,7 @@ def main() -> None:
     def video_refresh(data, width, height, pitch):
         nonlocal video_frames
         video_frames += 1
-        if not data or width != 160 or height != 144 or pitch < width * 2:
+        if not data or (width, height) != tuple(args.size) or pitch < width * 2:
             bad_frames.append((bool(data), width, height, pitch))
 
     @audio_batch_callback_type

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate and stage a platform-specific LotusGB libretro core artifact."""
+"""Validate and stage a platform-specific LotusGB or LotusGBA core artifact."""
 import argparse
 import hashlib
 import json
@@ -29,6 +29,7 @@ def sha256(path: Path) -> str:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--platform', choices=sorted(PLATFORMS), required=True)
+    parser.add_argument('--product', choices=['LotusGB', 'LotusGBA'], default='LotusGB')
     parser.add_argument('--core', type=Path, required=True)
     parser.add_argument('--info', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
@@ -39,17 +40,21 @@ def main() -> None:
     output = args.output.resolve()
     if not core.is_file() or not info.is_file():
         parser.error('core and info files must exist')
-    if 'supported_extensions = "gb|gbc"' not in info.read_text(encoding='utf-8'):
-        parser.error('core info must advertise gb|gbc')
+    extensions = 'gba' if args.product == 'LotusGBA' else 'gb|gbc'
+    if f'supported_extensions = "{extensions}"' not in info.read_text(encoding='utf-8'):
+        parser.error(f'core info must advertise {extensions}')
 
     description = subprocess.check_output(['file', '-b', str(core)], text=True).strip()
     filename, expected_format = PLATFORMS[args.platform]
+    stem = f'{args.product.lower()}_libretro'
+    filename = stem + Path(filename).suffix
+    info_name = stem + '.info'
     if not re.search(expected_format, description, re.IGNORECASE):
         parser.error(f'expected {args.platform} binary format, got: {description}')
 
     output.mkdir(parents=True, exist_ok=True)
     staged_core = output / filename
-    staged_info = output / 'lotusgb_libretro.info'
+    staged_info = output / info_name
     shutil.copyfile(core, staged_core)
     shutil.copyfile(info, staged_info)
     root = Path(__file__).resolve().parent.parent
@@ -61,18 +66,18 @@ def main() -> None:
         encoding='utf-8',
     )
     manifest = {
-        'product': 'LotusGB RetroArch libretro core',
+        'product': f'{args.product} RetroArch libretro core',
         'platform': args.platform,
         'binary': filename,
         'binary_format': description,
-        'supported_extensions': ['gb', 'gbc'],
+        'supported_extensions': extensions.split('|'),
         'core_sha256': sha256(staged_core),
         'info_sha256': sha256(staged_info),
         'device_verification': 'not performed by the build workflow',
     }
     (output / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8')
     (output / 'SHA256SUMS').write_text(
-        f'{sha256(staged_core)}  {filename}\n{sha256(staged_info)}  lotusgb_libretro.info\n',
+        f'{sha256(staged_core)}  {filename}\n{sha256(staged_info)}  {info_name}\n',
         encoding='ascii',
     )
     print(f'{args.platform}: {description}')

@@ -1,21 +1,24 @@
 # Core binary builds
 
-`Core Binary Release` builds the LotusGB Game Boy / Game Boy Color libretro
-core for macOS arm64, Linux x86-64 and arm64, Windows x86-64, and Steam Deck
-(Linux x86-64). PRs and manual runs upload build artifacts to GitHub Actions.
+`Core Binary Release` builds two libretro cores for macOS arm64, Linux x86-64
+and arm64, Windows x86-64, and Steam Deck (Linux x86-64). Choose a
+`LotusGB-*.zip` for Game Boy or Game Boy Color, or a `LotusGBA-*.zip` for the
+experimental Game Boy Advance core. PRs and manual runs upload build artifacts
+to GitHub Actions.
 Pushing a `core-v*` tag also runs the CI suite on the tagged commit. After the
 suite and all five platform jobs pass, the workflow publishes a GitHub Release
-with generated notes and five platform ZIPs. Visitors can download the release
-assets without signing in when the repository is public.
+with generated notes and one ZIP per core and platform. Visitors can download
+the release assets without signing in when the repository is public.
 
 GitHub also generates source ZIP and tar.gz archives from the tag. These
 include the licensed test fixtures and their notices. The optional Emerald
 agent's generated map profile is omitted from both source archives.
 
-The regular C++ core build remains `src/libretro/Makefile`. Linux builds use
+The workflow uses `src/libretro/Makefile` for LotusGB and
+`src/gba_libretro/Makefile` for LotusGBA. Linux builds use
 native Ubuntu runners, macOS uses an Apple Silicon runner, Windows uses a
 native Windows MSYS2/MinGW runner for DLL load validation, and the Steam Deck
-package uses the repository's existing Zig 0.17.0 package target.
+builds use Zig 0.17.0 to target x86-64 Linux.
 
 ## Existing build system inventory
 
@@ -77,8 +80,7 @@ python3 tools/verify_core_binary.py --platform windows-x86_64 \
   --output build/release-windows/artifact
 ```
 
-For a native build on the development host, use `make build`. That target also
-builds LotusGBA; it is separate from these LotusGB release artifacts.
+For both cores on the development host, use `make build`.
 
 ### Steam Deck
 
@@ -98,10 +100,11 @@ configured RetroArch core and info directories, respectively.
 
 ## Artifact contents and acceptance checks
 
-Each platform job loads the just-built core through the libretro API, runs the
-MIT-licensed GB Pong ROM for 120 frames, and requires one valid 160×144 video
-callback for each frame. It then checks the binary format/architecture and
-that `.info` lists `gb|gbc`. All five release ZIPs contain the platform's core,
+Each platform job loads both newly built cores through the libretro API and
+runs a licensed Pong ROM for 120 frames per core. It checks video callbacks
+at 160×144 for LotusGB and 240×160 for LotusGBA, validates the binary format
+and architecture, and checks that each `.info` declares its matching ROM
+extensions. Every release ZIP contains the corresponding core,
 the matching `.info`, `LICENSE`, `THIRD_PARTY_NOTICES.txt`, `manifest.json`
 and `SHA256SUMS` at the archive root. After extracting any ZIP, run
 `sha256sum -c SHA256SUMS` (or `shasum -a 256 -c SHA256SUMS` on macOS) from its
