@@ -803,6 +803,45 @@ void testEeprom8kDmaReadWriteAndExpansion() {
     assert(eepromDmaRead(reloaded, 1023, 14) == expected);
 }
 
+void testCompletedFrameSurvivesPartialScanout() {
+    GbaSystem system(loopingRom());
+    constexpr uint32_t SIOCNT = 0x04000128;
+    constexpr uint16_t red = 0x001F;
+    constexpr uint16_t green = 0x03E0;
+
+    system.write16(DISPCNT, 0);
+    system.write16(PALETTE, red);
+    assert(system.runFrame().success);
+    assert(system.completedFrameBuffer().front() == red);
+    assert(system.completedFrameBuffer().back() == red);
+
+    system.write16(PALETTE, green);
+    uint32_t sequence = 0;
+    system.configureRemoteMultiplayerLink(false, true,
+        [&sequence](uint32_t next, uint16_t, uint8_t, uint64_t) {
+            sequence = next;
+        }, {}, {});
+    system.setRemoteMultiplayerEventPump([] {});
+    system.write16(SIOCNT, 0x2000);
+    system.setRemoteMultiplayerReady(true);
+    assert(system.receiveRemoteMultiplayerFrame(0));
+    system.write16(SIOCNT, 0x6083);
+    assert(sequence != 0);
+
+    const auto stalled = system.runFrame();
+    assert(stalled.success);
+    assert(stalled.cycles > 0 && stalled.cycles < GbaSystem::CYCLES_PER_FRAME);
+    assert(system.frameBuffer()[GbaSystem::SCREEN_WIDTH] == green);
+    assert(system.frameBuffer().back() == red);
+    assert(system.completedFrameBuffer()[GbaSystem::SCREEN_WIDTH] == red);
+    assert(system.completedFrameBuffer().back() == red);
+
+    assert(system.receiveRemoteMultiplayerWord(sequence, 0xABCD));
+    assert(system.runFrame().success);
+    assert(system.completedFrameBuffer()[GbaSystem::SCREEN_WIDTH] == green);
+    assert(system.completedFrameBuffer().back() == green);
+}
+
 void testBiosIrqVectorAndExceptionReturn() {
     GbaSystem system(biosIrqTestRom(), biosWithIrqVector());
     system.write16(0x04000004, 1u << 3); // Enable the VBlank IRQ source.
@@ -2114,6 +2153,7 @@ int main() {
     testTransparentObjectPixelsPromoteSpritePriority();
     testWindowsAndColorEffects();
     testMidScanlineDisplayRegisterWrite();
+    testCompletedFrameSurvivesPartialScanout();
     testMode1AffineBackground();
     testMode2AffineBackgroundComposition();
     testAffineObjectsAndBitmapObjectMemory();

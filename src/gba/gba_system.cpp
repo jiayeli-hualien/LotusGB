@@ -347,6 +347,7 @@ void GbaSystem::reset() {
     for (unsigned object = 0; object < 128; ++object)
         oam_[object * 8 + 1] = 0x02; // HLE BIOS leaves regular objects disabled.
     frameBuffer_.fill(0x7FFF);
+    completedFrameBuffer_.fill(0x7FFF);
     pressedButtons_ = 0;
     remoteInputLatch_ = 0;
     remoteFrameStalled_ = false;
@@ -3189,6 +3190,8 @@ void GbaSystem::tick(uint32_t cycles) {
         const uint16_t nextLine = static_cast<uint16_t>(
             (line + 1) % TOTAL_SCANLINES);
         if (nextLine == SCREEN_HEIGHT) {
+            // A frontend run can end mid-scanout while waiting for a link peer.
+            completedFrameBuffer_ = frameBuffer_;
             if ((read16(REG_DISPSTAT) & (1u << 3)) != 0)
                 requestInterrupt(IRQ_VBLANK);
             for (unsigned channel = 0; channel < 4; ++channel)

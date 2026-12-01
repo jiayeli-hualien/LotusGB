@@ -176,6 +176,9 @@ public:
     const std::array<uint16_t, PIXEL_COUNT> &frameBuffer() const {
         return frameBuffer_;
     }
+    const std::array<uint16_t, PIXEL_COUNT> &completedFrameBuffer() const {
+        return completedFrameBuffer_;
+    }
     const Arm7Tdmi &cpu() const { return cpu_; }
     const std::string &fault() const { return cpu_.fault(); }
     uint8_t *getSaveRamData();
@@ -548,6 +551,7 @@ private:
     mutable unsigned lastGamePakAccessRegion_ = 0;
     mutable GbaAudio audio_;
     std::array<uint16_t, PIXEL_COUNT> frameBuffer_{};
+    std::array<uint16_t, PIXEL_COUNT> completedFrameBuffer_{};
     Arm7Tdmi cpu_;
     uint16_t pressedButtons_ = 0;
     uint16_t remoteInputLatch_ = 0;
