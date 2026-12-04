@@ -22,6 +22,12 @@ For a separate test instance, [retroarch-test-override.cfg](retroarch-test-overr
 enables NCI on port `55356` and redirects screenshots, saves, states, playlists,
 logs, and core options to `/tmp/emerald-agent-test/`. Use it as an appended
 config; do not edit the active RetroArch config for a live netplay session.
+History is disabled and explicit history and favorites paths are also redirected:
+changing `playlist_directory` alone does not override paths in an existing config.
+Check the startup log for the actual paths before proceeding.
+The isolated override disables screenshot notifications so repeated captures do
+not cover the game image. This setting takes effect when that test configuration
+is loaded; an already running instance is not changed by editing the file.
 
 The ARM Ubuntu VM preflight passed with this override using Wayland GL, udev
 input, audio disabled, and vsync disabled. Start it in the existing graphical
@@ -43,12 +49,48 @@ python3 tools/emerald_agent/nci.py --port 55356 read-memory 02000000 16
 python3 tools/emerald_agent/input.py up --duration-ms 180
 python3 tools/emerald_agent/input.py a --duration-ms 120
 python3 tools/emerald_agent/agent.py --player host --screenshot-dir /path/to/screenshots observe
+python3 tools/emerald_agent/emerald_map.py --port 55356 --rom-file /path/to/English-Emerald.gba --diagnose-saveblocks
 python3 tools/emerald_agent/agent.py --player host --screenshot-dir /path/to/screenshots act up --duration-ms 180 --ydotool-socket /tmp/lotusgba-ydotool.sock
 ```
 
+`--diagnose-saveblocks` lists plausible save blocks, their map coordinates and
+referencing IWRAM slots, without choosing an active block. The map decoder
+rejects multiple candidates even if a saved-object heuristic scores one higher:
+a stale copy can otherwise produce a plausible but wrong player position.
+Map coordinates are map-local tiles, not screenshot pixels; camera scrolling
+can move the scenery on screen without changing the player's screen position.
+NPC/object positions are observations from a snapshot and may change. Do not
+treat them as permanent obstacles or infer movement success from an input alone.
+
+`--experimental-source-layout --rom-file /path/to/English-Emerald.gba` is an
+opt-in experiment for the exact SHA-256 identified in `emerald_map.py`. It
+reads the experimentally identified `gSaveBlock1Ptr` IWRAM slot on each snapshot
+and checks the neighboring pointers against the retail source layout. It does
+not cache the dynamically relocated SaveBlock address. The reader compares the
+global pointers and SaveBlock location bytes before, within, and after its
+bulk reads; a change discards the snapshot and retries up to three times.
+Matching samples cannot prove that the bulk read was atomic or that a value
+did not change and return between samples. Other ROMs are rejected.
+This mode intentionally omits facing and dynamic objects: the generic object
+scanner has produced a stale facing in a real test. An empty actor list here
+does not mean a path is clear; do not use this mode alone for navigation. The
+ordinary mode continues to reject multiple SaveBlock candidates.
+
+Adding `--experimental-global-objects` opts into a further ROM-specific
+experiment: read the candidate fixed object-event and player-avatar globals,
+and compare those bytes before, within and after the bulk read. Player index,
+map, coordinates and direction are cross-checked; changing or inconsistent
+data stops the read. One Ubuntu scene and a turn have been checked so far;
+the addresses and behavior require validation across scenes, transitions and
+both peers. Stable samples are not an atomic snapshot, and NPCs may move after
+observation. It is not yet a validated navigation safety guarantee.
+
 With `--directory`, the screenshot command waits for a new or updated image and
-returns its path. Set that argument to the screenshot directory configured in
-the isolated RetroArch instance. Without it, the tool reports that the command
+returns its path only after the file is structurally complete and unchanged during
+the read. PNG chunks and CRCs are checked through IEND; JPEG and BMP use their
+end marker or declared file size. This checks file writes, not whether a game
+frame itself is correct. Set that argument to the screenshot directory configured
+in the isolated RetroArch instance. Without it, the tool reports that the command
 was sent; NCI's screenshot action has no documented reply. `frameadvance` sends
 one frame-advance command per requested frame, spaced by 20 ms by default, and
 expects the core to be paused. Memory reads require an address exposed by the

@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import struct
@@ -34,6 +35,9 @@ MAPGRID_COLLISION_SHIFT = 10
 MAPGRID_ELEVATION_SHIFT = 12
 
 PROFILE_PATH = Path(__file__).with_name("emerald_bpee_v1_map_data.json")
+BPEE_RETAIL_SHA256 = "a9dec84dfe7f62ab2220bafaef7479da0929d066ece16a6885f6226db19085af"
+BPEE_RETAIL_SAVE_BLOCK1_PTR_SLOT = 0x03005D8C
+BPEE_RETAIL_OBJECT_EVENTS = 0x02037350
 
 
 class MemoryReadError(RuntimeError):
@@ -104,6 +108,33 @@ def read_snapshot(client: NciClient) -> tuple[bytes, bytes]:
     iwram = read_core_memory(client, IWRAM_BASE, IWRAM_SIZE)
     ewram = read_core_memory(client, EWRAM_BASE, EWRAM_SIZE)
     return iwram, ewram
+
+
+def read_checked_source_snapshot(client: NciClient, max_attempts: int = 3, check_objects: bool = False) -> tuple[bytes, bytes]:
+    """Reject sampled relocations and changing location fields; not atomic."""
+    for _ in range(max_attempts):
+        before = read_core_memory(client, BPEE_RETAIL_SAVE_BLOCK1_PTR_SLOT, 12)
+        sb1 = struct.unpack_from('<I', before)[0]
+        if not EWRAM_BASE <= sb1 <= EWRAM_BASE + EWRAM_SIZE - 0x34:
+            continue
+        location_before = read_core_memory(client, sb1, 0x34)
+        object_size = OBJECT_EVENT_COUNT * OBJECT_EVENT_SIZE + PLAYER_AVATAR_SIZE
+        objects_before = read_core_memory(client, BPEE_RETAIL_OBJECT_EVENTS, object_size) if check_objects else None
+        iwram, ewram = read_snapshot(client)
+        after = read_core_memory(client, BPEE_RETAIL_SAVE_BLOCK1_PTR_SLOT, 12)
+        if before != after:
+            continue
+        location_after = read_core_memory(client, sb1, 0x34)
+        objects_after = read_core_memory(client, BPEE_RETAIL_OBJECT_EVENTS, object_size) if check_objects else None
+        final = read_core_memory(client, BPEE_RETAIL_SAVE_BLOCK1_PTR_SLOT, 12)
+        slot = BPEE_RETAIL_SAVE_BLOCK1_PTR_SLOT - IWRAM_BASE
+        offset = sb1 - EWRAM_BASE
+        object_offset = BPEE_RETAIL_OBJECT_EVENTS - EWRAM_BASE
+        objects_stable = (not check_objects or objects_before == objects_after == ewram[object_offset:object_offset + object_size])
+        if (final == before and iwram[slot:slot + 12] == before and objects_stable
+                and location_before == location_after == ewram[offset:offset + 0x34]):
+            return iwram, ewram
+    raise MemoryReadError("SaveBlock pointers, location, or requested objects changed during snapshot; retry when stable")
 
 
 def pointer_slots(iwram: bytes) -> list[tuple[int, int]]:
@@ -223,10 +254,46 @@ def find_save_block(
 
     if not candidates:
         raise MemoryReadError("could not locate the active Emerald SaveBlock1 pointer")
-    ranked = sorted(candidates.values(), key=lambda item: item[0], reverse=True)
-    if len(ranked) > 1 and ranked[0][0] == ranked[1][0]:
+    # Saved object events can be an older copy that still agrees with stale
+    # coordinates. A higher heuristic score does not identify the live block.
+    if len(candidates) > 1:
         raise MemoryReadError("multiple SaveBlock1 candidates matched; refusing an ambiguous decode")
-    return ranked[0][1]
+    return next(iter(candidates.values()))[1]
+
+
+def diagnose_save_blocks(ewram, pointers, maps):
+    """List plausible blocks and referencing slots without selecting a winner."""
+    blocks = {}
+    for slot, pointer in pointers:
+        try:
+            block = find_save_block(ewram, [(slot, pointer)], maps)
+        except MemoryReadError:
+            continue
+        entry = blocks.setdefault(block.offset, {
+            "address": f"0x{EWRAM_BASE + block.offset:08X}",
+            "map_group": block.map_group, "map_num": block.map_num,
+            "x": block.x, "y": block.y, "layout_id": block.layout_id,
+            "pointer_slots": [],
+        })
+        entry["pointer_slots"].append(f"0x{IWRAM_BASE + slot:08X}")
+    return sorted(blocks.values(), key=lambda item: item["address"])
+
+
+def source_layout_save_block(iwram, ewram, maps):
+    """Experimental retail layout: fixed global slot and adjacent pointers.
+
+    ASLR moves all three blocks by the same amount; never cache their values.
+    Caller must first verify the exact supported ROM hash.
+    """
+    slot = BPEE_RETAIL_SAVE_BLOCK1_PTR_SLOT - IWRAM_BASE
+    if slot < 0 or slot + 12 > len(iwram):
+        raise MemoryReadError("source-layout global pointer slot is unavailable")
+    sb1, sb2, storage = struct.unpack_from('<III', iwram, slot)
+    # Source: sizeof(SaveBlock2)+0x80; sizeof(SaveBlock1)+0x80.
+    if (sb1 - sb2 != 0xFAC or storage - sb1 != 0x3E08
+            or not EWRAM_BASE <= sb2 < sb1 < storage < EWRAM_BASE + EWRAM_SIZE):
+        raise MemoryReadError("source-layout global pointers fail structural checks")
+    return slot, find_save_block(ewram, [(slot, sb1)], maps)
 
 
 def parse_actors(
@@ -276,6 +343,7 @@ def find_live_object_events(
     array_size = OBJECT_EVENT_COUNT * OBJECT_EVENT_SIZE
     avatar_offset = array_size
     best: tuple[int, list[Actor], dict[str, int] | None] | None = None
+    avatar_candidates = set()
     last_start = len(ewram) - array_size - PLAYER_AVATAR_SIZE
 
     for array_start in range(0, last_start, 4):
@@ -325,15 +393,41 @@ def find_live_object_events(
                 "tile_transition_state": avatar[3],
                 "object_event_id": avatar[5],
             }
+            avatar_candidates.add(array_start)
             score += 1000
         if player_x == save.x + MAP_OFFSET and player_y == save.y + MAP_OFFSET:
             score += 100
         if best is None or score > best[0]:
             best = (score, actors, avatar_info)
 
-    if best is None:
+    if len(avatar_candidates) > 1:
+        raise MemoryReadError("multiple player object arrays matched; refusing an ambiguous decode")
+    if best is None or best[2] is None:
         return [], None
     return best[1], best[2]
+
+
+def source_live_object_events(ewram: bytes, save: SaveBlock, backup_map: BackupMap):
+    """Experimental fixed globals for the exact hash-gated retail ROM."""
+    start = BPEE_RETAIL_OBJECT_EVENTS - EWRAM_BASE
+    size = OBJECT_EVENT_COUNT * OBJECT_EVENT_SIZE
+    if start < 0 or start + size + PLAYER_AVATAR_SIZE > len(ewram):
+        raise MemoryReadError("source-layout player globals are out of bounds")
+    avatar = ewram[start + size:start + size + PLAYER_AVATAR_SIZE]
+    index = avatar[5]
+    if index >= OBJECT_EVENT_COUNT or avatar[2] > 3 or avatar[3] > 4:
+        raise MemoryReadError("source-layout avatar structure is invalid")
+    raw = ewram[start:start + size]
+    player_data = raw[index * OBJECT_EVENT_SIZE:(index + 1) * OBJECT_EVENT_SIZE]
+    players = parse_actors(player_data, save.map_group, save.map_num, backup_map.map_width, backup_map.map_height)
+    if (len(players) != 1 or not players[0].is_player or players[0].local_id != 255
+            or (players[0].x, players[0].y) != (save.x, save.y)
+            or players[0].facing not in (1, 2, 3, 4)):
+        raise MemoryReadError("source-layout player disagrees with SaveBlock or avatar")
+    actors = parse_actors(raw, save.map_group, save.map_num, backup_map.map_width, backup_map.map_height)
+    if sum(actor.is_player for actor in actors) != 1:
+        raise MemoryReadError("source-layout object array has an ambiguous player")
+    return actors, {"running_state": avatar[2], "tile_transition_state": avatar[3], "object_event_id": index}
 
 
 def direction_name(value: int) -> str:
@@ -456,6 +550,7 @@ def render_observation(
         "player": {
             "x": player_x,
             "y": player_y,
+            "elevation": player_actor.elevation if player_actor else None,
             "facing": next(
                 (direction_name(actor.facing) for actor in actors if actor.is_player),
                 "unknown",
@@ -517,6 +612,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--full-map", action="store_true", help="show the entire current map")
     parser.add_argument("--json", action="store_true", help="emit structured JSON instead of text")
     parser.add_argument("--rom-file", type=Path, help="optional ROM path; verifies BPEE game code and version 0")
+    parser.add_argument("--diagnose-saveblocks", action="store_true", help="list plausible save blocks and IWRAM pointer slots without choosing one")
+    parser.add_argument("--experimental-source-layout", action="store_true", help="use the ROM-hash-gated experimental global SaveBlock1 pointer")
+    parser.add_argument("--experimental-global-objects", action="store_true", help="also inspect experimental fixed player/object globals (requires source layout)")
     return parser.parse_args()
 
 
@@ -548,11 +646,24 @@ def main() -> int:
             raise ValueError("radius must be positive")
         profile = load_profile()
         verify_rom(args.rom_file, profile)
+        if args.experimental_global_objects and not args.experimental_source_layout:
+            raise ValueError("experimental global objects require source layout")
+        if args.experimental_source_layout:
+            if args.rom_file is None or hashlib.sha256(args.rom_file.read_bytes()).hexdigest() != BPEE_RETAIL_SHA256:
+                raise ValueError("experimental source layout requires the exact verified BPEE retail ROM")
         client = NciClient(args.host, args.port, args.timeout)
-        iwram, ewram = read_snapshot(client)
+        iwram, ewram = (read_checked_source_snapshot(client, check_objects=args.experimental_global_objects) if args.experimental_source_layout
+                        else read_snapshot(client))
         pointers = pointer_slots(iwram)
         maps = profile_maps(profile)
-        save = find_save_block(ewram, pointers, maps)
+        if args.diagnose_saveblocks:
+            print(json.dumps({"candidates": diagnose_save_blocks(ewram, pointers, maps)}, indent=2))
+            return 0
+        if args.experimental_source_layout:
+            slot, save = source_layout_save_block(iwram, ewram, maps)
+            print(f"experimental source-layout SaveBlock pointer slot: 0x{IWRAM_BASE + slot:08X}", file=sys.stderr)
+        else:
+            save = find_save_block(ewram, pointers, maps)
         map_data = maps[save.map_group][save.map_num]
         backup_map = find_backup_map(
             iwram,
@@ -561,7 +672,16 @@ def main() -> int:
             int(map_data["layout_width"]),
             int(map_data["layout_height"]),
         )
-        actors, avatar = find_live_object_events(ewram, save, backup_map)
+        if args.experimental_global_objects:
+            actors, avatar = source_live_object_events(ewram, save, backup_map)
+            print("experimental mode: fixed object globals require further cross-scene validation", file=sys.stderr)
+        elif args.experimental_source_layout:
+            # The generic scanner can choose a stale object array, even when
+            # its coordinates match. Do not present facing or NPCs as live.
+            actors, avatar = [], None
+            print("experimental mode: live objects and facing are not verified", file=sys.stderr)
+        else:
+            actors, avatar = find_live_object_events(ewram, save, backup_map)
         observation = render_observation(
             profile,
             ewram,
@@ -571,6 +691,10 @@ def main() -> int:
             avatar,
             None if args.full_map else args.radius,
         )
+        if args.experimental_global_objects:
+            observation["warning"] = "Experimental ROM-profile globals; player and dynamic objects need cross-scene validation and may change after observation. Do not navigate blindly."
+        elif args.experimental_source_layout:
+            observation["warning"] = "Experimental: player coordinate from ROM-profile global; live facing and dynamic objects unavailable. Do not use grid alone for navigation."
         print(
             json.dumps(observation, ensure_ascii=False, indent=2)
             if args.json

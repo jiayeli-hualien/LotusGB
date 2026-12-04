@@ -11,8 +11,10 @@ import argparse
 import json
 import re
 import socket
+import struct
 import sys
 import time
+import zlib
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -172,11 +174,65 @@ def run(args: argparse.Namespace) -> object:
 
 def image_files(directory: Path) -> dict[Path, tuple[int, int]]:
     extensions = {".png", ".jpg", ".jpeg", ".bmp"}
-    return {
-        path: (path.stat().st_mtime_ns, path.stat().st_size)
-        for path in directory.iterdir()
-        if path.is_file() and path.suffix.lower() in extensions
-    }
+    files = {}
+    for path in directory.iterdir():
+        if path.suffix.lower() not in extensions:
+            continue
+        try:
+            if path.is_file():
+                stat = path.stat()
+                files[path] = (stat.st_mtime_ns, stat.st_size)
+        except FileNotFoundError:
+            # A screenshot can disappear between listing and stat.
+            continue
+    return files
+
+
+def image_write_complete(path: Path, signature: tuple[int, int]) -> bool:
+    """Return true only when the changed image appears complete and stable.
+
+    PNG is checked through the final IEND and per-chunk CRC; JPEG and BMP are
+    checked for their end marker or declared file size. This is a file-write
+    check, not a full image decoder or a claim about the displayed game frame.
+    """
+    try:
+        data = path.read_bytes()
+        stat = path.stat()
+    except FileNotFoundError:
+        return False
+    if (stat.st_mtime_ns, stat.st_size) != signature or len(data) != signature[1]:
+        return False
+    suffix = path.suffix.lower()
+    if suffix in {".jpg", ".jpeg"}:
+        return len(data) >= 4 and data.startswith(b"\xff\xd8") and data.endswith(b"\xff\xd9")
+    if suffix == ".bmp":
+        return len(data) >= 14 and data[:2] == b"BM" and struct.unpack_from("<I", data, 2)[0] == len(data)
+    if suffix != ".png" or not data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return False
+    offset = 8
+    seen_header = False
+    seen_data = False
+    while offset + 12 <= len(data):
+        size = struct.unpack_from(">I", data, offset)[0]
+        end = offset + 12 + size
+        if end > len(data):
+            return False
+        kind = data[offset + 4:offset + 8]
+        expected_crc = struct.unpack_from(">I", data, end - 4)[0]
+        if zlib.crc32(data[offset + 4:end - 4]) != expected_crc:
+            return False
+        if not seen_header:
+            if kind != b"IHDR" or size != 13:
+                return False
+            seen_header = True
+        elif kind == b"IHDR":
+            return False
+        if kind == b"IDAT":
+            seen_data = True
+        if kind == b"IEND":
+            return size == 0 and seen_data and end == len(data)
+        offset = end
+    return False
 
 
 def capture_screenshot(client: NciClient, directory: Path | None, wait_seconds: float) -> dict[str, object]:
@@ -198,12 +254,13 @@ def capture_screenshot(client: NciClient, directory: Path | None, wait_seconds: 
                 if before.get(path) != signature
             ]
             if changed:
-                newest = max(changed, key=lambda path: path.stat().st_mtime_ns)
-                result["image_path"] = str(newest.resolve())
-                return result
+                newest = max(changed, key=lambda path: after[path][0])
+                if image_write_complete(newest, after[newest]):
+                    result["image_path"] = str(newest.resolve())
+                    return result
             time.sleep(0.05)
         raise RuntimeError(
-            f"RetroArch did not write a screenshot under {directory} "
+            f"RetroArch did not write a complete screenshot under {directory} "
             f"within {wait_seconds:g}s"
         )
     return result
