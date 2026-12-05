@@ -105,6 +105,27 @@ or map state still requires game-specific memory addresses and decoding.
 
 ## Pokémon Emerald RAM map
 
+`emerald_state.py` provides a read-only, coarse state check before navigation:
+
+```sh
+python3 tools/emerald_agent/emerald_state.py --port 55356 \
+  --rom-file /path/to/PokemonEmeraldUE.gba
+```
+
+It validates the ROM CRC32 against the checked BPEE test image, then reads
+`gMain` through NCI and classifies known callback families including title,
+main menu, overworld, battle, party menu, trade phases, and communication error.
+Unknown callbacks remain `unknown`. The game VBlank counter in the result can
+be compared across two wall time samples. This is a
+callback-level check: it cannot distinguish a title prompt from its attract
+animation, identify menu selections or dialogue, or identify link-room
+sub-states. Take a fresh screenshot and inspect the relevant region when those
+details affect the next input. Do not send input based on an unknown result.
+For the checked ROM, callback `0x0816CC00` is additionally labeled
+`title_sequence` based on live NCI reads paired with screenshots of both the
+Game Freak intro and the `PRESS START` screen; that address/name pairing is
+observed rather than taken from the official symbol table.
+
 `emerald_map.py` reads a full EWRAM/IWRAM snapshot through NCI and discovers
 the active SaveBlock1, map-grid buffer, live object events, and player movement
 state. It uses the BPEE v1.0 profile generated from `pret/pokeemerald` map and
