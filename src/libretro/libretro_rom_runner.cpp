@@ -4,7 +4,7 @@
 #include <cstdlib>
 #include <cstdint>
 #include <cstring>
-#include <dlfcn.h>
+#include "dynamic_library.hpp"
 #include <fstream>
 #include <filesystem>
 #include <sstream>
@@ -178,7 +178,7 @@ void readInputScript(const std::string &path, unsigned frames) {
 
 template <typename Function>
 Function loadFunction(void *library, const char *name) {
-    void *symbol = dlsym(library, name);
+    const auto symbol = dynamic_library::symbol(library, name);
     if (!symbol)
         throw std::runtime_error(std::string("missing core symbol: ") + name);
 
@@ -192,10 +192,9 @@ Function loadFunction(void *library, const char *name) {
 struct CoreApi {
     struct LibraryCloser {
         void operator()(void *handle) const noexcept {
-            if (dlclose(handle) != 0) {
-                const char *error = dlerror();
+            if (!dynamic_library::close(handle)) {
                 std::cerr << "ROM runner error closing core: "
-                          << (error ? error : "unknown error") << '\n';
+                          << dynamic_library::error() << '\n';
             }
         }
     };
@@ -216,10 +215,10 @@ struct CoreApi {
     using GetMemorySize = size_t (*)(unsigned);
 
     explicit CoreApi(const char *path) {
-        library.reset(dlopen(path, RTLD_NOW | RTLD_LOCAL));
+        library.reset(dynamic_library::open(path));
         if (!library)
             throw std::runtime_error(std::string("cannot load core: ") +
-                                     dlerror());
+                                     dynamic_library::error());
 
         setEnvironment = loadFunction<SetEnvironment>(library.get(), "retro_set_environment");
         setVideoRefresh = loadFunction<SetVideoRefresh>(library.get(), "retro_set_video_refresh");
@@ -277,10 +276,9 @@ struct CoreApi {
         unload();
         shutdown();
         void *handle = library.release();
-        if (dlclose(handle) != 0) {
-            const char *error = dlerror();
+        if (handle && !dynamic_library::close(handle)) {
             throw std::runtime_error(std::string("cannot close core: ") +
-                                     (error ? error : "unknown error"));
+                                     dynamic_library::error());
         }
     }
 

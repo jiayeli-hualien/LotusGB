@@ -7,24 +7,35 @@ ifeq ($(HOST_OS)-$(HOST_ARCH),Darwin-arm64)
 HOST_TARGET := mac-m1
 else ifeq ($(HOST_OS)-$(HOST_ARCH),Linux-x86_64)
 HOST_TARGET := ubuntu-x86_64
-else
-$(error Unsupported host $(HOST_OS)-$(HOST_ARCH); supported hosts are macOS arm64 and Linux x86_64)
+else ifneq ($(filter MINGW% MSYS% UCRT%,$(HOST_OS)),)
+ifeq ($(HOST_ARCH),x86_64)
+HOST_TARGET := windows-x86_64
+endif
+endif
+ifeq ($(HOST_TARGET),)
+$(error Unsupported host $(HOST_OS)-$(HOST_ARCH); supported hosts are macOS arm64, Linux x86_64 and Windows x86_64 via MSYS2)
 endif
 TARGET ?= $(HOST_TARGET)
-ifeq ($(TARGET),$(HOST_TARGET))
+ifeq ($(TARGET),windows-x86_64)
+ifneq ($(HOST_TARGET),windows-x86_64)
+$(error TARGET=windows-x86_64 requires an MSYS2 Windows host)
+endif
+build_dir ?= $(CURDIR)/build/windows-x86_64
+WINDOWS_CXX ?= g++ -static -static-libgcc -static-libstdc++
+else ifeq ($(TARGET),$(HOST_TARGET))
 build_dir ?= $(CURDIR)/build
 else ifeq ($(TARGET),steamdeck)
 build_dir ?= $(CURDIR)/build/$(TARGET)
 else ifneq ($(filter $(TARGET),ubuntu-x86_64 mac-m1),)
 $(error TARGET=$(TARGET) is a native build; current host is $(HOST_TARGET). Cross-compilation is enabled only for TARGET=steamdeck)
 else
-$(error Unsupported TARGET '$(TARGET)'; choose ubuntu-x86_64, mac-m1, or steamdeck)
+$(error Unsupported TARGET '$(TARGET)'; choose ubuntu-x86_64, mac-m1, windows-x86_64, or steamdeck)
 endif
 
 # PHONY: non file targets
 .PHONY: build test test-roms test-mooneye test-mooneye-visual test-homebrew test-cgb-homebrew \
 	test-gbmicrotest-ppu-latch test-tobu-input test-tobu-input-vblank test-tobu-input-fixed test-vblank test-tobudx install-retroarch-core-macos package-retroarch-macos package-retroarch-steam-deck clean
-.PHONY: build-gba-zig-pair
+.PHONY: build-gba-zig-pair test-unit
 
 TEST_ROM_DIR ?= ../test-roms/dmg_sound
 TEST_ROM_FRAMES ?= 1200
@@ -49,9 +60,15 @@ RETROARCH_INFO_DIR ?= $(HOME)/Library/Application Support/RetroArch/info
 all: build
 
 $(build_dir):
-	mkdir -p $@
+	mkdir -p "$@"
 
-ifeq ($(TARGET),$(HOST_TARGET))
+ifeq ($(TARGET),windows-x86_64)
+build: $(build_dir)
+	$(MAKE) -C "$(src_dir)/libretro" build build_dir="$(abspath $(build_dir))" CXX="$(WINDOWS_CXX)"
+	$(MAKE) -C "$(src_dir)/gba_libretro" build build_dir="$(abspath $(build_dir))" CXX="$(WINDOWS_CXX)"
+	cp "$(build_dir)/lotusgb_libretro.so" "$(build_dir)/lotusgb_libretro.dll"
+	cp "$(build_dir)/lotusgba_libretro.so" "$(build_dir)/lotusgba_libretro.dll"
+else ifeq ($(TARGET),$(HOST_TARGET))
 build: $(build_dir)
 	$(MAKE) -C $(src_dir) build_dir=$(build_dir)
 else
@@ -82,20 +99,33 @@ install-retroarch-core-macos: $(build_dir)
 		touch "$(RETROARCH_INFO_DIR)/core_info.refresh"
 	@printf '%s\n' 'Installed LotusGB core and .info (.gb/.gbc). Restart RetroArch to load them.'
 
+test-unit: $(build_dir)
+	@test "$(TARGET)" = "$(HOST_TARGET)" || { printf '%s\n' 'Tests run on the local host.' >&2; exit 1; }
+	$(MAKE) -C "$(src_dir)/unit_test" test build_dir="$(abspath $(build_dir))/unit"
+	$(MAKE) -C "$(src_dir)/gba_libretro" test build_dir="$(abspath $(build_dir))/unit"
+
+ifeq ($(TARGET),windows-x86_64)
+test_core_suffix := dll
+test_exe_suffix := .exe
+test: build
+else
+test_core_suffix := $(if $(filter Darwin,$(HOST_OS)),dylib,so)
+endif
+
 test: $(build_dir)
 	@test "$(TARGET)" = "$(HOST_TARGET)" || { printf '%s\n' 'Tests run on the local host; cross-target builds are compile/package only.' >&2; exit 1; }
 	$(MAKE) -C $(src_dir) test build_dir=$(build_dir)
 	$(MAKE) -C $(src_dir)/libretro rom-test-runner build_dir=$(build_dir)
 	python3 tools/test_netpacket_probe_roms.py \
 		--generator tools/generate_netpacket_probe_roms.py \
-		--core "$(build_dir)/lotusgb_libretro.$(if $(filter Darwin,$(HOST_OS)),dylib,so)" \
-		--runner "$(build_dir)/libretro_rom_runner"
+		--core "$(build_dir)/lotusgb_libretro.$(test_core_suffix)" \
+		--runner "$(build_dir)/libretro_rom_runner$(test_exe_suffix)"
 	$(MAKE) -C $(src_dir)/lib mooneye-runner build_dir=$(build_dir)
-	python3 tools/test_mooneye_runner.py --runner "$(build_dir)/mooneye_rom_runner"
+	python3 tools/test_mooneye_runner.py --runner "$(build_dir)/mooneye_rom_runner$(test_exe_suffix)"
 	python3 tools/test_homebrew_check.py
 	python3 tools/test_serial_link_timing.py
 	$(MAKE) -C $(src_dir)/lib ppu-frame-runner build_dir=$(build_dir)
-	python3 tools/test_ppu_frame_runner.py --runner "$(build_dir)/ppu_frame_runner"
+	python3 tools/test_ppu_frame_runner.py --runner "$(build_dir)/ppu_frame_runner$(test_exe_suffix)"
 
 test-roms:
 	$(MAKE) -C $(src_dir)/libretro build build_dir=$(build_dir)

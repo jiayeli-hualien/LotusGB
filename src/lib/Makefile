@@ -7,6 +7,13 @@ obj_build_dir := $(build_dir)/obj
 
 SRCS := $(wildcard *.cpp)
 OBJS := $(patsubst %.cpp,$(obj_build_dir)/%.o,$(SRCS))
+ifneq ($(filter MINGW% MSYS% UCRT%,$(shell uname -s)),)
+runner_dependencies := $(OBJS)
+runner_link := $(OBJS)
+else
+runner_dependencies := $(lotus_gb_lib_build_path)
+runner_link = -L$(build_dir) -llotusgb -Wl,-rpath,'$$ORIGIN'
+endif
 
 include_path = $(CURDIR)/include
 generated_tables := $(include_path)/generated_decode_tables.hpp
@@ -30,12 +37,11 @@ $(obj_build_dir)/%.o: %.cpp $(core_headers) $(generated_tables) | $(obj_build_di
 $(lotus_gb_lib_build_path): $(OBJS)
 	$(CC) $(CPPFLAGS) -o $@ $^ $(LDFLAGS)
 
-$(mooneye_runner): ../integration_test/mooneye_rom_runner.cpp $(lotus_gb_lib_build_path)
-	$(CC) $(CPPFLAGS) -Iinclude -o $@ $< -L$(build_dir) -llotusgb \
-		-Wl,-rpath,'$$ORIGIN'
+$(mooneye_runner): ../integration_test/mooneye_rom_runner.cpp $(runner_dependencies)
+	$(CC) $(CPPFLAGS) -Iinclude -o $@ $< $(runner_link)
 
 .PHONY: ppu-frame-runner
 ppu-frame-runner: $(build_dir)/ppu_frame_runner
 
-$(build_dir)/ppu_frame_runner: ../integration_test/ppu_frame_runner.cpp $(build_dir)/liblotusgb.so
-	$(CC) $(CPPFLAGS) -Iinclude -o $@ $< -L$(build_dir) -llotusgb -Wl,-rpath,'$$ORIGIN'
+$(build_dir)/ppu_frame_runner: ../integration_test/ppu_frame_runner.cpp $(runner_dependencies)
+	$(CC) $(CPPFLAGS) -Iinclude -o $@ $< $(runner_link)

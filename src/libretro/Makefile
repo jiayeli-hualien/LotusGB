@@ -16,6 +16,11 @@ test_fixtures := $(wildcard ../../tests/include/*.hpp)
 ifeq ($(shell uname -s),Darwin)
 macos_core := $(build_dir)/lotusgb_libretro.dylib
 endif
+ifneq ($(filter MINGW% MSYS% UCRT%,$(shell uname -s)),)
+netpacket_test_libs := -lws2_32
+else
+rom_runner_libs := -ldl
+endif
 
 .PHONY: all build test test-vblank rom-test-runner
 
@@ -49,7 +54,7 @@ $(build_dir)/libretro_core_test: libretro_core_test.cpp libretro_core.cpp \
 		$(core_sources) $(core_headers) $(libretro_header) $(libretro_headers) $(generated_tables) $(test_fixtures) | $(build_dir)
 	$(CXX) $(CPPFLAGS) -DLOTUSGB_LIBRETRO_TEST_TIMEOUT_MS=250 \
 		-DLOTUSGB_LIBRETRO_TEST_ASSET_DIR=\"$(asset_dir)\" \
-		-o $@ libretro_core_test.cpp libretro_core.cpp $(core_sources)
+		-o $@ libretro_core_test.cpp libretro_core.cpp $(core_sources) $(netpacket_test_libs)
 
 # Fixed-step diagnostic executable, never installed as the ordinary core.
 $(build_dir)/libretro_fixed_input_test: libretro_core_test.cpp libretro_core.cpp \
@@ -57,10 +62,10 @@ $(build_dir)/libretro_fixed_input_test: libretro_core_test.cpp libretro_core.cpp
 	$(CXX) $(CPPFLAGS) -DLOTUSGB_TEST_FIXED_FRAME_STEP \
 		-DLOTUSGB_LIBRETRO_TEST_TIMEOUT_MS=250 \
 		-DLOTUSGB_LIBRETRO_TEST_ASSET_DIR=\"$(asset_dir)\" \
-		-o $@ libretro_core_test.cpp libretro_core.cpp $(core_sources)
+		-o $@ libretro_core_test.cpp libretro_core.cpp $(core_sources) $(netpacket_test_libs)
 
-$(build_dir)/libretro_rom_runner: libretro_rom_runner.cpp $(libretro_header) | $(build_dir)
-	$(CXX) $(CPPFLAGS) -o $@ libretro_rom_runner.cpp -ldl
+$(build_dir)/libretro_rom_runner: libretro_rom_runner.cpp $(libretro_header) include/dynamic_library.hpp | $(build_dir)
+	$(CXX) $(CPPFLAGS) -o $@ libretro_rom_runner.cpp $(rom_runner_libs)
 
 $(build_dir):
 	mkdir -p $@

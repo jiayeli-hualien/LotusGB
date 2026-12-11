@@ -58,6 +58,20 @@ outputs include `build/lotusgb_libretro.so` and `build/lotusgba_libretro.so`;
 macOS builds also produce `.dylib` variants. See the
 [macOS setup](docs/macos-development.md) for host-specific details.
 
+For Windows x86-64, run `make build TARGET=windows-x86_64` from the repo root
+in an MSYS2 UCRT64 shell with GNU Make and the UCRT64 GCC package installed.
+The DLLs are `build/windows-x86_64/lotusgb_libretro.dll` and
+`build/windows-x86_64/lotusgba_libretro.dll`.
+Use `make test TARGET=windows-x86_64` for the full local suite, including
+the GB libretro adapter, two-process Netpacket tests and ROM runner checks.
+Install UCRT64 Python 3 for the runner checks. For just the GB unit and GBA
+core suites, use `make test-unit TARGET=windows-x86_64`. To run just the GB
+libretro integration tests:
+
+```sh
+make -C src/libretro test build_dir="$PWD/build/windows-x86_64"
+```
+
 ## Documentation
 
 - [Development roadmap](docs/roadmap.md)

@@ -18,13 +18,9 @@
 #include <string>
 #include <stdexcept>
 #include <vector>
-#include <cerrno>
-#include <poll.h>
-#include <signal.h>
-#include <sys/socket.h>
-#include <sys/wait.h>
 #include <thread>
-#include <unistd.h>
+#include "netpacket_test_platform.hpp"
+namespace test_platform = netpacket_test_platform;
 #include "../../tests/include/cgb_test_rom.hpp"
 #include "../../tests/include/cgb_compat_rom.hpp"
 
@@ -136,19 +132,11 @@ const retro_subsystem_info *linkSubsystem = nullptr;
 const retro_netpacket_callback *netpacketInterface = nullptr;
 unsigned mockSerialRequests = 0;
 unsigned mockDisconnectPolls = 0;
-int processNetpacketSocket = -1;
+test_platform::Socket processNetpacketSocket = test_platform::invalidSocket;
 uint16_t processNetpacketPeerId = 0;
 bool processNetpacketPeerArmed = false;
 unsigned processNetpacketPacketsSent = 0;
 constexpr uint8_t processNetpacketArmedMarker = 0x01;
-
-int processNetpacketSendFlags() {
-#ifdef MSG_NOSIGNAL
-    return MSG_NOSIGNAL;
-#else
-    return 0;
-#endif
-}
 
 void mockNetpacketSend(int flags, const void *data, size_t size, uint16_t clientId) {
     expect((flags & RETRO_NETPACKET_RELIABLE) != 0 &&
@@ -189,11 +177,10 @@ void processNetpacketSend(int flags, const void *data, size_t size,
     expect((flags & RETRO_NETPACKET_RELIABLE) != 0 &&
                (flags & RETRO_NETPACKET_FLUSH_HINT) != 0 &&
                clientId == RETRO_NETPACKET_BROADCAST && data && size == 15 &&
-               processNetpacketSocket >= 0,
+               processNetpacketSocket != test_platform::invalidSocket,
            "two-process serial traffic uses reliable broadcast packets");
-    const ssize_t written = ::send(processNetpacketSocket, data, size,
-                                   processNetpacketSendFlags());
-    expect(written == static_cast<ssize_t>(size),
+    const auto written = test_platform::sendPacket(processNetpacketSocket, data, size);
+    expect(written >= 0 && static_cast<size_t>(written) == size,
            "two-process serial packet reaches the relay");
     ++processNetpacketPacketsSent;
 }
@@ -201,8 +188,8 @@ void processNetpacketSend(int flags, const void *data, size_t size,
 void processNetpacketPollReceive() {
     std::array<uint8_t, 64 * 1024> packet{};
     while (true) {
-        const ssize_t size = ::recv(processNetpacketSocket, packet.data(),
-                                    packet.size(), MSG_DONTWAIT);
+        const auto size = test_platform::receivePacket(processNetpacketSocket, packet.data(),
+                                                           packet.size(), true);
         if (size < 0 && errno == EINTR)
             continue;
         if (size < 0 && (errno == EAGAIN || errno == EWOULDBLOCK))
@@ -255,9 +242,9 @@ bool environmentCallback(unsigned command, void *data) {
         return true;
     }
     if (command == RETRO_ENVIRONMENT_GET_SENSOR_INTERFACE) {
-        auto *interface = static_cast<retro_sensor_interface *>(data);
-        interface->set_sensor_state = frontendSetSensorState;
-        interface->get_sensor_input = frontendGetSensorInput;
+        auto *sensor = static_cast<retro_sensor_interface *>(data);
+        sensor->set_sensor_state = frontendSetSensorState;
+        sensor->get_sensor_input = frontendGetSensorInput;
         return true;
     }
     if (command == RETRO_ENVIRONMENT_GET_RUMBLE_INTERFACE) {
@@ -2717,7 +2704,7 @@ void testLibretroNetpacketTimeoutKeepsFramesRunningAndAcceptsLateReply() {
 enum class NetpacketSerialMode { Dmg, CgbNormal, CgbFast };
 
 [[noreturn]] void runNetpacketPairEndpoint(
-    unsigned player, bool providesClock, int socket, unsigned transferCount,
+    unsigned player, bool providesClock, test_platform::Socket socket, unsigned transferCount,
     std::chrono::milliseconds frontendFramePace, NetpacketSerialMode mode) {
     processNetpacketSocket = socket;
     processNetpacketPeerId = player == 0 ? 1 : 0;
@@ -2806,8 +2793,7 @@ enum class NetpacketSerialMode { Dmg, CgbNormal, CgbFast };
     expect(saveRam[0x1002] == externalControl && saveRam[0x1000] == 0xFF &&
                processNetpacketPacketsSent == 0,
            "an armed external port waits without sending or completing a transfer");
-    expect(::send(socket, &processNetpacketArmedMarker, 1,
-                  processNetpacketSendFlags()) == 1,
+    expect(test_platform::sendPacket(socket, &processNetpacketArmedMarker, 1) == 1,
            "external clock readiness reaches the relay");
     if (providesClock) {
         while (!processNetpacketPeerArmed &&
@@ -2849,37 +2835,59 @@ enum class NetpacketSerialMode { Dmg, CgbNormal, CgbFast };
     netpacketInterface->stop();
     retro_unload_game();
     retro_deinit();
-    ::close(socket);
-    _exit(EXIT_SUCCESS);
+    test_platform::closeSocket(socket);
+    test_platform::exitChild(EXIT_SUCCESS);
 }
 
 void testLibretroNetpacketTwoProcessExchange(unsigned transferCount,
                                             bool useLatencyProfile,
                                             bool hostProvidesClock,
                                             NetpacketSerialMode mode) {
-    int sockets[2][2]{};
-    expect(::socketpair(AF_UNIX, SOCK_DGRAM, 0, sockets[0]) == 0,
+    test_platform::Socket sockets[2][2]{};
+    expect(test_platform::makeDatagramPair(sockets[0]) == 0,
            "host-to-relay Netpacket socket opens");
-    if (::socketpair(AF_UNIX, SOCK_DGRAM, 0, sockets[1]) != 0) {
-        ::close(sockets[0][0]);
-        ::close(sockets[0][1]);
+    if (test_platform::makeDatagramPair(sockets[1]) != 0) {
+        test_platform::closeSocket(sockets[0][0]);
+        test_platform::closeSocket(sockets[0][1]);
         expect(false, "relay-to-client Netpacket socket opens");
     }
-#ifdef SO_NOSIGPIPE
-    const int noSigPipe = 1;
     for (const auto &pair : sockets)
-        for (const int socket : pair)
-            expect(::setsockopt(socket, SOL_SOCKET, SO_NOSIGPIPE, &noSigPipe,
-                                sizeof(noSigPipe)) == 0,
-                   "relay sockets suppress SIGPIPE on peer exit");
-#endif
+        for (const auto socket : pair)
+            expect(test_platform::configureSocket(socket),
+                   "configure relay socket");
 
-    const pid_t host = ::fork();
+#ifdef _WIN32
+    const auto launch = [&](unsigned player, bool clock, unsigned pace) {
+        const unsigned relayPort = test_platform::localPort(sockets[player][0]);
+        const unsigned childPort = test_platform::localPort(sockets[player][1]);
+        expect(relayPort && childPort &&
+                   test_platform::connectSocket(sockets[player][0], childPort),
+               "connect relay UDP socket to its reserved child port");
+        test_platform::closeSocket(sockets[player][1]);
+        return test_platform::startChild(
+            L"--netpacket-child " + std::to_wstring(player) + L" " +
+            std::to_wstring(clock) + L" " + std::to_wstring(childPort) + L" " +
+            std::to_wstring(relayPort) + L" " + std::to_wstring(transferCount) +
+            L" " + std::to_wstring(pace) + L" " +
+            std::to_wstring(static_cast<unsigned>(mode)));
+    };
+    const auto host = launch(0, hostProvidesClock, useLatencyProfile ? 17 : 0);
+    expect(host != nullptr, "launch host libretro process");
+    const auto client = launch(1, !hostProvidesClock, useLatencyProfile ? 33 : 0);
+    if (!client) {
+        int status = -1;
+        test_platform::terminateChild(host);
+        test_platform::reapChild(host, &status);
+        test_platform::releaseChild(host);
+        expect(false, "launch client libretro process");
+    }
+#else
+    const test_platform::Process host = test_platform::startChild();
     expect(host >= 0, "fork host libretro process");
     if (host == 0) {
-        ::close(sockets[0][0]);
-        ::close(sockets[1][0]);
-        ::close(sockets[1][1]);
+        test_platform::closeSocket(sockets[0][0]);
+        test_platform::closeSocket(sockets[1][0]);
+        test_platform::closeSocket(sockets[1][1]);
         runNetpacketPairEndpoint(
             0, hostProvidesClock, sockets[0][1], transferCount,
             useLatencyProfile ? std::chrono::milliseconds(17)
@@ -2887,16 +2895,16 @@ void testLibretroNetpacketTwoProcessExchange(unsigned transferCount,
             mode);
     }
 
-    const pid_t client = ::fork();
+    const test_platform::Process client = test_platform::startChild();
     if (client < 0) {
-        ::kill(host, SIGTERM);
-        ::waitpid(host, nullptr, 0);
+        test_platform::terminateChild(host);
+        test_platform::reapChild(host, nullptr);
         expect(false, "fork client libretro process");
     }
     if (client == 0) {
-        ::close(sockets[0][0]);
-        ::close(sockets[0][1]);
-        ::close(sockets[1][0]);
+        test_platform::closeSocket(sockets[0][0]);
+        test_platform::closeSocket(sockets[0][1]);
+        test_platform::closeSocket(sockets[1][0]);
         runNetpacketPairEndpoint(
             1, !hostProvidesClock, sockets[1][1], transferCount,
             useLatencyProfile ? std::chrono::milliseconds(33)
@@ -2904,12 +2912,14 @@ void testLibretroNetpacketTwoProcessExchange(unsigned transferCount,
             mode);
     }
 
-    ::close(sockets[0][1]);
-    ::close(sockets[1][1]);
-    const pid_t children[] = {host, client};
+    test_platform::closeSocket(sockets[0][1]);
+    test_platform::closeSocket(sockets[1][1]);
+#endif
+    const test_platform::Process children[] = {host, client};
     bool finished[] = {false, false};
     int statuses[] = {-1, -1};
     bool relayEndpointClosed[] = {false, false};
+    bool armed[] = {false, false};
     unsigned relayedPackets = 0;
     constexpr unsigned rolePackets = 2;
     const unsigned expectedPackets = 2 * transferCount + rolePackets;
@@ -2920,22 +2930,20 @@ void testLibretroNetpacketTwoProcessExchange(unsigned transferCount,
 
     while ((!finished[0] || !finished[1]) &&
            std::chrono::steady_clock::now() < deadline) {
-        struct pollfd descriptors[] = {
-            {relayEndpointClosed[0] ? -1 : sockets[0][0], POLLIN, 0},
-            {relayEndpointClosed[1] ? -1 : sockets[1][0], POLLIN, 0},
+        test_platform::PollDescriptor descriptors[] = {
+            test_platform::observe(relayEndpointClosed[0] ? test_platform::invalidSocket : sockets[0][0]),
+            test_platform::observe(relayEndpointClosed[1] ? test_platform::invalidSocket : sockets[1][0]),
         };
-        const int ready = ::poll(descriptors, 2, 10);
+        const int ready = test_platform::waitReadable(descriptors, 10);
         if (ready < 0 && errno != EINTR) {
             relaySucceeded = false;
             break;
         }
         for (unsigned source = 0; source < 2; ++source) {
-            if (!(descriptors[source].revents &
-                  (POLLIN | POLLHUP | POLLERR)))
+            if (!test_platform::ready(descriptors[source]))
                 continue;
             std::array<uint8_t, 64 * 1024> packet{};
-            const ssize_t size = ::recv(sockets[source][0], packet.data(),
-                                        packet.size(), 0);
+            const auto size = test_platform::receivePacket(sockets[source][0], packet.data(), packet.size());
             if (size == 0) {
                 relayEndpointClosed[source] = true;
                 // A completed endpoint may close after receiving its final
@@ -2967,8 +2975,12 @@ void testLibretroNetpacketTwoProcessExchange(unsigned transferCount,
                 continue;
             }
             if (size == 1 && packet[0] == processNetpacketArmedMarker) {
-                relaySucceeded = ::send(sockets[1 - source][0], packet.data(),
-                                        1, processNetpacketSendFlags()) == 1;
+                armed[source] = true;
+                if (armed[0] && armed[1]) {
+                    const bool first = test_platform::sendPacket(sockets[0][0], packet.data(), 1) == 1;
+                    const bool second = test_platform::sendPacket(sockets[1][0], packet.data(), 1) == 1;
+                    relaySucceeded = first && second;
+                }
                 if (!relaySucceeded)
                     break;
                 continue;
@@ -2984,9 +2996,7 @@ void testLibretroNetpacketTwoProcessExchange(unsigned transferCount,
                 : std::chrono::microseconds(100 + 100 * (relayedPackets % 3));
             std::this_thread::sleep_for(packetDelay);
             const unsigned target = 1 - source;
-            const ssize_t written = ::send(sockets[target][0], packet.data(),
-                                           static_cast<size_t>(size),
-                                           processNetpacketSendFlags());
+            const auto written = test_platform::sendPacket(sockets[target][0], packet.data(), static_cast<size_t>(size));
             if (written != size)
                 relaySucceeded = false;
             else
@@ -2995,8 +3005,8 @@ void testLibretroNetpacketTwoProcessExchange(unsigned transferCount,
         for (unsigned i = 0; i < 2; ++i) {
             if (finished[i])
                 continue;
-            const pid_t result = ::waitpid(children[i], &statuses[i], WNOHANG);
-            if (result == children[i])
+            const int result = test_platform::reapChild(children[i], &statuses[i], true);
+            if (result == 1)
                 finished[i] = true;
             else if (result < 0 && errno != EINTR) {
                 relaySucceeded = false;
@@ -3004,24 +3014,25 @@ void testLibretroNetpacketTwoProcessExchange(unsigned transferCount,
             }
         }
         const bool failedHost = finished[0] &&
-            (!WIFEXITED(statuses[0]) || WEXITSTATUS(statuses[0]) != 0);
+            !test_platform::exitedSuccessfully(statuses[0]);
         const bool failedClient = finished[1] &&
-            (!WIFEXITED(statuses[1]) || WEXITSTATUS(statuses[1]) != 0);
+            !test_platform::exitedSuccessfully(statuses[1]);
         if (!relaySucceeded || failedHost || failedClient)
             break;
     }
 
     for (unsigned i = 0; i < 2; ++i) {
         if (!finished[i]) {
-            ::kill(children[i], SIGTERM);
-            ::waitpid(children[i], &statuses[i], 0);
+            test_platform::terminateChild(children[i]);
+            test_platform::reapChild(children[i], &statuses[i]);
             finished[i] = true;
         }
-        ::close(sockets[i][0]);
+        test_platform::releaseChild(children[i]);
+        test_platform::closeSocket(sockets[i][0]);
     }
     const bool bothSucceeded = finished[0] && finished[1] &&
-        WIFEXITED(statuses[0]) && WEXITSTATUS(statuses[0]) == 0 &&
-        WIFEXITED(statuses[1]) && WEXITSTATUS(statuses[1]) == 0;
+        test_platform::exitedSuccessfully(statuses[0]) &&
+        test_platform::exitedSuccessfully(statuses[1]);
     const auto relayElapsed = std::chrono::steady_clock::now() - relayStart;
     if (!relaySucceeded || !bothSucceeded ||
         relayedPackets != expectedPackets ||
@@ -3053,6 +3064,27 @@ int main(int argc, char **argv) {
     retro_set_input_state(inputStateCallback);
     retro_init();
 
+#ifdef _WIN32
+    expect(test_platform::initialize(), "initialize Winsock");
+    if (argc == 9 && std::string(argv[1]) == "--netpacket-child") {
+        const auto player = std::stoul(argv[2]);
+        const auto clock = std::stoul(argv[3]);
+        const auto local = std::stoul(argv[4]);
+        const auto peer = std::stoul(argv[5]);
+        const auto count = std::stoul(argv[6]);
+        const auto pace = std::stoul(argv[7]);
+        const auto mode = std::stoul(argv[8]);
+        expect(player <= 1 && clock <= 1 && local > 0 && local <= 65535 &&
+                   peer > 0 && peer <= 65535 && (count == 64 || count == 4096) &&
+                   (pace == 0 || pace == 17 || pace == 33) && mode <= 2,
+               "valid Netpacket child arguments");
+        const auto socket = test_platform::openChildSocket(local, peer);
+        expect(socket != test_platform::invalidSocket, "open child loopback UDP socket");
+        runNetpacketPairEndpoint(player, clock != 0, socket, count,
+                                 std::chrono::milliseconds(pace),
+                                 static_cast<NetpacketSerialMode>(mode));
+    }
+#endif
     if (argc != 1) {
         expect(argc == 4 && (std::string(argv[1]) == "--tobu-input" || std::string(argv[1]) == "--tobudx-check"),
                "usage: libretro_core_test [--tobu-input|--tobudx-check ROM OUTPUT_DIR]");
@@ -3112,6 +3144,7 @@ int main(int argc, char **argv) {
     testLibretroNetpacketTwoProcessExchange(4096, false, false, NetpacketSerialMode::Dmg);
     testLibretroNetpacketTwoProcessExchange(64, true, true, NetpacketSerialMode::CgbNormal);
     testLibretroNetpacketTwoProcessExchange(64, true, false, NetpacketSerialMode::CgbFast);
+
 
     retro_unload_game();
     retro_deinit();
