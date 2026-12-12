@@ -2751,6 +2751,11 @@ void testLibretroNetpacketTimeoutKeepsFramesRunningAndAcceptsLateReply() {
 
 enum class NetpacketSerialMode { Dmg, CgbNormal, CgbFast };
 
+constexpr auto kNetpacketTestIdleBudget = std::chrono::seconds(10);
+constexpr auto kNetpacketTestEndpointBudget = std::chrono::minutes(3);
+constexpr auto kNetpacketTestRelayBudget = kNetpacketTestEndpointBudget +
+                                          kNetpacketTestIdleBudget;
+
 [[noreturn]] void runNetpacketPairEndpoint(
     unsigned player, bool providesClock, test_platform::Socket socket, unsigned transferCount,
     std::chrono::milliseconds frontendFramePace, NetpacketSerialMode mode) {
@@ -2831,8 +2836,12 @@ enum class NetpacketSerialMode { Dmg, CgbNormal, CgbFast };
         return static_cast<uint8_t>(player == 0 ? 0x3C + i * 7
                                                 : 0xA5 + i * 11);
     };
+    // An unwritten SRAM byte must never look like a completed transfer.
+    for (unsigned i = 0; i < transferCount; ++i)
+        saveRam[i] = static_cast<uint8_t>(expectedPeerByte(i) ^ 0xFF);
     const auto transferDeadline = std::chrono::steady_clock::now() +
-                                  std::chrono::seconds(25);
+                                  kNetpacketTestEndpointBudget;
+    const auto armDeadline = std::chrono::steady_clock::now() + kNetpacketTestIdleBudget;
     for (unsigned i = 0; i < 3; ++i) {
         retro_run();
         netpacketInterface->poll();
@@ -2845,31 +2854,40 @@ enum class NetpacketSerialMode { Dmg, CgbNormal, CgbFast };
            "external clock readiness reaches the relay");
     if (providesClock) {
         while (!processNetpacketPeerArmed &&
-               std::chrono::steady_clock::now() < transferDeadline) {
+               std::chrono::steady_clock::now() < armDeadline) {
             netpacketInterface->poll();
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         }
         expect(processNetpacketPeerArmed, "both games armed external clock");
         saveRam[0x1001] = 1;
     }
-    const auto allTransfersCompleted = [&] {
-        if (!saveRam)
-            return false;
-        for (unsigned i = 0; i < transferCount; ++i) {
-            if (saveRam[i] != expectedPeerByte(i))
-                return false;
-        }
-        return true;
-    };
-    while (std::chrono::steady_clock::now() < transferDeadline &&
-           !allTransfersCompleted()) {
+    unsigned verifiedPrefix = 0;
+    auto idleDeadline = std::chrono::steady_clock::now() + kNetpacketTestIdleBudget;
+    while (verifiedPrefix < transferCount &&
+           std::chrono::steady_clock::now() < std::min(idleDeadline, transferDeadline)) {
         retro_run();
         netpacketInterface->poll();
+        const unsigned previousPrefix = verifiedPrefix;
+        while (verifiedPrefix < transferCount &&
+               saveRam[verifiedPrefix] == expectedPeerByte(verifiedPrefix))
+            ++verifiedPrefix;
+        if (verifiedPrefix != previousPrefix)
+            idleDeadline = std::chrono::steady_clock::now() + kNetpacketTestIdleBudget;
         // Exercise peers whose frontends advance at different wall-clock
         // rates (for example, a background window that is being throttled).
         std::this_thread::sleep_for(frontendFramePace);
     }
-    expect(allTransfersCompleted(),
+    if (verifiedPrefix != transferCount) {
+        std::cerr << "Netpacket endpoint " << player << " timed out: "
+                  << (idleDeadline <= transferDeadline ? "no byte progress" : "total budget")
+                  << ", received_prefix=" << verifiedPrefix << '/' << transferCount
+                  << " sent_packets=" << processNetpacketPacketsSent << '\n';
+    }
+    // Recheck the whole buffer in case a later transfer overwrote an earlier byte.
+    bool allTransfersCompleted = verifiedPrefix == transferCount;
+    for (unsigned i = 0; i < transferCount && allTransfersCompleted; ++i)
+        allTransfersCompleted = saveRam[i] == expectedPeerByte(i);
+    expect(allTransfersCompleted,
            transferCount == 4096
                ? "separate core processes exchange 4096 ordered bytes in both directions"
                : "separate core processes exchange 64 ordered bytes in both directions");
@@ -2973,11 +2991,11 @@ void testLibretroNetpacketTwoProcessExchange(unsigned transferCount,
     const unsigned expectedPackets = 2 * transferCount + rolePackets;
     bool relaySucceeded = true;
     const auto relayStart = std::chrono::steady_clock::now();
-    const auto deadline = std::chrono::steady_clock::now() +
-                          std::chrono::seconds(35);
+    const auto deadline = relayStart + kNetpacketTestRelayBudget;
+    auto idleDeadline = relayStart + kNetpacketTestIdleBudget;
 
     while ((!finished[0] || !finished[1]) &&
-           std::chrono::steady_clock::now() < deadline) {
+           std::chrono::steady_clock::now() < std::min(idleDeadline, deadline)) {
         test_platform::PollDescriptor descriptors[] = {
             test_platform::observe(relayEndpointClosed[0] ? test_platform::invalidSocket : sockets[0][0]),
             test_platform::observe(relayEndpointClosed[1] ? test_platform::invalidSocket : sockets[1][0]),
@@ -3023,6 +3041,8 @@ void testLibretroNetpacketTwoProcessExchange(unsigned transferCount,
                 continue;
             }
             if (size == 1 && packet[0] == processNetpacketArmedMarker) {
+                if (!armed[source])
+                    idleDeadline = std::chrono::steady_clock::now() + kNetpacketTestIdleBudget;
                 armed[source] = true;
                 if (armed[0] && armed[1]) {
                     const bool first = test_platform::sendPacket(sockets[0][0], packet.data(), 1) == 1;
@@ -3047,8 +3067,11 @@ void testLibretroNetpacketTwoProcessExchange(unsigned transferCount,
             const auto written = test_platform::sendPacket(sockets[target][0], packet.data(), static_cast<size_t>(size));
             if (written != size)
                 relaySucceeded = false;
-            else
+            else {
                 ++relayedPackets;
+                if (relayedPackets <= expectedPackets)
+                    idleDeadline = std::chrono::steady_clock::now() + kNetpacketTestIdleBudget;
+            }
         }
         for (unsigned i = 0; i < 2; ++i) {
             if (finished[i])
@@ -3069,6 +3092,13 @@ void testLibretroNetpacketTwoProcessExchange(unsigned transferCount,
             break;
     }
 
+    const auto relayEnd = std::chrono::steady_clock::now();
+    if (relaySucceeded && (!finished[0] || !finished[1]) &&
+        relayEnd >= std::min(idleDeadline, deadline)) {
+        std::cerr << "Netpacket relay timed out: "
+                  << (idleDeadline <= deadline ? "no packet progress" : "total budget")
+                  << ", packets=" << relayedPackets << '/' << expectedPackets << '\n';
+    }
     for (unsigned i = 0; i < 2; ++i) {
         if (!finished[i]) {
             test_platform::terminateChild(children[i]);
@@ -3090,7 +3120,7 @@ void testLibretroNetpacketTwoProcessExchange(unsigned transferCount,
                   << " host_status=" << statuses[0]
                   << " client_finished=" << finished[1]
                   << " client_status=" << statuses[1]
-                  << " packets=" << relayedPackets
+                  << " packets=" << relayedPackets << '/' << expectedPackets
                   << " elapsed_ms="
                   << std::chrono::duration_cast<std::chrono::milliseconds>(
                          relayElapsed).count()
