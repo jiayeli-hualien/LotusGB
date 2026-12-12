@@ -2,6 +2,7 @@
 """Exercise the original Netpacket probe ROMs through the libretro core."""
 
 import argparse
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -23,6 +24,67 @@ def run_probe(runner: Path, core: Path, rom: Path, frames: int,
         command.append(str(restore_sram))
     subprocess.run(command, check=True, capture_output=True, text=True)
     return save.read_bytes()
+
+
+def run_link_probe(runner: Path, core: Path, rom_dir: Path, root: Path,
+                   delay_ms: int) -> int:
+    save_paths = [root / f"link-{delay_ms}-{player}.srm" for player in (0, 1)]
+    commands = ["step 240", "read-memory 0 C000 4", "read-memory 1 C000 4",
+                "read-memory 0 BFFF 2", *(f'save {player} "{path.as_posix()}"'
+                              for player, path in enumerate(save_paths)), "quit"]
+    result = subprocess.run(
+        [sys.executable, str(Path(__file__).with_name("run_headless_link.py")),
+         "--runner", str(runner), "--core", str(core),
+         "--rom", str(rom_dir / "host.gb"), str(rom_dir / "client.gb"),
+         "--one-way-ms", str(delay_ms), "--trace"],
+        input="\n".join(commands) + "\n", capture_output=True, text=True, timeout=60,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "frame=240 sent=32 delivered=32" in result.stdout, result.stdout
+    for player in (0, 1):
+        assert f"player={player} READ_CORE_MEMORY C000 00 00 00 00" in result.stdout, result.stdout
+    assert "player=0 READ_CORE_MEMORY BFFF -1" in result.stdout, result.stdout
+    for path, first, increment in zip(save_paths, (0x3C, 0xA5), (7, 11)):
+        save = path.read_bytes()
+        assert save[0x13] == 0x44, f"{path.name} did not reach the final checkpoint"
+        expected = bytes((first + index * increment) & 0xFF for index in range(16))
+        assert save[0x20:0x30] == expected, (
+            f"{path.name} did not receive all peer bytes in order"
+        )
+    if delay_ms == 0:
+        restored_paths = [root / f"restored-{player}.srm" for player in (0, 1)]
+        restored = subprocess.run(
+            [sys.executable, str(Path(__file__).with_name("run_headless_link.py")),
+             "--runner", str(runner), "--core", str(core),
+             "--rom", str(rom_dir / "host.gb"), str(rom_dir / "client.gb"),
+             "--restore", *map(str, save_paths)],
+            input="\n".join([*(f'save {player} "{path.as_posix()}"'
+                               for player, path in enumerate(restored_paths)), "quit"]) + "\n",
+            capture_output=True, text=True, timeout=60,
+        )
+        assert restored.returncode == 0, restored.stdout + restored.stderr
+        for original, reloaded in zip(save_paths, restored_paths):
+            assert reloaded.read_bytes() == original.read_bytes(), (
+                f"{reloaded.name} differs from {original.name} after a fresh launch"
+            )
+    expected_delay = 3 if delay_ms == 50 else 0
+    assert f"ready delay_frames={expected_delay}" in result.stdout, result.stdout
+    last_delivery = 0
+    for player in (0, 1):
+        queued = re.findall(
+            rf"^queued source={1 - player} frame=(\d+) due=\d+$",
+            result.stdout, re.MULTILINE,
+        )
+        delivered = re.findall(
+            rf"^delivered destination={player} frame=(\d+)$",
+            result.stdout, re.MULTILINE,
+        )
+        assert len(queued) == len(delivered) == 16, result.stdout
+        assert list(map(int, delivered)) == [
+            int(frame) + max(1, expected_delay) for frame in queued
+        ], result.stdout
+        last_delivery = max(last_delivery, int(delivered[-1]))
+    return last_delivery
 
 
 def main() -> int:
@@ -88,6 +150,10 @@ def main() -> int:
              "--transfers", "16"],
             check=True, capture_output=True, text=True,
         )
+        immediate_finish = run_link_probe(args.runner, args.core, auto_dir, root, 0)
+        delayed_finish = run_link_probe(args.runner, args.core, auto_dir, root, 50)
+        assert delayed_finish > immediate_finish, "delay queue did not postpone delivery"
+
         auto_client = run_probe(
             args.runner, args.core, auto_dir / "client.gb", 120,
             root, "auto-client")
@@ -98,7 +164,7 @@ def main() -> int:
             "automatic client mode did not complete its ordered transfer sequence"
         )
 
-    print("Netpacket probe ROMs: PASS (host/client button gates, 16 transfers, auto mode)")
+    print("Netpacket probe ROMs: PASS (button gates, ordered transfers, dual SRAM reload)")
     return 0
 
 

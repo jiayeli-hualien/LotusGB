@@ -18,6 +18,7 @@ public:
     void setDmgCompatibility(bool value) { dmgCompatibility = value; }
     uint8_t read(uint16_t address) override;
     void write(uint16_t address, uint8_t value) override;
+    uint8_t *fixedBankData() { return banks[0].data(); }
 
 private:
     std::array<std::array<uint8_t, 0x1000>, 8> banks{};

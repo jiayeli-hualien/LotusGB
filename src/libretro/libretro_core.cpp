@@ -202,6 +202,20 @@ retro_input_state_t inputStateCallback = nullptr;
 std::vector<uint8_t> loadedRom;
 std::vector<uint8_t> loadedBootRom;
 std::unique_ptr<GameBoySystem> emulatorSystem;
+
+void publishWorkRamMap() {
+    if (!environmentCallback)
+        return;
+    retro_memory_descriptor descriptor{};
+    if (emulatorSystem) {
+        descriptor.flags = RETRO_MEMDESC_CONST | RETRO_MEMDESC_SYSTEM_RAM;
+        descriptor.ptr = emulatorSystem->getFixedWorkRamData();
+        descriptor.start = 0xC000;
+        descriptor.len = emulatorSystem->getFixedWorkRamSize();
+    }
+    retro_memory_map map{&descriptor, emulatorSystem ? 1u : 0u};
+    environmentCallback(RETRO_ENVIRONMENT_SET_MEMORY_MAPS, &map);
+}
 std::unique_ptr<GameBoySystem> linkPeer;
 std::vector<uint8_t> peerRom;
 std::vector<uint8_t> peerBootRom;
@@ -1123,6 +1137,7 @@ void retro_deinit(void) {
     logCallback = nullptr;
     audioDiagnostics.flush();
     emulatorSystem.reset();
+    publishWorkRamMap();
     clearLink();
     loadedRom.clear();
     loadedBootRom.clear();
@@ -1196,6 +1211,7 @@ void retro_reset(void) {
         logMessage(RETRO_LOG_ERROR, "Unexpected error resetting the core");
         emulatorSystem.reset();
     }
+    publishWorkRamMap();
 }
 
 void retro_run(void) {
@@ -1308,6 +1324,7 @@ bool retro_unserialize(const void *data, size_t size) {
     return LOTUSGB::LibretroInternal::invokeCallbackSafely(
         snapshotFailed, [&] {
             emulatorSystem->loadState(data, size);
+            publishWorkRamMap();
             setFrontendRumble(emulatorSystem->isCartridgeRumbleActive());
             // A valid snapshot may recover a machine faulted after the save.
             emulationFaulted = false;
@@ -1382,6 +1399,7 @@ static bool loadContent(const retro_game_info *game, const retro_game_info *seco
         peerRom = std::move(secondRom);
         peerBootRom = std::move(secondBootRom);
         linkPeer = std::move(secondSystem);
+        publishWorkRamMap();
         loadedCartridgeHasMbc7 = hasMbc7Sensor;
         cartridgeSensorEnabled = sensorEnabled;
         invalidSensorValueReported = false;
@@ -1416,6 +1434,7 @@ void retro_unload_game(void) {
     netpacketDebugTraceEnabled = false;
     audioDiagnostics.flush();
     emulatorSystem.reset();
+    publishWorkRamMap();
     clearLink();
     loadedRom.clear();
     loadedBootRom.clear();

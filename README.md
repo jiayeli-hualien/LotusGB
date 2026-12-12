@@ -39,6 +39,9 @@ data streams without commercial game files. See the
 [serial-link design and evidence](docs/serial-link-overview.md) for results and limits.
 Public checks use licensed homebrew and original fixtures; commercial ROMs,
 derived saves and captures are not included.
+The [headless ROM runner](docs/homebrew-check.md#interactive-rom-runner) supports automated libretro integration
+testing through frame stepping, joypad input, memory reads, and framebuffer
+capture. Public headless integration cases use MIT-licensed test ROMs.
 
 ## Build and checks
 

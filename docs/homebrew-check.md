@@ -585,3 +585,95 @@ This is cross-implementation evidence that the runs reached comparable game
 progress, not hardware ground truth. No expected screenshot from a physical
 DMG is available, so keep these differences diagnostic rather than treating
 them as a pass/fail accuracy score.
+
+## Interactive ROM runner
+
+The interactive runner loads one libretro core and one ROM. It starts paused
+and takes line-oriented commands on standard input, either typed in a terminal
+or redirected from a script. It has no display or audio device.
+
+On macOS, build and launch with the bundled MIT-licensed GB Pong ROM:
+
+```sh
+make -C src/libretro build rom-test-runner build_dir=../../build
+build/libretro_rom_runner --interactive build/lotusgb_libretro.dylib \
+  tests/roms/gb-pong/gb-pong.gb
+```
+
+On Linux, use `build/lotusgb_libretro.so`. With a LotusGBA build, pass its core
+and a GBA ROM instead.
+
+```text
+step 120
+press START 2
+step 30
+capture /tmp/lotusgb-frame-152.ppm
+quit
+```
+
+`step N` advances with all buttons released. `press BUTTON N` holds the
+button for exactly N frames. Use uppercase button names such as
+`A`, `B`, `START`, `SELECT`, `UP`, `DOWN`, `LEFT`, `RIGHT`, `L` or
+`R`. The runner reports the cumulative frame number after each step.
+`capture PATH` writes the current framebuffer as a binary PPM without
+advancing a frame. Use a fresh output filename per run and quote paths
+containing spaces. Command errors exit with a nonzero status. End of input
+closes the game, just like `quit`.
+
+For local commercial ROM validation, pass a ROM and capture destinations
+outside the checkout. Keep commercial ROMs and their captures off Git and CI.
+
+## Two-core link runner
+
+The link runner uses one worker process per ROM. It can advance both cores
+one frontend tick at a time, inject separate joypad inputs and route libretro
+netpackets through two in-memory FIFO queues. It has no socket or relay
+dependency.
+
+Run the original GB serial probes on macOS:
+
+```sh
+probe_dir=$(mktemp -d)
+python3 tools/generate_netpacket_probe_roms.py "$probe_dir" --transfers 16
+python3 tools/run_headless_link.py \
+  --runner build/libretro_rom_runner --core build/lotusgb_libretro.dylib \
+  --rom "$probe_dir/host.gb" "$probe_dir/client.gb" --one-way-ms 50 --trace <<EOF_COMMANDS
+step 240
+save 0 "$probe_dir/host.srm"
+save 1 "$probe_dir/client.srm"
+capture 0 "$probe_dir/host.ppm"
+quit
+EOF_COMMANDS
+```
+
+The probe writes each received byte starting at SRAM offset `0x20` and
+writes `0x44` at offset `0x13` when complete. The host should receive the
+sequence starting at `0x3C` with increment 7. The client should receive
+the sequence starting at `0xA5` with increment 11.
+
+Use `step N BUTTON0 BUTTON1` to hold separate buttons while both cores
+advance, with `-` for no input. `--restore SAVE0 SAVE1` loads two independent
+battery saves. The single-core interactive runner also accepts an optional
+restore path after the ROM and a `save PATH` command. Output paths must
+be fresh files.
+
+Use `read-memory PLAYER HEX_ADDRESS COUNT` to inspect one player's core
+memory at the current tick. In single-core interactive mode, use
+`READ_CORE_MEMORY HEX_ADDRESS COUNT`. The reply follows the NCI format
+with space-separated hex bytes or `-1` for an unmapped range. Each read
+accepts up to 4096 bytes and leaves the frame and guest memory untouched.
+The runner reads canonical ranges from core memory maps. LotusGB publishes
+DMG WRAM at `C000-DFFF` and CGB fixed bank 0 at `C000-CFFF`. LotusGBA
+publishes EWRAM at `02000000` and IWRAM at `03000000`.
+
+The delay is rounded up to nominal 59.7275 Hz frontend ticks. A packet sent
+during a step can arrive no earlier than the next tick, even with zero
+added delay. Symmetric 50 ms delays are three ticks each way, or about
+100 ms RTT. The queues run on the step clock, so they pause with the
+runner. Exact wall-clock timeouts inside a core still use the host clock.
+The runner preserves packet order and does not simulate loss or jitter.
+The selected core must support the ROM pair and link device.
+
+For cores with selectable devices, pass their core options through
+`LOTUSGB_CORE_OPTION_<option-name>` environment variables. Both workers
+inherit the options. Use separate battery saves for each player.

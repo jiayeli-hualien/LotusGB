@@ -3,12 +3,16 @@
 #include <array>
 #include <cstdlib>
 #include <cstdint>
+#include <charconv>
+#include <cstdarg>
+#include <cstdio>
 #include <cstring>
 #include "dynamic_library.hpp"
 #include <fstream>
 #include <filesystem>
 #include <sstream>
 #include <iostream>
+#include <iomanip>
 #include <iterator>
 #include <memory>
 #include <stdexcept>
@@ -19,9 +23,11 @@ namespace {
 
 constexpr unsigned WIDTH = 160;
 constexpr unsigned HEIGHT = 144;
-constexpr size_t PIXEL_COUNT = WIDTH * HEIGHT;
-
-std::array<uint32_t, PIXEL_COUNT> lastFrame{};
+std::vector<uint32_t> lastFrame;
+unsigned frameWidth = 0;
+unsigned frameHeight = 0;
+bool interactive = false;
+int heldButton = -1;
 std::string systemDirectory;
 unsigned activePixelFormat = RETRO_PIXEL_FORMAT_0RGB1555;
 unsigned videoFrameCount = 0;
@@ -34,8 +40,83 @@ unsigned captureStartFrame = 0;
 unsigned captureEndFrame = 0;
 struct InputEvent { unsigned start, end, button; };
 std::vector<InputEvent> inputEvents;
+std::vector<retro_memory_descriptor> memoryDescriptors;
+
+constexpr size_t MAX_PACKET_SIZE = 64 * 1024;
+int networkPlayer = -1;
+retro_netpacket_callback networkCallbacks{};
+std::vector<std::vector<uint8_t>> incomingPackets;
+bool packetWriteFailed = false;
+bool networkCoreError = false;
+
+void logNetworkCore(retro_log_level level, const char *format, ...) {
+    networkCoreError |= level == RETRO_LOG_ERROR;
+    va_list args;
+    va_start(args, format);
+    std::vfprintf(stderr, format, args);
+    va_end(args);
+}
+
+void sendPacket(int, const void *data, size_t size, uint16_t destination) try {
+    if (!data || size == 0)
+        return; // Flush hint. The worker emits each packet immediately.
+    if (size > MAX_PACKET_SIZE ||
+        (destination != RETRO_NETPACKET_BROADCAST && destination != 1 - networkPlayer)) {
+        packetWriteFailed = true;
+        return;
+    }
+    constexpr char digits[] = "0123456789abcdef";
+    const auto *bytes = static_cast<const uint8_t *>(data);
+    std::string packet(size * 2, '0');
+    for (size_t i = 0; i < size; ++i) {
+        packet[i * 2] = digits[bytes[i] >> 4];
+        packet[i * 2 + 1] = digits[bytes[i] & 15];
+    }
+    std::cout << "packet " << packet << std::endl;
+    packetWriteFailed |= !std::cout;
+} catch (...) {
+    packetWriteFailed = true;
+}
+
+void pollPackets() {
+    auto packets = std::move(incomingPackets);
+    incomingPackets.clear();
+    for (const auto &packet : packets)
+        networkCallbacks.receive(packet.data(), packet.size(),
+                                 static_cast<uint16_t>(1 - networkPlayer));
+}
+
+void stagePacket(const std::string &hex) {
+    if (hex.empty() || hex.size() % 2 || hex.size() / 2 > MAX_PACKET_SIZE)
+        throw std::runtime_error("invalid netpacket size");
+    std::vector<uint8_t> packet(hex.size() / 2);
+    for (size_t i = 0; i < packet.size(); ++i) {
+        const char *begin = hex.data() + i * 2;
+        unsigned byte = 0;
+        const auto parsed = std::from_chars(begin, begin + 2, byte, 16);
+        if (parsed.ec != std::errc{} || parsed.ptr != begin + 2)
+            throw std::runtime_error("invalid netpacket hex");
+        packet[i] = static_cast<uint8_t>(byte);
+    }
+    incomingPackets.push_back(std::move(packet));
+}
 
 bool environmentCallback(unsigned command, void *data) {
+    if (command == RETRO_ENVIRONMENT_SET_MEMORY_MAPS && data) {
+        const auto &map = *static_cast<const retro_memory_map *>(data);
+        memoryDescriptors.clear();
+        if (map.num_descriptors)
+            memoryDescriptors.assign(map.descriptors, map.descriptors + map.num_descriptors);
+        return true;
+    }
+    if (command == RETRO_ENVIRONMENT_GET_LOG_INTERFACE && networkPlayer >= 0 && data) {
+        static_cast<retro_log_callback *>(data)->log = logNetworkCore;
+        return true;
+    }
+    if (command == RETRO_ENVIRONMENT_SET_NETPACKET_INTERFACE && networkPlayer >= 0 && data) {
+        networkCallbacks = *static_cast<const retro_netpacket_callback *>(data);
+        return true;
+    }
     if (command == RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY) {
         if (!data)
             return false;
@@ -71,20 +152,26 @@ bool environmentCallback(unsigned command, void *data) {
 }
 
 void videoRefreshCallback(const void *data, unsigned width, unsigned height,
-                          size_t pitch) {
+                          size_t pitch) try {
     ++videoFrameCount;
+    if (interactive && !data && hasVideoFrame && width == frameWidth && height == frameHeight)
+        return;
     const size_t bytesPerPixel =
         activePixelFormat == RETRO_PIXEL_FORMAT_XRGB8888 ? 4 : 2;
-    if (!data || width != WIDTH || height != HEIGHT ||
-        pitch < WIDTH * bytesPerPixel) {
+    if (!data || width == 0 || height == 0 || width > 4096 || height > 4096 ||
+        (!interactive && (width != WIDTH || height != HEIGHT)) ||
+        pitch < width * bytesPerPixel || pitch > SIZE_MAX / height) {
         callbackError = "core returned an invalid video frame";
         return;
     }
 
+    lastFrame.resize(static_cast<size_t>(width) * height);
+    frameWidth = width;
+    frameHeight = height;
     const auto *bytes = static_cast<const uint8_t *>(data);
-    for (unsigned row = 0; row < HEIGHT; ++row) {
+    for (unsigned row = 0; row < height; ++row) {
         const uint8_t *sourceRow = bytes + row * pitch;
-        for (unsigned column = 0; column < WIDTH; ++column) {
+        for (unsigned column = 0; column < width; ++column) {
             uint32_t pixel = 0;
             if (activePixelFormat == RETRO_PIXEL_FORMAT_XRGB8888) {
                 std::memcpy(&pixel, sourceRow + column * sizeof(uint32_t),
@@ -109,7 +196,7 @@ void videoRefreshCallback(const void *data, unsigned width, unsigned height,
                             static_cast<uint32_t>((blue << 3) | (blue >> 2));
                 }
             }
-            lastFrame[row * WIDTH + column] = pixel;
+            lastFrame[row * width + column] = pixel;
         }
     }
     hasVideoFrame = true;
@@ -127,6 +214,8 @@ void videoRefreshCallback(const void *data, unsigned width, unsigned height,
         if (!frameSequence)
             callbackError = "failed writing captured frame sequence";
     }
+} catch (...) {
+    callbackError = "failed copying video frame";
 }
 
 size_t audioSampleBatchCallback(const int16_t *, size_t frames) {
@@ -139,21 +228,32 @@ void inputPollCallback() {}
 int16_t inputStateCallback(unsigned port, unsigned device, unsigned index, unsigned id) {
     if (port != 0 || device != RETRO_DEVICE_JOYPAD || index != 0)
         return 0;
+    if (interactive)
+        return heldButton >= 0 && id == static_cast<unsigned>(heldButton);
     for (const auto &event : inputEvents)
         if (event.button == id && currentFrame >= event.start && currentFrame < event.end)
             return 1;
     return 0;
 }
 
+unsigned buttonId(const std::string &button) {
+    const std::array<std::pair<const char *, unsigned>, 12> buttons{{
+        {"A", RETRO_DEVICE_ID_JOYPAD_A}, {"B", RETRO_DEVICE_ID_JOYPAD_B},
+        {"START", RETRO_DEVICE_ID_JOYPAD_START}, {"SELECT", RETRO_DEVICE_ID_JOYPAD_SELECT},
+        {"UP", RETRO_DEVICE_ID_JOYPAD_UP}, {"DOWN", RETRO_DEVICE_ID_JOYPAD_DOWN},
+        {"LEFT", RETRO_DEVICE_ID_JOYPAD_LEFT}, {"RIGHT", RETRO_DEVICE_ID_JOYPAD_RIGHT},
+        {"L", RETRO_DEVICE_ID_JOYPAD_L}, {"R", RETRO_DEVICE_ID_JOYPAD_R},
+        {"X", RETRO_DEVICE_ID_JOYPAD_X}, {"Y", RETRO_DEVICE_ID_JOYPAD_Y}}};
+    for (const auto &entry : buttons)
+        if (button == entry.first)
+            return entry.second;
+    throw std::runtime_error("unknown input button: " + button);
+}
+
 void readInputScript(const std::string &path, unsigned frames) {
     std::ifstream file(path);
     if (!file)
         throw std::runtime_error("cannot open input script: " + path);
-    const std::array<std::pair<const char *, unsigned>, 8> buttons{{
-        {"A", RETRO_DEVICE_ID_JOYPAD_A}, {"B", RETRO_DEVICE_ID_JOYPAD_B},
-        {"START", RETRO_DEVICE_ID_JOYPAD_START}, {"SELECT", RETRO_DEVICE_ID_JOYPAD_SELECT},
-        {"UP", RETRO_DEVICE_ID_JOYPAD_UP}, {"DOWN", RETRO_DEVICE_ID_JOYPAD_DOWN},
-        {"LEFT", RETRO_DEVICE_ID_JOYPAD_LEFT}, {"RIGHT", RETRO_DEVICE_ID_JOYPAD_RIGHT}}};
     std::string line;
     unsigned lineNumber = 0;
     while (std::getline(file, line)) {
@@ -167,11 +267,7 @@ void readInputScript(const std::string &path, unsigned frames) {
         if (!(fields >> event.start >> event.end >> button) || fields >> extra ||
             event.start >= event.end || event.end > frames)
             throw std::runtime_error("invalid input interval at line " + std::to_string(lineNumber));
-        bool found = false;
-        for (const auto &entry : buttons)
-            if (button == entry.first) { event.button = entry.second; found = true; }
-        if (!found)
-            throw std::runtime_error("unknown input button: " + button);
+        event.button = buttonId(button);
         inputEvents.push_back(event);
     }
 }
@@ -309,10 +405,13 @@ std::vector<uint8_t> readBinary(const std::string &path) {
                                 std::istreambuf_iterator<char>());
 }
 
-void writeRgb(const std::string &path) {
+void writeRgb(const std::string &path, bool ppm = false) {
     std::ofstream file(path, std::ios::binary | std::ios::trunc);
     if (!file)
         throw std::runtime_error("cannot create frame output: " + path);
+
+    if (ppm)
+        file << "P6\n" << frameWidth << ' ' << frameHeight << "\n255\n";
 
     for (uint32_t pixel : lastFrame) {
         const uint8_t rgb[] = {
@@ -322,6 +421,7 @@ void writeRgb(const std::string &path) {
         };
         file.write(reinterpret_cast<const char *>(rgb), sizeof(rgb));
     }
+    file.close();
     if (!file)
         throw std::runtime_error("failed writing frame output: " + path);
 }
@@ -360,6 +460,148 @@ unsigned parseRepetitions(const char *value) {
     return static_cast<unsigned>(repetitions);
 }
 
+void connectCallbacks(CoreApi &core) {
+    core.setEnvironment(environmentCallback);
+    core.setVideoRefresh(videoRefreshCallback);
+    core.setAudioSample(nullptr);
+    core.setAudioSampleBatch(audioSampleBatchCallback);
+    core.setInputPoll(inputPollCallback);
+    core.setInputState(inputStateCallback);
+}
+
+void runInteractive(const char *corePath, const char *romPath, const char *restorePath) {
+    interactive = true;
+    const auto rom = readBinary(romPath);
+    const retro_game_info game{romPath, rom.data(), rom.size(), nullptr};
+    CoreApi core(corePath);
+    connectCallbacks(core);
+    core.initialize();
+    if (!core.load(&game))
+        throw std::runtime_error("core rejected ROM: " + std::string(romPath));
+
+    if (restorePath) {
+        const auto saved = readBinary(restorePath);
+        void *ram = core.getMemoryData(RETRO_MEMORY_SAVE_RAM);
+        if (!ram || saved.size() != core.getMemorySize(RETRO_MEMORY_SAVE_RAM))
+            throw std::runtime_error("restored save size does not match cartridge RAM");
+        std::memcpy(ram, saved.data(), saved.size());
+    }
+    if (networkPlayer >= 0) {
+        if (!networkCallbacks.start || !networkCallbacks.receive)
+            throw std::runtime_error("core did not register a netpacket interface");
+        networkCallbacks.start(static_cast<uint16_t>(networkPlayer), sendPacket, pollPackets);
+        if (networkPlayer == 0 && networkCallbacks.connected && !networkCallbacks.connected(1))
+            throw std::runtime_error("core refused the netpacket peer");
+        if (packetWriteFailed)
+            throw std::runtime_error("could not send startup netpacket");
+    }
+
+    if (networkCoreError)
+        throw std::runtime_error("core reported a netpacket worker error; see core log");
+    std::cout << "ready frame=0" << std::endl;
+    std::string line;
+    while (std::getline(std::cin, line)) {
+        std::istringstream fields(line);
+        std::string command, argument, extra;
+        if (!(fields >> command) || command.front() == '#')
+            continue;
+        if (command == "quit" && !(fields >> extra))
+            break;
+        if (networkPlayer >= 0 && command == "receive") {
+            if (!(fields >> argument) || fields >> extra)
+                throw std::runtime_error("usage: receive HEX");
+            stagePacket(argument);
+            std::cout << "queued" << std::endl;
+            continue;
+        }
+        if (command == "READ_CORE_MEMORY") {
+            size_t address = 0;
+            size_t count = 0;
+            if (!(fields >> std::hex >> address >> std::dec >> count) ||
+                fields >> extra || count == 0 || count > 4096)
+                throw std::runtime_error("usage: READ_CORE_MEMORY HEX_ADDRESS COUNT (1-4096)");
+            const uint8_t *bytes = nullptr;
+            // Read only canonical contiguous ranges published by the core.
+            for (const auto &descriptor : memoryDescriptors) {
+                if (descriptor.ptr && !descriptor.addrspace && address >= descriptor.start &&
+                    count <= descriptor.len && address - descriptor.start <= descriptor.len - count) {
+                    bytes = static_cast<const uint8_t *>(descriptor.ptr) +
+                            descriptor.offset + (address - descriptor.start);
+                    break;
+                }
+            }
+            std::cout << "READ_CORE_MEMORY " << std::uppercase << std::hex << address;
+            if (bytes) {
+                for (size_t i = 0; i < count; ++i)
+                    std::cout << ' ' << std::setw(2) << std::setfill('0') << unsigned(bytes[i]);
+            } else {
+                std::cout << " -1";
+            }
+            std::cout << std::dec << std::nouppercase << std::setfill(' ') << std::endl;
+            continue;
+        }
+        if (command == "capture" || command == "save") {
+            if (!(fields >> std::quoted(argument)) || argument.empty() || fields >> extra)
+                throw std::runtime_error("expected one output path");
+            if (std::filesystem::exists(argument))
+                throw std::runtime_error("output destination already exists: " + argument);
+            if (command == "capture") {
+                if (!hasVideoFrame)
+                    throw std::runtime_error("step at least one frame before capture");
+                writeRgb(argument, true);
+                std::cout << "captured frame=" << currentFrame
+                          << " width=" << frameWidth << " height=" << frameHeight << std::endl;
+            } else {
+                const auto *ram = static_cast<const uint8_t *>(core.getMemoryData(RETRO_MEMORY_SAVE_RAM));
+                const size_t size = core.getMemorySize(RETRO_MEMORY_SAVE_RAM);
+                if (!ram || size == 0)
+                    throw std::runtime_error("core did not expose cartridge save RAM");
+                writeSaveRam(argument, ram, size);
+                std::cout << "saved bytes=" << size << std::endl;
+            }
+            continue;
+        }
+
+        heldButton = -1;
+        if (command == "press") {
+            if (!(fields >> argument))
+                throw std::runtime_error("usage: press BUTTON FRAMES");
+            heldButton = static_cast<int>(buttonId(argument));
+        } else if (command != "step") {
+            throw std::runtime_error("unknown command: " + command);
+        }
+        if (!(fields >> argument) || fields >> extra)
+            throw std::runtime_error("expected one frame count");
+        const unsigned frames = parseFrames(argument.c_str());
+        if (frames > 1000000 - currentFrame)
+            throw std::runtime_error("session exceeds 1000000 frames");
+        for (unsigned remaining = frames; remaining > 0; --remaining) {
+            const unsigned previousVideoFrames = videoFrameCount;
+            if (networkPlayer >= 0) {
+                pollPackets();
+                if (networkCallbacks.poll)
+                    networkCallbacks.poll();
+            }
+            core.run();
+            if (networkCoreError)
+                throw std::runtime_error("core reported a netpacket worker error; see core log");
+            if (packetWriteFailed)
+                throw std::runtime_error("could not send netpacket");
+            if (!callbackError.empty())
+                throw std::runtime_error(callbackError);
+            if (videoFrameCount != previousVideoFrames + 1)
+                throw std::runtime_error("core did not publish one video frame per run");
+            ++currentFrame;
+        }
+        std::cout << "frame=" << currentFrame << std::endl;
+    }
+    if (std::cin.bad())
+        throw std::runtime_error("failed reading commands");
+    if (networkPlayer >= 0 && networkCallbacks.stop)
+        networkCallbacks.stop();
+    core.close();
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
@@ -371,6 +613,27 @@ int main(int argc, char **argv) {
             std::cerr << "ROM runner error: system directory does not exist: "
                       << systemDirectory << '\n';
             return 2;
+        }
+    }
+
+    if (argc >= 2 && (std::strcmp(argv[1], "--interactive") == 0 ||
+                      std::strcmp(argv[1], "--net-worker") == 0)) {
+        const bool network = std::strcmp(argv[1], "--net-worker") == 0;
+        const int expected = network ? 5 : 4;
+        if (argc < expected || argc > expected + 1 ||
+            (network && std::strcmp(argv[4], "0") && std::strcmp(argv[4], "1"))) {
+            std::cerr << "Usage: " << argv[0] << " --interactive CORE ROM [RESTORE.srm]\n"
+                      << "       " << argv[0] << " --net-worker CORE ROM PLAYER_ID [RESTORE.srm]\n";
+            return 2;
+        }
+        if (network)
+            networkPlayer = argv[4][0] - '0';
+        try {
+            runInteractive(argv[2], argv[3], argc > expected ? argv[expected] : nullptr);
+            return 0;
+        } catch (const std::exception &error) {
+            std::cerr << "ROM runner error: " << error.what() << '\n';
+            return 1;
         }
     }
 
@@ -441,12 +704,7 @@ int main(int argc, char **argv) {
             activePixelFormat = RETRO_PIXEL_FORMAT_0RGB1555;
             callbackError.clear();
             CoreApi core(argv[1]);
-            core.setEnvironment(environmentCallback);
-            core.setVideoRefresh(videoRefreshCallback);
-            core.setAudioSample(nullptr);
-            core.setAudioSampleBatch(audioSampleBatchCallback);
-            core.setInputPoll(inputPollCallback);
-            core.setInputState(inputStateCallback);
+            connectCallbacks(core);
             core.initialize();
             if (!core.load(&game))
                 throw std::runtime_error("core rejected ROM: " + std::string(argv[2]));

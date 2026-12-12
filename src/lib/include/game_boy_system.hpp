@@ -133,6 +133,8 @@ public:
     bool getInfraredLedState() const;
     void setInfraredInputCallback(std::function<bool()> callback);
     uint8_t *getSaveRamData();
+    uint8_t *getFixedWorkRamData() { return cgbWorkRam ? cgbWorkRam->fixedBankData() : workRam.data(); }
+    size_t getFixedWorkRamSize() const { return cgbWorkRam ? 0x1000 : 0x2000; }
     size_t getSaveRamSize() const;
     std::shared_ptr<std::vector<uint8_t>> getSaveRamStorage() const;
     uint8_t *getRtcData();
