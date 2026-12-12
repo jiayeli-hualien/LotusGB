@@ -298,11 +298,26 @@ void DmgPpu::advanceTCycles(uint64_t tCycles) {
     if (!lcdEnabled())
         return;
 
+    // In blanking, keep per-dot work at the LY/STAT boundaries. The
+    // CGB line-144 STAT edge can occur four dots before line rollover.
+    constexpr uint16_t firstEndOfLineEdge = DOTS_PER_SCANLINE - 4;
+    const bool idleVblank =
+        ly >= VISIBLE_SCANLINES &&
+        (ly != SCANLINES_PER_FRAME - 1 || dot >= LAST_LINE_ZERO_COMPARISON_DOT);
+    const bool idleHblank = mode3.outputX == FRAME_WIDTH &&
+                            dot >= MODE2_DOTS + mode3.duration;
+    if (!statWriteOverrideTCycles && dot < firstEndOfLineEdge &&
+        (idleVblank || idleHblank)) {
+        const auto idleDots = std::min<uint64_t>(tCycles, firstEndOfLineEdge - 1 - dot);
+        dot += static_cast<uint16_t>(idleDots);
+        tCycles -= idleDots;
+    }
+
     for (uint64_t cycle = 0; cycle < tCycles; ++cycle) {
-        const uint8_t previousMode = getMode();
+        const bool inMode3 = hblankCallback && getMode() == 3;
         if (statWriteOverrideTCycles) --statWriteOverrideTCycles;
         advanceDot();
-        if (previousMode == 3 && getMode() == 0 && hblankCallback)
+        if (inMode3 && getMode() == 0)
             hblankCallback();
     }
 }
