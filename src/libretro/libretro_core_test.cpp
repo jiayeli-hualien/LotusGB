@@ -2758,7 +2758,8 @@ constexpr auto kNetpacketTestRelayBudget = kNetpacketTestEndpointBudget +
 
 [[noreturn]] void runNetpacketPairEndpoint(
     unsigned player, bool providesClock, test_platform::Socket socket, unsigned transferCount,
-    std::chrono::milliseconds frontendFramePace, NetpacketSerialMode mode) {
+    std::chrono::milliseconds frontendFramePace, NetpacketSerialMode mode,
+    bool simultaneousInternal = false) {
     processNetpacketSocket = socket;
     processNetpacketPeerId = player == 0 ? 1 : 0;
     retro_deinit();
@@ -2771,7 +2772,11 @@ constexpr auto kNetpacketTestRelayBudget = kNetpacketTestEndpointBudget +
     rom[0x147] = 0x03;
     rom[0x149] = 0x02;
     const uint8_t internalControl = mode == NetpacketSerialMode::CgbFast ? 0x83 : 0x81;
-    const uint8_t control = providesClock ? internalControl : 0x80;
+    // After a simultaneous internal-clock collision the host supplies the
+    // clock for the payload stream and the client stays external.
+    const bool payloadProvidesClock =
+        simultaneousInternal ? player == 0 : providesClock;
+    const uint8_t control = payloadProvidesClock ? internalControl : 0x80;
     std::vector<uint8_t> program{
         0x3E, 0x0A, 0xEA, 0, 0, // Enable SRAM.
         0xAF, 0xEA, 1, 0xB0,    // Clear host-controlled negotiation gate.
@@ -2781,9 +2786,21 @@ constexpr auto kNetpacketTestRelayBudget = kNetpacketTestEndpointBudget +
         0xF0, 2, 0xE6, 0x83,    // Read SC and mask off the unused bits.
         0xEA, 2, 0xB0,          // Record the armed external clock state.
     };
-    if (providesClock) {
+    if (providesClock || simultaneousInternal) {
         program.insert(program.end(), {
             0xFA, 1, 0xB0, 0xA7, 0x28, 0xFA, // Wait until both external ports are armed.
+        });
+        if (simultaneousInternal) {
+            // Re-present the external role byte immediately before
+            // switching, as the game's link routine does; the offer
+            // captured at the first arm is long past its age limit by
+            // the time the gate opens.
+            program.insert(program.end(), {
+                0x3E, 0x02, 0xE0, 1,
+                0x3E, 0x80, 0xE0, 2,
+            });
+        }
+        program.insert(program.end(), {
             0x3E, 0x01, 0xE0, 1,              // Replace the external role byte.
             0x3E, internalControl, 0xE0, 2,              // Start with internal clock.
         });
@@ -2852,7 +2869,7 @@ constexpr auto kNetpacketTestRelayBudget = kNetpacketTestEndpointBudget +
            "an armed external port waits without sending or completing a transfer");
     expect(test_platform::sendPacket(socket, &processNetpacketArmedMarker, 1) == 1,
            "external clock readiness reaches the relay");
-    if (providesClock) {
+    if (providesClock || simultaneousInternal) {
         while (!processNetpacketPeerArmed &&
                std::chrono::steady_clock::now() < armDeadline) {
             netpacketInterface->poll();
@@ -2891,9 +2908,16 @@ constexpr auto kNetpacketTestRelayBudget = kNetpacketTestEndpointBudget +
            transferCount == 4096
                ? "separate core processes exchange 4096 ordered bytes in both directions"
                : "separate core processes exchange 64 ordered bytes in both directions");
-    expect(saveRam[0x1000] == (providesClock ? 0x02 : 0x01),
+    const uint8_t expectedRoleByte =
+        simultaneousInternal ? (player == 0 ? 0x02 : 0x01)
+                             : (providesClock ? 0x02 : 0x01);
+    expect(saveRam[0x1000] == expectedRoleByte,
            "both games receive complementary serial role bytes");
-    const uint8_t completedControl = (control & 0x03) | (cgb ? 0 : 0x02);
+    // The recorded SC is from the role exchange: in the simultaneous
+    // case both games started it with internal clock, whatever payload
+    // role arbitration assigned afterwards.
+    const uint8_t roleControl = simultaneousInternal ? internalControl : control;
+    const uint8_t completedControl = (roleControl & 0x03) | (cgb ? 0 : 0x02);
     expect(saveRam[0x1003] == completedControl,
            "role exchange clears SC start and preserves the selected clock");
     expect(saveRam[0x1004] == 0x08, "role exchange requests a serial interrupt");
@@ -2908,7 +2932,8 @@ constexpr auto kNetpacketTestRelayBudget = kNetpacketTestEndpointBudget +
 void testLibretroNetpacketTwoProcessExchange(unsigned transferCount,
                                             bool useLatencyProfile,
                                             bool hostProvidesClock,
-                                            NetpacketSerialMode mode) {
+                                            NetpacketSerialMode mode,
+                                            bool simultaneousInternal = false) {
     test_platform::Socket sockets[2][2]{};
     expect(test_platform::makeDatagramPair(sockets[0]) == 0,
            "host-to-relay Netpacket socket opens");
@@ -2935,7 +2960,8 @@ void testLibretroNetpacketTwoProcessExchange(unsigned transferCount,
             std::to_wstring(clock) + L" " + std::to_wstring(childPort) + L" " +
             std::to_wstring(relayPort) + L" " + std::to_wstring(transferCount) +
             L" " + std::to_wstring(pace) + L" " +
-            std::to_wstring(static_cast<unsigned>(mode)));
+            std::to_wstring(static_cast<unsigned>(mode)) + L" " +
+            std::to_wstring(simultaneousInternal ? 1 : 0));
     };
     const auto host = launch(0, hostProvidesClock, useLatencyProfile ? 17 : 0);
     expect(host != nullptr, "launch host libretro process");
@@ -2958,7 +2984,7 @@ void testLibretroNetpacketTwoProcessExchange(unsigned transferCount,
             0, hostProvidesClock, sockets[0][1], transferCount,
             useLatencyProfile ? std::chrono::milliseconds(17)
                               : std::chrono::milliseconds(0),
-            mode);
+            mode, simultaneousInternal);
     }
 
     const test_platform::Process client = test_platform::startChild();
@@ -2975,7 +3001,7 @@ void testLibretroNetpacketTwoProcessExchange(unsigned transferCount,
             1, !hostProvidesClock, sockets[1][1], transferCount,
             useLatencyProfile ? std::chrono::milliseconds(33)
                               : std::chrono::milliseconds(0),
-            mode);
+            mode, simultaneousInternal);
     }
 
     test_platform::closeSocket(sockets[0][1]);
@@ -3129,9 +3155,11 @@ void testLibretroNetpacketTwoProcessExchange(unsigned transferCount,
     expect(relaySucceeded && bothSucceeded &&
                relayedPackets == expectedPackets &&
                (!useLatencyProfile || relayElapsed >= std::chrono::seconds(3)),
-           useLatencyProfile
-               ? "core processes at asymmetric 60/30 FPS exchange 64 bytes across 200 ms and up-to-400 ms RTT profiles"
-               : "core processes exchange 4096 ordered bytes with bounded per-packet jitter");
+           simultaneousInternal
+               ? "core processes arbitrate simultaneous internal-clock requests and exchange ordered bytes"
+               : useLatencyProfile
+                     ? "core processes at asymmetric 60/30 FPS exchange 64 bytes across 200 ms and up-to-400 ms RTT profiles"
+                     : "core processes exchange 4096 ordered bytes with bounded per-packet jitter");
 }
 
 int main(int argc, char **argv) {
@@ -3144,7 +3172,7 @@ int main(int argc, char **argv) {
 
 #ifdef _WIN32
     expect(test_platform::initialize(), "initialize Winsock");
-    if (argc == 9 && std::string(argv[1]) == "--netpacket-child") {
+    if (argc == 10 && std::string(argv[1]) == "--netpacket-child") {
         const auto player = std::stoul(argv[2]);
         const auto clock = std::stoul(argv[3]);
         const auto local = std::stoul(argv[4]);
@@ -3152,15 +3180,18 @@ int main(int argc, char **argv) {
         const auto count = std::stoul(argv[6]);
         const auto pace = std::stoul(argv[7]);
         const auto mode = std::stoul(argv[8]);
+        const auto simultaneous = std::stoul(argv[9]);
         expect(player <= 1 && clock <= 1 && local > 0 && local <= 65535 &&
                    peer > 0 && peer <= 65535 && (count == 64 || count == 4096) &&
-                   (pace == 0 || pace == 17 || pace == 33) && mode <= 2,
+                   (pace == 0 || pace == 17 || pace == 33) && mode <= 2 &&
+                   simultaneous <= 1,
                "valid Netpacket child arguments");
         const auto socket = test_platform::openChildSocket(local, peer);
         expect(socket != test_platform::invalidSocket, "open child loopback UDP socket");
         runNetpacketPairEndpoint(player, clock != 0, socket, count,
                                  std::chrono::milliseconds(pace),
-                                 static_cast<NetpacketSerialMode>(mode));
+                                 static_cast<NetpacketSerialMode>(mode),
+                                 simultaneous != 0);
     }
 #endif
     if (argc != 1) {
@@ -3223,6 +3254,14 @@ int main(int argc, char **argv) {
     testLibretroNetpacketTwoProcessExchange(4096, false, false, NetpacketSerialMode::Dmg);
     testLibretroNetpacketTwoProcessExchange(64, true, true, NetpacketSerialMode::CgbNormal);
     testLibretroNetpacketTwoProcessExchange(64, true, false, NetpacketSerialMode::CgbFast);
+    // Both games arm external clock with role byte 02, then both switch to
+    // internal clock with 01 at the same gate, as in a synchronous
+    // Gold/Silver trade confirmation. Arbitration must still deliver
+    // complementary 02/01 role bytes and an ordered payload stream.
+    testLibretroNetpacketTwoProcessExchange(64, true, true,
+                                            NetpacketSerialMode::CgbNormal, true);
+    testLibretroNetpacketTwoProcessExchange(64, false, true,
+                                            NetpacketSerialMode::CgbFast, true);
 
 
     retro_unload_game();
