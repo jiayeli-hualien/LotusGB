@@ -234,6 +234,12 @@ bool netpacketDebugTraceEnabled = false;
 uint32_t netpacketSequence = 0;
 uint32_t netpacketLocalTransferSequence = 0;
 uint8_t netpacketLocalOutgoingByte = 0xFF;
+struct ExternalClockOffer {
+    uint64_t cycle;
+    uint8_t value;
+};
+std::optional<ExternalClockOffer> netpacketExternalOffer;
+std::optional<uint8_t> netpacketLocalTransferOffer;
 bool netpacketLocalTransferActive = false;
 bool netpacketLocalInternalClock = false;
 bool netpacketLocalByteSent = false;
@@ -243,6 +249,7 @@ struct PeerSerialByte {
     uint32_t sequence = 0;
     uint8_t value = 0xFF;
     bool internalClock = false;
+    std::optional<uint8_t> externalOffer;
 };
 std::deque<PeerSerialByte> netpacketPeerByteQueue;
 uint32_t netpacketLastReceivedPeerSequence = 0;
@@ -270,7 +277,7 @@ uint64_t netpacketSessionElapsedUs() {
             netpacketDiagnostics.sessionStarted).count());
 }
 
-const char NETPACKET_PROTOCOL_VERSION[] = "LotusGB-serial-stream-v2";
+const char NETPACKET_PROTOCOL_VERSION[] = "LotusGB-serial-stream-v3";
 
 enum class LinkPacketType : uint8_t { ClockRequest = 4, ClockReply = 5 };
 
@@ -278,6 +285,7 @@ struct LinkBytePacket {
     LinkPacketType type;
     uint32_t sequence;
     uint8_t value;
+    std::optional<uint8_t> externalOffer;
 };
 
 std::array<uint8_t, 15> encodeLinkPacket(const LinkBytePacket &packet) {
@@ -286,7 +294,9 @@ std::array<uint8_t, 15> encodeLinkPacket(const LinkBytePacket &packet) {
             static_cast<uint8_t>(packet.sequence >> 24),
             static_cast<uint8_t>(packet.sequence >> 16),
             static_cast<uint8_t>(packet.sequence >> 8),
-            static_cast<uint8_t>(packet.sequence), packet.value, 0, 0, 0, 0};
+            static_cast<uint8_t>(packet.sequence), packet.value,
+            static_cast<uint8_t>(packet.externalOffer.has_value()),
+            packet.externalOffer.value_or(0), 0, 0};
 }
 
 std::optional<LinkBytePacket> decodeLinkPacket(const void *data, size_t size) {
@@ -294,16 +304,19 @@ std::optional<LinkBytePacket> decodeLinkPacket(const void *data, size_t size) {
         return std::nullopt;
     const auto *bytes = static_cast<const uint8_t *>(data);
     if (bytes[0] != 'L' || bytes[1] != 'G' || bytes[2] != 'B' ||
-        bytes[3] != 'L' || bytes[5] != 0 || bytes[11] != 0 ||
-        bytes[12] != 0 || bytes[13] != 0 || bytes[14] != 0)
+        bytes[3] != 'L' || bytes[5] != 0 || bytes[11] > 1 ||
+        (!bytes[11] && bytes[12] != 0) || bytes[13] != 0 || bytes[14] != 0)
         return std::nullopt;
     const auto type = static_cast<LinkPacketType>(bytes[4]);
     if (type != LinkPacketType::ClockRequest && type != LinkPacketType::ClockReply)
         return std::nullopt;
+    if (type == LinkPacketType::ClockReply && bytes[11])
+        return std::nullopt;
     const uint32_t sequence = (static_cast<uint32_t>(bytes[6]) << 24) |
                               (static_cast<uint32_t>(bytes[7]) << 16) |
                               (static_cast<uint32_t>(bytes[8]) << 8) | bytes[9];
-    return LinkBytePacket{type, sequence, bytes[10]};
+    return LinkBytePacket{type, sequence, bytes[10],
+                          bytes[11] ? std::optional<uint8_t>{bytes[12]} : std::nullopt};
 }
 
 void sendLinkPacket(const LinkBytePacket &packet) {
@@ -370,6 +383,15 @@ void beginLocalNetworkTransfer(bool internalClock) {
         netpacketLocalInternalClock = internalClock;
         netpacketLocalTransferSequence = ++netpacketSequence;
         netpacketLocalOutgoingByte = emulatorSystem->getSerialData();
+        netpacketLocalTransferOffer.reset();
+        const uint64_t now = emulatorSystem->getElapsedTCycles();
+        // Allow the SC mode-switch instructions and the first divider edge.
+        constexpr uint64_t kExternalOfferMaxAge = 1024;
+        if (internalClock && netpacketExternalOffer &&
+            now >= netpacketExternalOffer->cycle &&
+            now - netpacketExternalOffer->cycle <= kExternalOfferMaxAge)
+            netpacketLocalTransferOffer = netpacketExternalOffer->value;
+        netpacketExternalOffer.reset();
         netpacketLocalByteSent = false;
         netpacketPeerByteTimedOut = false;
         netpacketTransferStarted = std::chrono::steady_clock::now();
@@ -409,7 +431,7 @@ void publishLocalNetworkByte() {
     sendLinkPacket({netpacketLocalInternalClock ? LinkPacketType::ClockRequest
                                               : LinkPacketType::ClockReply,
                     netpacketLocalTransferSequence,
-                    netpacketLocalOutgoingByte});
+                    netpacketLocalOutgoingByte, netpacketLocalTransferOffer});
 }
 
 bool completeLocalNetworkTransferFromQueue() {
@@ -448,7 +470,15 @@ bool completeLocalNetworkTransferFromQueue() {
         return false;
     logSerialDiagnosticState("before-byte-pair",
                              netpacketLocalTransferSequence);
-    if (!emulatorSystem->completeSerialNetworkByte(peerByte.value))
+    // If both CGB peers changed from external to internal within the same
+    // transfer, use the host as the clock source and the client's sampled
+    // external byte. This selects a real guest-provided value at both ends.
+    const bool arbitrate = netpacketLocalInternalClock && peerByte.internalClock &&
+                           netpacketLocalTransferOffer && peerByte.externalOffer;
+    const uint8_t incoming = arbitrate && netpacketHost ? *peerByte.externalOffer : peerByte.value;
+    const uint8_t outgoing = arbitrate && !netpacketHost ? *netpacketLocalTransferOffer
+                                                       : netpacketLocalOutgoingByte;
+    if (!emulatorSystem->completeSerialNetworkByte(incoming))
         return false;
     logSerialDiagnosticState("after-byte-pair",
                              netpacketLocalTransferSequence,
@@ -469,8 +499,8 @@ bool completeLocalNetworkTransferFromQueue() {
                       "local=0x%02X peer=0x%02X wait_us=%llu",
                       static_cast<unsigned long long>(netpacketSessionElapsedUs()),
                       netpacketLocalTransferSequence, peerByte.sequence,
-                      static_cast<unsigned>(netpacketLocalOutgoingByte),
-                      static_cast<unsigned>(peerByte.value),
+                      static_cast<unsigned>(outgoing),
+                      static_cast<unsigned>(incoming),
                       static_cast<unsigned long long>(waitUs));
         logMessage(RETRO_LOG_DEBUG, message);
     }
@@ -482,8 +512,8 @@ bool completeLocalNetworkTransferFromQueue() {
                       "local=0x%02X peer=0x%02X wait_us=%llu",
                       static_cast<unsigned long long>(netpacketSessionElapsedUs()),
                       netpacketLocalTransferSequence, peerByte.sequence,
-                      static_cast<unsigned>(netpacketLocalOutgoingByte),
-                      static_cast<unsigned>(peerByte.value),
+                      static_cast<unsigned>(outgoing),
+                      static_cast<unsigned>(incoming),
                       static_cast<unsigned long long>(waitUs));
         logMessage(waitUs >= 100000 ? RETRO_LOG_WARN : RETRO_LOG_INFO,
                    message);
@@ -535,6 +565,17 @@ std::optional<bool> exchangeNetworkBit(bool outgoing) {
     return std::nullopt;
 }
 
+void bindNetworkSerial(GameBoySystem &system) {
+    netpacketExternalOffer.reset();
+    system.setSerialClockCallback(exchangeNetworkBit);
+    if (system.getHardwareModel() == LOTUSGB::HardwareModel::CgbE) {
+        system.setSerialExternalArmCallback([&system] {
+            if (netpacketConnected && !netpacketFailed && !system.isDmgCompatibilityMode())
+                netpacketExternalOffer = {system.getElapsedTCycles(), system.getSerialData()};
+        });
+    }
+}
+
 void netpacketStart(uint16_t clientId, retro_netpacket_send_t send,
                     retro_netpacket_poll_receive_t pollReceive) {
     const bool existingSession = netpacketStarted && netpacketLocalId == clientId;
@@ -552,6 +593,8 @@ void netpacketStart(uint16_t clientId, retro_netpacket_send_t send,
     netpacketSequence = 0;
     netpacketLocalTransferSequence = 0;
     netpacketLocalOutgoingByte = 0xFF;
+    netpacketExternalOffer.reset();
+    netpacketLocalTransferOffer.reset();
     netpacketLocalTransferActive = false;
     netpacketLocalByteSent = false;
     netpacketPeerByteTimedOut = false;
@@ -643,7 +686,7 @@ void netpacketReceive(const void *data, size_t size, uint16_t clientId) {
         }
         netpacketPeerByteQueue.push_back(
             {packet->sequence, packet->value,
-             packet->type == LinkPacketType::ClockRequest});
+             packet->type == LinkPacketType::ClockRequest, packet->externalOffer});
 
         const bool paired = pairAvailableNetworkByte();
         if (!paired && netpacketLocalTransferActive &&
@@ -1191,7 +1234,7 @@ void retro_reset(void) {
             std::make_unique<GameBoySystem>(loadedRom, loadedHardwareModel,
                 saveRam, saveRtc, loadedBootRom);
         if (!linkPeer)
-            newSystem->setSerialClockCallback(exchangeNetworkBit);
+            bindNetworkSerial(*newSystem);
         bindCartridgeRumble(*newSystem);
         if (linkPeer) {
             auto newPeer = std::make_unique<GameBoySystem>(peerRom, linkPeer->getHardwareModel(),
@@ -1382,7 +1425,7 @@ static bool loadContent(const retro_game_info *game, const retro_game_info *seco
             secondSystem = std::make_unique<GameBoySystem>(secondRom, secondModel, nullptr, nullptr, secondBootRom);
             wireLink(*newSystem, *secondSystem);
         } else
-            newSystem->setSerialClockCallback(exchangeNetworkBit);
+            bindNetworkSerial(*newSystem);
         bindCartridgeRumble(*newSystem);
         const bool hasMbc7Sensor = rom[0x0147] == 0x22;
         disableCartridgeSensor();

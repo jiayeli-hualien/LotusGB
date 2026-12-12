@@ -2336,7 +2336,7 @@ void testLibretroNetpacketSerialExchange() {
            netpacketInterface->receive && netpacketInterface->stop &&
            netpacketInterface->poll && netpacketInterface->protocol_version &&
            std::string(netpacketInterface->protocol_version) ==
-               "LotusGB-serial-stream-v2",
+               "LotusGB-serial-stream-v3",
            "core registers a versioned RetroArch Netpacket interface");
     netpacketTraceOption = "off";
     logMessages.clear();
@@ -2360,7 +2360,7 @@ void testLibretroNetpacketSerialExchange() {
     netpacketInterface->start(1, mockNetpacketSend, mockNetpacketPollReceive);
     expect(std::any_of(logMessages.begin(), logMessages.end(), [](const std::string &message) {
                return message.find(
-                   "RetroArch serial Netpacket started as client; protocol=LotusGB-serial-stream-v2") !=
+                   "RetroArch serial Netpacket started as client; protocol=LotusGB-serial-stream-v3") !=
                    std::string::npos;
            }),
            "Netpacket startup log identifies the client protocol version");
@@ -2531,6 +2531,54 @@ void testLibretroNetpacketClockNegotiationUsesCurrentSerialData() {
     retro_unload_game();
 }
 
+void testLibretroNetpacketArbitratesRecentExternalOffers() {
+    std::vector<uint8_t> rom(0x8000);
+    rom[0x143] = 0x80;
+    rom[0x147] = 0x03;
+    rom[0x149] = 0x02;
+    const uint8_t program[] = {
+        0x3E, 0x0A, 0xEA, 0, 0,       // Enable SRAM.
+        0x3E, 0xB4, 0xE0, 1,          // Present an external receive byte.
+        0x3E, 0x80, 0xE0, 2,
+        0xAF, 0xE0, 2,                // Disarm and switch clock modes.
+        0x3E, 0xA5, 0xE0, 1,
+        0x3E, 0x81, 0xE0, 2,
+        0xF0, 2, 0xCB, 0x7F, 0x20, 0xFA,
+        0xF0, 1, 0xEA, 0, 0xA0,       // Store the paired byte.
+        0x18, 0xFE,
+    };
+    std::copy(std::begin(program), std::end(program), rom.begin() + 0x150);
+    rom[0x100] = 0xC3;
+    rom[0x101] = 0x50;
+    rom[0x102] = 0x01;
+    const retro_game_info game{"collision.gb", rom.data(), rom.size(), nullptr};
+    for (const uint16_t player : {uint16_t{0}, uint16_t{1}}) {
+        expect(retro_load_game(&game), "CGB clock-collision probe loads");
+        mockSerialRequests = 0;
+        netpacketInterface->start(
+            player, +[](int, const void *data, size_t size, uint16_t) {
+                const auto *bytes = static_cast<const uint8_t *>(data);
+                expect(size == 15 && bytes[4] == 4 && bytes[10] == 0xA5 &&
+                           bytes[11] == 1 && bytes[12] == 0xB4,
+                       "the request carries the guest's recently armed external byte");
+                ++mockSerialRequests;
+            }, mockNetpacketPollReceive);
+        if (player == 0)
+            expect(netpacketInterface->connected(1), "the host accepts the test peer");
+        retro_run();
+        expect(mockSerialRequests == 1, "the clock-collision probe submits one request");
+        const std::array<uint8_t, 15> peer{
+            'L', 'G', 'B', 'L', 4, 0, 0, 0, 0, 1, 0x3C, 1, 0x4D, 0, 0};
+        netpacketInterface->receive(peer.data(), peer.size(), 1 - player);
+        retro_run();
+        auto *saveRam = static_cast<uint8_t *>(retro_get_memory_data(RETRO_MEMORY_SAVE_RAM));
+        expect(saveRam && saveRam[0] == (player == 0 ? 0x4D : 0x3C),
+               "the host receives the external byte and the client receives the clocking byte");
+        netpacketInterface->stop();
+        retro_unload_game();
+    }
+}
+
 void testLibretroNetpacketQueuesPeerByteBeforeLocalStart() {
     std::vector<uint8_t> rom(0x8000);
     rom[0x147] = 0x03;
@@ -2590,7 +2638,7 @@ void testLibretroNetpacketDisconnectKeepsFrontendResponsive() {
                               mockNetpacketDisconnectDuringPoll);
     expect(std::any_of(logMessages.begin(), logMessages.end(), [](const std::string &message) {
                return message.find(
-                   "RetroArch serial Netpacket started as host; protocol=LotusGB-serial-stream-v2") !=
+                   "RetroArch serial Netpacket started as host; protocol=LotusGB-serial-stream-v3") !=
                    std::string::npos;
            }),
            "Netpacket startup log identifies the host protocol version");
@@ -3137,6 +3185,7 @@ int main(int argc, char **argv) {
     testLibretroNetpacketSerialExchange();
     testLibretroNetpacketExternalEdgeDiagnostics();
     testLibretroNetpacketClockNegotiationUsesCurrentSerialData();
+    testLibretroNetpacketArbitratesRecentExternalOffers();
     testLibretroNetpacketQueuesPeerByteBeforeLocalStart();
     testLibretroNetpacketDisconnectKeepsFrontendResponsive();
     testLibretroNetpacketTimeoutKeepsFramesRunningAndAcceptsLateReply();

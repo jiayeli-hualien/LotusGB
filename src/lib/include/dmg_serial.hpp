@@ -37,11 +37,13 @@ public:
     // An empty callback restores disconnected incoming-high behavior.
     void setInternalClockCallback(
         std::function<std::optional<bool>(bool)> callback);
+    void setExternalArmCallback(std::function<void()> callback);
 
 private:
     void clockBit();
     void shiftBit(bool incomingBit);
     std::function<std::optional<bool>(bool)> internalClockCallback;
+    std::function<void()> externalArmCallback;
 
     IInterruptController &interrupts;
     bool cgbMode;

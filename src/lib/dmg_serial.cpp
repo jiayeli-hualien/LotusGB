@@ -46,6 +46,9 @@ void DmgSerial::write(uint16_t address, uint8_t value) {
         control = value & (TRANSFER_ENABLE | INTERNAL_CLOCK | (cgbMode ? 2 : 0));
         bitsTransferred = 0;
         // SC requests a transfer, but does not restart the clock divider.
+        if ((control & (TRANSFER_ENABLE | INTERNAL_CLOCK)) == TRANSFER_ENABLE &&
+            externalArmCallback)
+            externalArmCallback();
     }
 }
 
@@ -76,6 +79,10 @@ void DmgSerial::setInternalClockCallback(
 void DmgSerial::clockExternalBit(bool incomingBit) {
     if ((control & (TRANSFER_ENABLE | INTERNAL_CLOCK)) == TRANSFER_ENABLE)
         shiftBit(incomingBit);
+}
+
+void DmgSerial::setExternalArmCallback(std::function<void()> callback) {
+    externalArmCallback = std::move(callback);
 }
 
 bool DmgSerial::completeNetworkByte(uint8_t incomingByte) {

@@ -15,7 +15,7 @@ sequence, not by locking whole-frame or CPU-cycle progress. The physical cable
 also has its own master-driven serial clock domain; the two consoles' CPU clock
 phases do not need to match ([hardware references](references.md#hardware-behavior)).
 
-In stream-v2, an internal serial clock edge sends the outgoing byte with a
+In stream-v3, an internal serial clock edge sends the outgoing byte with a
 transfer sequence. An armed external port replies to that request with its
 current SB value. Two external ports wait until one supplies a clock. The
 RetroArch host and client can each initiate a transfer when their ROM selects
@@ -29,6 +29,14 @@ sequences, while changing observable partial-SB and SC/interrupt timing. A
 game's own link wait can therefore remain visible even while video and audio
 callbacks continue.
 
+In native CGB mode, a request can carry the byte the guest supplied
+when recently arming external clock. When both requests for the same
+transfer carry that information, the host supplies the clock and the
+host receives the client's external-clock byte. The client receives
+the host's internal-clock byte. This deterministic rule preserves the
+guest-provided bytes when both cores advance past the short external
+receive window before receiving each other's request.
+
 After a peer disconnect or transport failure, this core session cannot safely
 resume: the games may have advanced through different serial transfers. The
 host rejects a replacement peer while the failed Netpacket session is active.
@@ -37,7 +45,7 @@ again; the protocol does not restore or reconcile guest state across reconnects.
 
 The unit and delayed-process tests establish this contract for synthetic ROMs.
 They do not establish cycle-level cable accuracy, RetroArch GUI smoothness,
-Pokémon trade compatibility, or save persistence for stream-v2.
+Pokémon trade compatibility, or save persistence for the network transport.
 
 
 ## Host interface
@@ -144,7 +152,7 @@ retroarch --config /path/to/client.cfg -L /path/to/lotusgb_libretro.so \
 ```
 
 Replace `127.0.0.1` with the host's address for LAN play and use the same
-Netplay port. Both peers require `LotusGB-serial-stream-v2`; this is distinct
+Netplay port. Both peers require `LotusGB-serial-stream-v3`; this is distinct
 from the LotusGBA RFU protocol. Each process reads its own local controller
 and retains its own save. Session logs and game-derived artifacts remain
 private.
