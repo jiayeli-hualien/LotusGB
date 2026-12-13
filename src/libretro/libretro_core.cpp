@@ -655,13 +655,6 @@ void netpacketReceive(const void *data, size_t size, uint16_t clientId) {
             ++netpacketDiagnostics.duplicatePeerBytes;
             return;
         }
-        if (packet->type == LinkPacketType::ClockReply &&
-            (!netpacketLocalTransferActive || !netpacketLocalInternalClock ||
-             packet->sequence != netpacketLocalTransferSequence)) {
-            ++netpacketDiagnostics.sequenceErrors;
-            logMessage(RETRO_LOG_WARN, "Ignoring a serial clock reply without a matching local request");
-            return;
-        }
         const uint32_t expectedPeerSequence = netpacketHasReceivedPeerSequence
             ? netpacketLastReceivedPeerSequence + 1
             : 1;
@@ -676,8 +669,19 @@ void netpacketReceive(const void *data, size_t size, uint16_t clientId) {
             ++netpacketDiagnostics.sequenceErrors;
             return;
         }
+        // Every packet consumes a peer sequence, including a clock reply that
+        // cannot complete the current local request. Advance the ordered stream
+        // before validating whether this reply is still useful locally; otherwise
+        // one stale reply makes every later peer byte look like a sequence gap.
         netpacketHasReceivedPeerSequence = true;
         netpacketLastReceivedPeerSequence = packet->sequence;
+        if (packet->type == LinkPacketType::ClockReply &&
+            (!netpacketLocalTransferActive || !netpacketLocalInternalClock ||
+             packet->sequence != netpacketLocalTransferSequence)) {
+            ++netpacketDiagnostics.sequenceErrors;
+            logMessage(RETRO_LOG_WARN, "Ignoring a serial clock reply without a matching local request");
+            return;
+        }
         if (netpacketPeerByteQueue.size() >= 16) {
             netpacketFailed = true;
             logMessage(RETRO_LOG_ERROR,

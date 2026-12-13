@@ -2489,6 +2489,63 @@ void testLibretroNetpacketExternalEdgeDiagnostics() {
     retro_unload_game();
 }
 
+void testLibretroNetpacketUnmatchedReplyKeepsPeerSequenceInSync() {
+    std::vector<uint8_t> rom(0x8000);
+    rom[0x147] = 0x03;
+    rom[0x149] = 0x02;
+    const retro_game_info game{"netpacket-unmatched-reply.gb", rom.data(),
+                               rom.size(), nullptr};
+    netpacketTraceOption = "on";
+    expect(retro_load_game(&game), "unmatched-reply diagnostic ROM loads");
+    logMessages.clear();
+    logLevels.clear();
+    mockSerialRequests = 0;
+    netpacketInterface->start(1, mockNetpacketSendWithoutReply,
+                              mockNetpacketPollReceive);
+
+    const auto makePeerPacket = [](uint8_t type, uint32_t sequence) {
+        return std::array<uint8_t, 15>{
+            'L', 'G', 'B', 'L', type, 0,
+            static_cast<uint8_t>(sequence >> 24),
+            static_cast<uint8_t>(sequence >> 16),
+            static_cast<uint8_t>(sequence >> 8),
+            static_cast<uint8_t>(sequence), 0xFF, 0, 0, 0, 0};
+    };
+    const auto firstRequest = makePeerPacket(4, 1);
+    const auto unmatchedReply = makePeerPacket(5, 2);
+    const auto nextRequest = makePeerPacket(4, 3);
+    netpacketInterface->receive(firstRequest.data(), firstRequest.size(), 0);
+    netpacketInterface->receive(unmatchedReply.data(), unmatchedReply.size(), 0);
+    netpacketInterface->receive(nextRequest.data(), nextRequest.size(), 0);
+
+    expect(std::any_of(logMessages.begin(), logMessages.end(), [](const std::string &message) {
+               return message.find(
+                          "Ignoring a serial clock reply without a matching local request") !=
+                      std::string::npos;
+           }),
+           "an unmatched reply is reported once while consuming its sequence number");
+    expect(std::any_of(logMessages.begin(), logMessages.end(), [](const std::string &message) {
+               return message.find("Serial byte RX:") != std::string::npos &&
+                      message.find("peer_sequence=3") != std::string::npos;
+           }),
+           "the next ordered peer request is accepted after an ignored reply");
+    expect(std::none_of(logMessages.begin(), logMessages.end(), [](const std::string &message) {
+               return message.find("Peer serial byte sequence discontinuity") !=
+                      std::string::npos;
+           }),
+           "the next ordered peer request is not rejected as a false sequence gap");
+
+    netpacketInterface->stop();
+    expect(std::any_of(logMessages.begin(), logMessages.end(), [](const std::string &message) {
+               return message.find(
+                          "peer_bytes_received=3 bytes_paired=0 sequence_errors=1") !=
+                      std::string::npos;
+           }),
+           "the unmatched reply consumes one peer sequence without cascading errors");
+    retro_unload_game();
+    netpacketTraceOption = "off";
+}
+
 void testLibretroNetpacketClockNegotiationUsesCurrentSerialData() {
     std::vector<uint8_t> rom(0x8000);
     rom[0x147] = 0x03;
@@ -3329,6 +3386,7 @@ int main(int argc, char **argv) {
     testLibretroLinkSubsystem();
     testLibretroNetpacketSerialExchange();
     testLibretroNetpacketExternalEdgeDiagnostics();
+    testLibretroNetpacketUnmatchedReplyKeepsPeerSequenceInSync();
     testLibretroNetpacketClockNegotiationUsesCurrentSerialData();
     testLibretroNetpacketArbitratesRecentExternalOffers();
     testLibretroNetpacketExternalOfferBoundaries();
