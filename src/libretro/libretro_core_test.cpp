@@ -131,6 +131,8 @@ void frontendLog(retro_log_level level, const char *format, ...) {
 const retro_subsystem_info *linkSubsystem = nullptr;
 const retro_netpacket_callback *netpacketInterface = nullptr;
 unsigned mockSerialRequests = 0;
+unsigned mockOfferPresent = 0;
+uint8_t mockOfferValue = 0;
 unsigned mockDisconnectPolls = 0;
 test_platform::Socket processNetpacketSocket = test_platform::invalidSocket;
 uint16_t processNetpacketPeerId = 0;
@@ -2579,6 +2581,88 @@ void testLibretroNetpacketArbitratesRecentExternalOffers() {
     }
 }
 
+
+void testLibretroNetpacketExternalOfferBoundaries() {
+    // The external offer is captured when the guest arms external clock
+    // and only rides the internal-clock request if it is still fresh
+    // (1024 T-cycles). These cases pin that window: a fresh offer is
+    // carried, a stale one is dropped, re-arming refreshes it, and
+    // rewriting SB without re-arming does not change it.
+    struct Case {
+        const char *name;
+        std::vector<uint8_t> program;
+        unsigned expectedOfferPresent;
+        uint8_t expectedOfferValue;
+    };
+    const std::vector<uint8_t> prefix{
+        0x3E, 0x0A, 0xEA, 0, 0, // Enable SRAM.
+        0x3E, 0xB4, 0xE0, 1,    // Present external byte B4.
+        0x3E, 0x80, 0xE0, 2,    // Arm external clock.
+    };
+    const std::vector<uint8_t> suffix{
+        0x3E, 0xA5, 0xE0, 1, // Replace SB with the clocking byte.
+        0x3E, 0x81, 0xE0, 2, // Switch to internal clock.
+        0xF0, 2, 0xCB, 0x7F, 0x20, 0xFA,
+        0x18, 0xFE,
+    };
+    const auto delay = [](uint8_t iterations) {
+        // LD B,n; DEC B; JR NZ,-3: about 16 T-cycles per iteration.
+        return std::vector<uint8_t>{0x06, iterations, 0x05, 0x20, 0xFD};
+    };
+    const auto join = [](std::vector<std::vector<uint8_t>> parts) {
+        std::vector<uint8_t> program;
+        for (const auto &part : parts)
+            program.insert(program.end(), part.begin(), part.end());
+        return program;
+    };
+    const Case cases[] = {
+        {"fresh offer is carried", join({prefix, delay(4), suffix}), 1, 0xB4},
+        {"stale offer is dropped", join({prefix, delay(200), suffix}), 0, 0},
+        {"re-arming refreshes the offer",
+         join({prefix, delay(200),
+               {0x3E, 0xC7, 0xE0, 1, 0x3E, 0x80, 0xE0, 2}, suffix}),
+         1, 0xC7},
+        {"rewriting SB without re-arming keeps the captured offer",
+         join({prefix, {0x3E, 0x99, 0xE0, 1}, suffix}), 1, 0xB4},
+    };
+    for (const auto &testCase : cases) {
+        std::vector<uint8_t> rom(0x8000);
+        rom[0x143] = 0x80;
+        rom[0x147] = 0x03;
+        rom[0x149] = 0x02;
+        std::copy(testCase.program.begin(), testCase.program.end(),
+                  rom.begin() + 0x150);
+        rom[0x100] = 0xC3;
+        rom[0x101] = 0x50;
+        rom[0x102] = 0x01;
+        const retro_game_info game{"offer.gb", rom.data(), rom.size(), nullptr};
+        expect(retro_load_game(&game), "external-offer probe loads");
+        mockSerialRequests = 0;
+        mockOfferPresent = 0;
+        mockOfferValue = 0;
+        netpacketInterface->start(
+            0,
+            +[](int, const void *data, size_t size, uint16_t) {
+                const auto *bytes = static_cast<const uint8_t *>(data);
+                expect(size == 15 && bytes[4] == 4 && bytes[10] == 0xA5,
+                       "the probe submits one internal-clock request");
+                mockOfferPresent = bytes[11];
+                mockOfferValue = bytes[12];
+                ++mockSerialRequests;
+            },
+            mockNetpacketPollReceive);
+        expect(netpacketInterface->connected(1),
+               "the host accepts the test peer");
+        retro_run();
+        expect(mockSerialRequests == 1, testCase.name);
+        expect(mockOfferPresent == testCase.expectedOfferPresent &&
+                   mockOfferValue == testCase.expectedOfferValue,
+               testCase.name);
+        netpacketInterface->stop();
+        retro_unload_game();
+    }
+}
+
 void testLibretroNetpacketQueuesPeerByteBeforeLocalStart() {
     std::vector<uint8_t> rom(0x8000);
     rom[0x147] = 0x03;
@@ -3247,6 +3331,7 @@ int main(int argc, char **argv) {
     testLibretroNetpacketExternalEdgeDiagnostics();
     testLibretroNetpacketClockNegotiationUsesCurrentSerialData();
     testLibretroNetpacketArbitratesRecentExternalOffers();
+    testLibretroNetpacketExternalOfferBoundaries();
     testLibretroNetpacketQueuesPeerByteBeforeLocalStart();
     testLibretroNetpacketDisconnectKeepsFrontendResponsive();
     testLibretroNetpacketTimeoutKeepsFramesRunningAndAcceptsLateReply();
