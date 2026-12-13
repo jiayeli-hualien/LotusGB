@@ -2,6 +2,7 @@
 #define LOTUSGBA_ARM7TDMI_HPP
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -71,6 +72,19 @@ private:
         std::optional<uint16_t> suspendedWaitMask;
     };
 
+    struct HleLz77 {
+        uint32_t source;
+        uint32_t destination;
+        uint32_t size;
+        std::size_t irqDepth;
+        bool vram;
+        std::vector<uint8_t> output;
+        uint8_t flags = 0;
+        uint8_t mask = 0;
+        uint32_t written = 0;
+    };
+
+    StepResult stepHleLz77(GbaBus &bus);
     uint32_t readRegister(unsigned index, uint32_t instructionAddress) const;
     Operand decodeOperand2(uint32_t instruction, uint32_t instructionAddress) const;
     bool conditionPassed(unsigned condition) const;
@@ -111,6 +125,7 @@ private:
     std::array<std::array<uint32_t, 2>, 4> exceptionRegisterBanks_{};
     std::array<uint32_t, 5> savedStatusBanks_{};
     std::vector<HleIrqFrame> hleIrqFrames_;
+    std::vector<HleLz77> hleLz77_;
     uint32_t pc_ = 0x08000000;
     uint32_t cpsr_ = 0x1F;
     bool halted_ = false;

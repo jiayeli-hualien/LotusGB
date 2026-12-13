@@ -1179,6 +1179,57 @@ void testLz77SoftwareInterrupts() {
     }
 }
 
+void testLz77AllowsIrqBeforeCompletion() {
+    constexpr uint32_t destination = 0x02000000;
+    constexpr uint32_t outputSize = 0x1000;
+    constexpr uint32_t snapshot = destination + outputSize;
+    constexpr uint32_t sourceOffset = 0x130;
+    constexpr uint32_t handlerOffset = 0xF0;
+    std::vector<uint8_t> rom = lz77Rom(0x11, destination);
+    rom.resize(sourceOffset);
+    const auto storeWord = [&rom](size_t offset, uint32_t value) {
+        for (unsigned byte = 0; byte < 4; ++byte)
+            rom[offset + byte] = static_cast<uint8_t>(value >> (byte * 8));
+    };
+    storeWord(0xC8, 0xE321F05F); // Enable CPU IRQs.
+    storeWord(0xCC, 0xEF000011); // LZ77UnCompWRAM.
+    storeWord(0xD0, 0xEAFFFFFE); // b .
+    storeWord(0xD8, 0x08000000 + sourceOffset);
+    const uint32_t handler[] = {
+        0xE59F0024, // ldr r0, [pc, #0x24]: last output byte
+        0xE59F1024, // ldr r1, [pc, #0x24]: snapshot
+        0xE5D02000, // ldrb r2, [r0]
+        0xE5C12000, // strb r2, [r1]
+        0xE59F001C, // ldr r0, [pc, #0x1C]: timer 0 control
+        0xE3A02000, // mov r2, #0
+        0xE1C020B0, // strh r2, [r0]: stop the timer
+        0xE59F0014, // ldr r0, [pc, #0x14]: IF
+        0xE3A02008, // mov r2, #8
+        0xE1C020B0, // strh r2, [r0]: acknowledge timer 0 IRQ
+        0xE12FFF1E, // bx lr
+        destination + outputSize - 1, snapshot, 0x04000102, 0x04000202,
+    };
+    for (unsigned index = 0; index < sizeof(handler) / sizeof(handler[0]); ++index)
+        storeWord(handlerOffset + index * 4, handler[index]);
+    rom.resize(sourceOffset + 4);
+    storeWord(sourceOffset, (outputSize << 8) | 0x10);
+    for (unsigned group = 0; group < outputSize / 8; ++group) {
+        rom.push_back(0); // Eight literals.
+        rom.insert(rom.end(), 8, 0x42);
+    }
+
+    GbaSystem system(std::move(rom));
+    system.write8(snapshot, 0xFF);
+    system.write32(0x03007FFC, 0x08000000 + handlerOffset);
+    system.write16(0x04000200, 8); // Timer 0 IRQ.
+    system.write16(0x04000208, 1);
+    system.write16(0x04000100, 0xFE00); // Overflow after 512 cycles.
+    system.write16(0x04000102, 0x00C0);
+    assert(system.runFrame().success);
+    assert(system.read8(snapshot) == 0);
+    assert(system.read8(destination + outputSize - 1) == 0x42);
+}
+
 void testAffineSetSoftwareInterrupts() {
     {
         GbaSystem system(affineSetRom(0x0F));
@@ -2138,6 +2189,7 @@ int main() {
     testGbaDirectSoundFifoUsesTimerAndSpecialDma();
     testHBlankDmaUpdatesFollowingScanlines();
     testLz77SoftwareInterrupts();
+    testLz77AllowsIrqBeforeCompletion();
     testAffineSetSoftwareInterrupts();
     testMode0TextBackgroundPixelsAndScroll();
     testBackgroundMosaic();

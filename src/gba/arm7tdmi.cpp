@@ -36,6 +36,7 @@ void Arm7Tdmi::reset(uint32_t entryPoint, uint32_t stackPointer,
     exceptionRegisterBanks_[1][0] = supervisorStackPointer;
     savedStatusBanks_.fill(0);
     hleIrqFrames_.clear();
+    hleLz77_.clear();
     registers_[13] = stackPointer;
     registers_[14] = 0;
     userBank_[5] = stackPointer;
@@ -414,66 +415,11 @@ bool Arm7Tdmi::executeSoftwareInterrupt(uint32_t service, GbaBus &bus,
         return true;
     }
     if (service == 0x000011 || service == 0x000012) { // LZ77UnCompWRAM / VRAM
-        const uint32_t sourceStart = registers_[0];
-        uint32_t source = sourceStart + 4;
-        const uint32_t destination = registers_[1];
-        const uint32_t outputSize = (bus.read32(sourceStart) >> 8) & 0x00FFFFFF;
-        std::vector<uint8_t> output;
-        output.reserve(outputSize);
-
-        while (output.size() < outputSize) {
-            const uint8_t flags = bus.read8(source++);
-            for (unsigned bit = 0; bit < 8 && output.size() < outputSize; ++bit) {
-                if ((flags & (0x80u >> bit)) == 0) {
-                    output.push_back(bus.read8(source++));
-                    continue;
-                }
-
-                const uint8_t first = bus.read8(source++);
-                const uint8_t second = bus.read8(source++);
-                const unsigned length = (first >> 4) + 3;
-                const unsigned displacement =
-                    ((static_cast<unsigned>(first & 0x0F) << 8) |
-                     static_cast<unsigned>(second)) + 1u;
-                for (unsigned index = 0;
-                     index < length && output.size() < outputSize; ++index) {
-                    output.push_back(output.size() >= displacement
-                        ? output[output.size() - displacement]
-                        : 0);
-                }
-            }
-        }
-
-        if (service == 0x000011) {
-            for (size_t index = 0; index < output.size(); ++index)
-                bus.write8(destination + static_cast<uint32_t>(index), output[index]);
-        } else {
-            uint32_t outputAddress = destination;
-            size_t outputOffset = 0;
-            while (outputOffset < output.size()) {
-                const uint32_t halfwordAddress = outputAddress & ~uint32_t{1};
-                uint16_t value = bus.read16(halfwordAddress);
-                if ((outputAddress & 1) != 0) {
-                    value = static_cast<uint16_t>((value & 0x00FF) |
-                        (static_cast<uint16_t>(output[outputOffset++]) << 8));
-                    ++outputAddress;
-                } else {
-                    value = static_cast<uint16_t>((value & 0xFF00) |
-                        output[outputOffset++]);
-                    ++outputAddress;
-                    if (outputOffset < output.size()) {
-                        value = static_cast<uint16_t>((value & 0x00FF) |
-                            (static_cast<uint16_t>(output[outputOffset++]) << 8));
-                        ++outputAddress;
-                    }
-                }
-                bus.write16(halfwordAddress, value);
-            }
-        }
-
-        registers_[0] = source;
-        registers_[1] = destination + outputSize;
-        registers_[3] = 0;
+        const uint32_t source = registers_[0];
+        const uint32_t size = (bus.read32(source) >> 8) & 0x00FFFFFF;
+        hleLz77_.push_back({source + 4, registers_[1], size,
+                         hleIrqFrames_.size(), service == 0x000012, {}});
+        hleLz77_.back().output.reserve(size);
         return true;
     }
     if (service == 0x00000E || service == 0x00000F) { // BgAffineSet / ObjAffineSet
@@ -1557,6 +1503,61 @@ bool Arm7Tdmi::executeThumb(uint16_t instruction, GbaBus &bus,
     return false;
 }
 
+Arm7Tdmi::StepResult Arm7Tdmi::stepHleLz77(GbaBus &bus) {
+    auto &job = hleLz77_.back();
+    bus.beginCpuStep();
+    // Expand one token at a time so IRQ dispatch can run between tokens,
+    // including while the linked peer continues to clock serial transfers.
+    if (job.output.size() < job.size) {
+        if (job.mask == 0) {
+            job.flags = bus.read8(job.source++);
+            job.mask = 0x80;
+        }
+        if ((job.flags & job.mask) == 0) {
+            job.output.push_back(bus.read8(job.source++));
+        } else {
+            const uint8_t first = bus.read8(job.source++);
+            const uint8_t second = bus.read8(job.source++);
+            const unsigned length = (first >> 4) + 3;
+            const unsigned displacement =
+                ((static_cast<unsigned>(first & 0x0F) << 8) | second) + 1u;
+            for (unsigned index = 0; index < length && job.output.size() < job.size; ++index) {
+                job.output.push_back(job.output.size() >= displacement
+                    ? job.output[job.output.size() - displacement]
+                    : 0);
+            }
+        }
+        job.mask >>= 1;
+    }
+    const bool complete = job.output.size() == job.size;
+    while (job.written < job.output.size()) {
+        const uint32_t address = job.destination + job.written;
+        if (!job.vram) {
+            bus.write8(address, job.output[job.written++]);
+        } else if ((address & 1) != 0) {
+            const uint16_t low = bus.read16(address - 1) & 0x00FF;
+            bus.write16(address - 1, static_cast<uint16_t>(low |
+                (static_cast<uint16_t>(job.output[job.written++]) << 8)));
+        } else if (job.written + 1 < job.output.size()) {
+            const uint16_t low = job.output[job.written++];
+            const uint16_t high = job.output[job.written++];
+            bus.write16(address, static_cast<uint16_t>(low | (high << 8)));
+        } else if (complete) {
+            const uint16_t high = bus.read16(address) & 0xFF00;
+            bus.write16(address, static_cast<uint16_t>(high | job.output[job.written++]));
+        } else {
+            break;
+        }
+    }
+    if (complete) {
+        registers_[0] = job.source;
+        registers_[1] = job.destination + job.size;
+        registers_[3] = 0;
+        hleLz77_.pop_back();
+    }
+    return {true, bus.endCpuStep(1)};
+}
+
 Arm7Tdmi::StepResult Arm7Tdmi::step(GbaBus &bus) {
     if (!fault_.empty())
         return {};
@@ -1567,6 +1568,9 @@ Arm7Tdmi::StepResult Arm7Tdmi::step(GbaBus &bus) {
     }
     if (halted_)
         return {true, 1};
+
+    if (!hleLz77_.empty() && hleLz77_.back().irqDepth == hleIrqFrames_.size())
+        return stepHleLz77(bus);
 
     bus.beginCpuStep();
     const auto finishStep = [&bus](bool success, uint32_t baseCycles) {
