@@ -1,0 +1,20 @@
+# libretro buildbot CI: desktop platforms first.
+# Android and console targets can be added later on demand.
+stages:
+  - build
+
+.build_template: &build_template
+  stage: build
+  script:
+    - make -C src/libretro build
+    - make -C src/gba_libretro build
+  artifacts:
+    paths:
+      - src/libretro/build/lotusgb_libretro.*
+      - src/gba_libretro/build/lotusgba_libretro.*
+
+linux-x86_64:
+  <<: *build_template
+  image: gcc:13
+  before_script:
+    - apt-get update && apt-get install -y python3 make
