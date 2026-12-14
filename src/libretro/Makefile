@@ -1,6 +1,7 @@
 CXX ?= g++
 CPPFLAGS := -Wall -Wextra -std=c++17 -O2 -fPIC -Iinclude -I../lib/include
 build_dir ?= build
+build_dir_stamp := $(build_dir)/.directory-ready
 
 libretro_header := include/libretro.h
 libretro_headers := $(wildcard include/*.hpp)
@@ -41,31 +42,32 @@ $(generated_tables): $(csv_sources) ../../tools/generate_decode_tables.py
 	python3 ../../tools/generate_decode_tables.py
 
 $(build_dir)/lotusgb_libretro.so: libretro_core.cpp $(core_sources) \
-		$(core_headers) $(libretro_header) $(libretro_headers) $(generated_tables) | $(build_dir)
+		$(core_headers) $(libretro_header) $(libretro_headers) $(generated_tables) | $(build_dir_stamp)
 	$(CXX) $(CPPFLAGS) -o $@ libretro_core.cpp $(core_sources) -shared
 
 $(build_dir)/lotusgb_libretro.dylib: $(build_dir)/lotusgb_libretro.so
 	cp $< $@
 
-$(build_dir)/lotusgb_libretro.info: $(core_info) | $(build_dir)
+$(build_dir)/lotusgb_libretro.info: $(core_info) | $(build_dir_stamp)
 	cp $< $@
 
 $(build_dir)/libretro_core_test: libretro_core_test.cpp libretro_core.cpp \
-		$(core_sources) $(core_headers) $(libretro_header) $(libretro_headers) $(generated_tables) $(test_fixtures) | $(build_dir)
+		$(core_sources) $(core_headers) $(libretro_header) $(libretro_headers) $(generated_tables) $(test_fixtures) | $(build_dir_stamp)
 	$(CXX) $(CPPFLAGS) -DLOTUSGB_LIBRETRO_TEST_TIMEOUT_MS=250 \
 		-DLOTUSGB_LIBRETRO_TEST_ASSET_DIR=\"$(asset_dir)\" \
 		-o $@ libretro_core_test.cpp libretro_core.cpp $(core_sources) $(netpacket_test_libs)
 
 # Fixed-step diagnostic executable, never installed as the ordinary core.
 $(build_dir)/libretro_fixed_input_test: libretro_core_test.cpp libretro_core.cpp \
-		$(core_sources) $(core_headers) $(libretro_header) $(libretro_headers) $(generated_tables) $(test_fixtures) | $(build_dir)
+		$(core_sources) $(core_headers) $(libretro_header) $(libretro_headers) $(generated_tables) $(test_fixtures) | $(build_dir_stamp)
 	$(CXX) $(CPPFLAGS) -DLOTUSGB_TEST_FIXED_FRAME_STEP \
 		-DLOTUSGB_LIBRETRO_TEST_TIMEOUT_MS=250 \
 		-DLOTUSGB_LIBRETRO_TEST_ASSET_DIR=\"$(asset_dir)\" \
 		-o $@ libretro_core_test.cpp libretro_core.cpp $(core_sources) $(netpacket_test_libs)
 
-$(build_dir)/libretro_rom_runner: libretro_rom_runner.cpp $(libretro_header) include/dynamic_library.hpp | $(build_dir)
+$(build_dir)/libretro_rom_runner: libretro_rom_runner.cpp $(libretro_header) include/dynamic_library.hpp | $(build_dir_stamp)
 	$(CXX) $(CPPFLAGS) -o $@ libretro_rom_runner.cpp $(rom_runner_libs)
 
-$(build_dir):
-	mkdir -p $@
+$(build_dir_stamp):
+	mkdir -p $(build_dir)
+	touch $@
