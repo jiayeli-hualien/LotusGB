@@ -778,7 +778,7 @@ void sendStartup() {
     net.sentStartup = true;
 }
 
-// Only the English Ruby/Sapphire Rev 0 pair may mix fingerprints on Link Cable.
+// Allow mixed cartridges only within the English Rev 0 Hoenn Cable profiles.
 // Keep the original startup packet and require exact equality for RFU.
 constexpr uint64_t RUBY_US_REV0 = 0xcff61b38c824bd22ull;
 constexpr uint64_t SAPPHIRE_US_REV0 = 0xfc62ecce9a06f5d8ull;
@@ -787,14 +787,21 @@ constexpr bool isRubySapphireRev0(uint64_t id) {
     return id == RUBY_US_REV0 || id == SAPPHIRE_US_REV0;
 }
 
+constexpr bool isHoennCableRom(uint64_t id) {
+    return isRubySapphireRev0(id) || id == POKEMON_EMERALD_US_ROM_FINGERPRINT;
+}
+
 constexpr bool compatibleCartridges(LinkDevice device, uint64_t local, uint64_t peer) {
     return local == peer || (device == LinkDevice::LinkCable &&
-                             isRubySapphireRev0(local) && isRubySapphireRev0(peer));
+                             isHoennCableRom(local) && isHoennCableRom(peer));
 }
 
 static_assert(compatibleCartridges(LinkDevice::LinkCable, RUBY_US_REV0, SAPPHIRE_US_REV0));
 static_assert(compatibleCartridges(LinkDevice::LinkCable, SAPPHIRE_US_REV0, RUBY_US_REV0));
 static_assert(!compatibleCartridges(LinkDevice::WirelessAdapter, RUBY_US_REV0, SAPPHIRE_US_REV0));
+static_assert(compatibleCartridges(LinkDevice::LinkCable, RUBY_US_REV0, POKEMON_EMERALD_US_ROM_FINGERPRINT));
+static_assert(compatibleCartridges(LinkDevice::LinkCable, SAPPHIRE_US_REV0, POKEMON_EMERALD_US_ROM_FINGERPRINT));
+static_assert(!compatibleCartridges(LinkDevice::WirelessAdapter, RUBY_US_REV0, POKEMON_EMERALD_US_ROM_FINGERPRINT));
 static_assert(!compatibleCartridges(LinkDevice::LinkCable, RUBY_US_REV0, 0));
 
 void receiveStartup(const uint8_t *data, size_t size) {
