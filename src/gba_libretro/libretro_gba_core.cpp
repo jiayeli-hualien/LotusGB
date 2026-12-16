@@ -778,10 +778,36 @@ void sendStartup() {
     net.sentStartup = true;
 }
 
+// Allow mixed cartridges only within the English Rev 0 Hoenn Cable profiles.
+// Keep the original startup packet and require exact equality for RFU.
+constexpr uint64_t RUBY_US_REV0 = 0xcff61b38c824bd22ull;
+constexpr uint64_t SAPPHIRE_US_REV0 = 0xfc62ecce9a06f5d8ull;
+
+constexpr bool isRubySapphireRev0(uint64_t id) {
+    return id == RUBY_US_REV0 || id == SAPPHIRE_US_REV0;
+}
+
+constexpr bool isHoennCableRom(uint64_t id) {
+    return isRubySapphireRev0(id) || id == POKEMON_EMERALD_US_ROM_FINGERPRINT;
+}
+
+constexpr bool compatibleCartridges(LinkDevice device, uint64_t local, uint64_t peer) {
+    return local == peer || (device == LinkDevice::LinkCable &&
+                             isHoennCableRom(local) && isHoennCableRom(peer));
+}
+
+static_assert(compatibleCartridges(LinkDevice::LinkCable, RUBY_US_REV0, SAPPHIRE_US_REV0));
+static_assert(compatibleCartridges(LinkDevice::LinkCable, SAPPHIRE_US_REV0, RUBY_US_REV0));
+static_assert(!compatibleCartridges(LinkDevice::WirelessAdapter, RUBY_US_REV0, SAPPHIRE_US_REV0));
+static_assert(compatibleCartridges(LinkDevice::LinkCable, RUBY_US_REV0, POKEMON_EMERALD_US_ROM_FINGERPRINT));
+static_assert(compatibleCartridges(LinkDevice::LinkCable, SAPPHIRE_US_REV0, POKEMON_EMERALD_US_ROM_FINGERPRINT));
+static_assert(!compatibleCartridges(LinkDevice::WirelessAdapter, RUBY_US_REV0, POKEMON_EMERALD_US_ROM_FINGERPRINT));
+static_assert(!compatibleCartridges(LinkDevice::LinkCable, RUBY_US_REV0, 0));
+
 void receiveStartup(const uint8_t *data, size_t size) {
     if (size != 22 || net.receivedStartup ||
-        readInteger(data, 8) != romFingerprint())
-        throw std::runtime_error("GBA Netplay requires the same GBA ROM on both peers");
+        !compatibleCartridges(loadedLinkDevice, romFingerprint(), readInteger(data, 8)))
+        throw std::runtime_error("GBA Netplay requires identical ROMs or a supported Link Cable pair");
     if (data[21] != static_cast<uint8_t>(loadedLinkDevice))
         throw std::runtime_error("GBA Netplay link device mismatch; select the same device on both peers");
     const uint64_t epoch = readInteger(data + 8, 8);
@@ -1030,8 +1056,8 @@ void startRemoteEmulation() {
     const bool cable = loadedLinkDevice == LinkDevice::LinkCable;
     const bool englishEmerald = loadedRom.size() > 0xAF &&
         std::equal(loadedRom.begin() + 0xAC, loadedRom.begin() + 0xB0, "BPEE");
-    if ((cable && !englishEmerald) || (!cable && !hasEmeraldRfuGameCode())) {
-        failNetplay(cable ? "Pokemon cable profile currently supports English Emerald only"
+    if ((cable && !englishEmerald && !isRubySapphireRev0(romFingerprint())) || (!cable && !hasEmeraldRfuGameCode())) {
+        failNetplay(cable ? "Unsupported Pokemon Link Cable cartridge"
                          : "Wireless Adapter requires a supported Emerald RFU profile");
         return;
     }
@@ -1090,7 +1116,9 @@ void startRemoteEmulation() {
         net.linkConfigured = true;
         net.guestFrameMeasurementStart = std::chrono::steady_clock::now();
         net.guestFrameMeasurementStarted = true;
-        logMessage(RETRO_LOG_INFO, "GBA Netplay started buffered Pokemon cable (English Emerald)");
+        logMessage(RETRO_LOG_INFO, englishEmerald
+            ? "GBA Netplay started buffered Pokemon cable (English Emerald)"
+            : "GBA Netplay started buffered Pokemon cable (English Ruby/Sapphire Rev 0)");
         return;
     }
     const auto rfuId = [](uint16_t clientId) {

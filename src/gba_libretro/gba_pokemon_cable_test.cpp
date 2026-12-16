@@ -60,6 +60,28 @@ struct Endpoint {
         return system.read16(DATA + 2);
     }
 };
+void bufferedReadyDrain() {
+    Endpoint e;
+    const Words remote{0x1234};
+    require(e.system.receiveRemoteMultiplayerDataBlock(1, remote, sum(remote)),
+            "last peer block rejected");
+    e.system.setRemoteMultiplayerReady(false);
+    require(e.word(0) == 0, "last checksum phase missing");
+    e.system.setRemoteMultiplayerReady(false);
+    require(e.word(0) == remote[0], "ready fell before queued data reached guest");
+    require(!(e.system.read16(CONTROL) & 8), "duplicate low extended ready window");
+    e.system.setRemoteMultiplayerReady(true);
+    require(e.system.read16(CONTROL) & 8, "peer did not become ready again");
+    e.system.setRemoteMultiplayerReady(false);
+    e.system.write16(CONTROL, 0x2000);
+    require(!(e.system.read16(CONTROL) & 8), "serial reset retained stale ready");
+}
+void bufferedDisconnectIsImmediate() {
+    Endpoint e;
+    e.system.setRemoteMultiplayerReady(false);
+    e.system.setRemoteMultiplayerConnected(false);
+    require(!(e.system.read16(CONTROL) & 8), "disconnected peer still ready");
+}
 void phases() {
     Endpoint e;
     const Words local{1,2,3,4,5,6,7,8}, remote{11,22,33,44,55,66,77,88};
@@ -603,6 +625,8 @@ int main(int argc, char **argv) {
         try { test(); ++passed; std::cout << "PASS " << name << std::endl; }
         catch (const std::exception &e) { ++failed; std::cout << "FAIL " << name << ": " << e.what() << std::endl; }
     };
+    run("buffered_ready_drain", bufferedReadyDrain);
+    run("buffered_disconnect_immediate", bufferedDisconnectIsImmediate);
     run("checksum_and_data_phases", phases); run("delayed_complete_group", delayed);
     run("idle_without_network_roundtrips", idle); run("wire_checksum_and_sequence", invalid);
     run("wire_checksum_wraparound", wireChecksumWraparound);
