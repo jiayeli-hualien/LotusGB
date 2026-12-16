@@ -1007,6 +1007,7 @@ void GbaSystem::configureRemoteMultiplayerLink(
     remoteRawTransferSequence_ = 0;
     remoteActiveSequence_ = 0;
     remoteFrameCount_ = 0;
+    remoteReadyDrainUntil_ = 0;
     remotePeerFrameCount_ = 0;
     remoteLocalReadyFrame_ = 0;
     remotePeerReadyFrame_ = 0;
@@ -1048,6 +1049,7 @@ void GbaSystem::setRemoteMultiplayerConnected(bool connected) {
         return;
     remoteLinkConnected_ = connected;
     if (!connected) {
+        remoteReadyDrainUntil_ = 0;
         remotePeerReady_ = false;
         remotePeerFrameKnown_ = false;
         remoteLinkHot_ = false;
@@ -1064,6 +1066,7 @@ void GbaSystem::setRemoteMultiplayerConnected(bool connected) {
 
 void GbaSystem::notifyRemoteReadiness(bool ready) {
     remoteLocalReady_ = ready;
+    remoteReadyDrainUntil_ = 0;
     if (ready) {
         remoteLocalReadyFrame_ = remoteFrameCount_;
         remoteLocalReadyCycle_ = emulatedCycles_;
@@ -1078,6 +1081,13 @@ void GbaSystem::notifyRemoteReadiness(bool ready) {
 void GbaSystem::setRemoteMultiplayerReady(bool ready, uint64_t peerFrame) {
     if (!remoteLinkEnabled_ || !remoteLinkConnected_)
         return;
+    // The peer may leave multiplayer mode one frame after sending its
+    // last block. Admission into our queue is not delivery to the guest.
+    // Allow the current serial group and its next VBlank callback to
+    // finish before exposing the falling ready line. A repeated low
+    // notification cannot extend this window. Disconnects stay immediate.
+    if (!ready && remotePeerReady_ && remoteBufferedProtocolActive_)
+        remoteReadyDrainUntil_ = remoteFrameCount_ + 2;
     remotePeerReady_ = ready;
     if (ready) {
         remotePeerReadyFrame_ = std::max(peerFrame, remotePeerFrameCount_);
@@ -2004,6 +2014,7 @@ void GbaSystem::disconnectRemoteRfuLink() {
 }
 
 void GbaSystem::resetRemoteBufferedProtocol() {
+    remoteReadyDrainUntil_ = 0;
     abortMultiplayerTransfer();
     // Each guest can reset its serial parser without leaving multiplayer mode.
     // The next raw exchange needs a fresh frame-progress baseline.
@@ -2199,7 +2210,9 @@ bool GbaSystem::inMultiplayerMode() const {
 
 bool GbaSystem::multiplayerReady() const {
     return (linkPeer_ && linkPeer_->inMultiplayerMode()) ||
-        (remoteLinkEnabled_ && remoteLinkConnected_ && remotePeerReady_);
+        (remoteLinkEnabled_ && remoteLinkConnected_ &&
+         (remotePeerReady_ || (remoteBufferedProtocolActive_ &&
+                               remoteFrameCount_ < remoteReadyDrainUntil_)));
 }
 
 bool GbaSystem::multiplayerChild() const {

@@ -442,6 +442,7 @@ private:
     uint32_t multiplayerCycles_ = 0;
     uint32_t remoteFrameCycles_ = 0;
     uint64_t remoteFrameCount_ = 0;
+    uint64_t remoteReadyDrainUntil_ = 0;
     uint64_t remoteLocalReadyCycle_ = 0;
     uint64_t remotePeerCycleOffset_ = 0;
     uint64_t remotePeerFrameCount_ = 0;
