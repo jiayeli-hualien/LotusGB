@@ -124,6 +124,7 @@ test: $(build_dir)
 	python3 tools/test_mooneye_runner.py --runner "$(build_dir)/mooneye_rom_runner$(test_exe_suffix)"
 	python3 tools/test_homebrew_check.py
 	python3 tools/test_serial_link_timing.py
+	python3 tools/test_run_headless_link.py
 	$(MAKE) -C $(src_dir)/lib ppu-frame-runner build_dir=$(build_dir)
 	python3 tools/test_ppu_frame_runner.py --runner "$(build_dir)/ppu_frame_runner$(test_exe_suffix)"
 

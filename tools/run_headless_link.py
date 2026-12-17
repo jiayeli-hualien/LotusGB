@@ -151,7 +151,7 @@ class Link:
         _, reply = self._read_memory_bytes(player, address, count)
         print(f"player={player} {reply}", flush=True)
 
-    def wait_memory(self, player, address, expected, max_frames, poll_frames=10):
+    def wait_memory(self, player, address, expected, max_frames, poll_frames=None):
         """Step both players until player's memory equals expected.
 
         This mirrors the GBA emerald_agent pattern (poll memory state, then
@@ -165,6 +165,8 @@ class Link:
         """
         if not 1 <= max_frames <= 1_000_000:
             raise ValueError("max frames must be between 1 and 1000000")
+        if poll_frames is None:
+            poll_frames = min(10, max_frames)
         if not 1 <= poll_frames <= max_frames:
             raise ValueError("poll frames must be between 1 and max frames")
         waited = 0
@@ -227,7 +229,7 @@ def main():
                     # HEX_BYTES is contiguous hex, e.g. 01 or 0102FF.
                     link.wait_memory(int(values[0]), int(values[1], 16),
                                      bytes.fromhex(values[2]), int(values[3]),
-                                     int(values[4]) if len(values) == 5 else 10)
+                                     int(values[4]) if len(values) == 5 else None)
                 else:
                     raise ValueError("expected step N [BUTTON0 BUTTON1], "
                                      "save PLAYER PATH, capture PLAYER PATH, "
