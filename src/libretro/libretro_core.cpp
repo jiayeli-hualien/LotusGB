@@ -568,12 +568,14 @@ std::optional<bool> exchangeNetworkBit(bool outgoing) {
 void bindNetworkSerial(GameBoySystem &system) {
     netpacketExternalOffer.reset();
     system.setSerialClockCallback(exchangeNetworkBit);
-    if (system.getHardwareModel() == LOTUSGB::HardwareModel::CgbE) {
-        system.setSerialExternalArmCallback([&system] {
-            if (netpacketConnected && !netpacketFailed && !system.isDmgCompatibilityMode())
-                netpacketExternalOffer = {system.getElapsedTCycles(), system.getSerialData()};
-        });
-    }
+    // Capture the external-clock offer on every model, including DMG and
+    // DMG-compatibility cartridges: Gen 1 link establishment arms external
+    // clock with role byte 02 and immediately switches to internal clock
+    // with 01 on both ends, so arbitration needs the DMG side's offer too.
+    system.setSerialExternalArmCallback([&system] {
+        if (netpacketConnected && !netpacketFailed)
+            netpacketExternalOffer = {system.getElapsedTCycles(), system.getSerialData()};
+    });
 }
 
 void netpacketStart(uint16_t clientId, retro_netpacket_send_t send,
