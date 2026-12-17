@@ -94,7 +94,7 @@ class Link:
             if self.trace:
                 print(f"queued source={source} frame={self.frame} due={due}")
 
-    def step(self, frames, buttons):
+    def step(self, frames, buttons, quiet=False):
         if not 1 <= frames <= 1_000_000 - self.frame:
             raise ValueError("invalid frame count or session exceeds 1000000 frames")
         if any(not re.fullmatch(r"[A-Z]+|-", button) for button in buttons):
@@ -116,7 +116,9 @@ class Link:
                 _, packets = worker.receive(f"frame={self.frame + 1}")
                 self.schedule(player, packets)
             self.frame += 1
-        print(f"frame={self.frame} sent={self.sent} delivered={self.delivered}", flush=True)
+        if not quiet:
+            print(f"frame={self.frame} sent={self.sent} delivered={self.delivered}",
+                  flush=True)
 
     def output(self, command, player, path):
         if player not in (0, 1):
@@ -130,7 +132,8 @@ class Link:
         self.schedule(player, packets)
         print(f"player={player} {reply}", flush=True)
 
-    def read_memory(self, player, address, count):
+    def _read_memory_bytes(self, player, address, count):
+        """Return the bytes at address, or None when the core reports -1."""
         if player not in (0, 1):
             raise ValueError("player must be 0 or 1")
         if not 0 <= address <= 0xFFFFFFFF or not 1 <= count <= 4096:
@@ -139,7 +142,49 @@ class Link:
         worker.send(f"READ_CORE_MEMORY {address:X} {count}")
         reply, packets = worker.receive("READ_CORE_MEMORY ")
         self.schedule(player, packets)
+        fields = reply.split()
+        if len(fields) < 3 or fields[2] == "-1":
+            return None, reply
+        return bytes(int(value, 16) for value in fields[2:]), reply
+
+    def read_memory(self, player, address, count):
+        _, reply = self._read_memory_bytes(player, address, count)
         print(f"player={player} {reply}", flush=True)
+
+    def wait_memory(self, player, address, expected, max_frames, poll_frames=None):
+        """Step both players until player's memory equals expected.
+
+        This mirrors the GBA emerald_agent pattern (poll memory state, then
+        act) instead of fixed frame counts, which break under link delay:
+        peer state takes longer to arrive, so the next input
+        must wait for the state, not the clock. Both players keep stepping
+        while waiting, so a second wait for the other player usually finds
+        its state already reached. Raises with the last bytes seen when
+        max_frames pass without a match, so a stuck session fails loudly
+        instead of drifting out of sync.
+        """
+        if not 1 <= max_frames <= 1_000_000:
+            raise ValueError("max frames must be between 1 and 1000000")
+        if poll_frames is None:
+            poll_frames = min(10, max_frames)
+        if not 1 <= poll_frames <= max_frames:
+            raise ValueError("poll frames must be between 1 and max frames")
+        waited = 0
+        while True:
+            actual, _ = self._read_memory_bytes(player, address, len(expected))
+            if actual == expected:
+                print(f"wait-memory player={player} address={address:X} "
+                      f"matched frame={self.frame} waited={waited}", flush=True)
+                return waited
+            if waited >= max_frames:
+                seen = "unreadable" if actual is None else actual.hex(" ").upper()
+                raise RuntimeError(
+                    f"wait-memory player={player} address={address:X} timed out "
+                    f"after {waited} frames: expected "
+                    f"{expected.hex(' ').upper()}, last saw {seen}")
+            chunk = min(poll_frames, max_frames - waited)
+            self.step(chunk, ("-", "-"), quiet=True)
+            waited += chunk
 
 
 def main():
@@ -179,10 +224,18 @@ def main():
                     link.output(command, int(values[0]), values[1])
                 elif command == "read-memory" and len(values) == 3:
                     link.read_memory(int(values[0]), int(values[1], 16), int(values[2]))
+                elif command == "wait-memory" and len(values) in (4, 5):
+                    # wait-memory PLAYER HEX_ADDRESS HEX_BYTES MAX_FRAMES [POLL_FRAMES]
+                    # HEX_BYTES is contiguous hex, e.g. 01 or 0102FF.
+                    link.wait_memory(int(values[0]), int(values[1], 16),
+                                     bytes.fromhex(values[2]), int(values[3]),
+                                     int(values[4]) if len(values) == 5 else None)
                 else:
                     raise ValueError("expected step N [BUTTON0 BUTTON1], "
                                      "save PLAYER PATH, capture PLAYER PATH, "
-                                     "read-memory PLAYER HEX_ADDRESS COUNT, or quit")
+                                     "read-memory PLAYER HEX_ADDRESS COUNT, "
+                                     "wait-memory PLAYER HEX_ADDRESS HEX_BYTES "
+                                     "MAX_FRAMES [POLL_FRAMES], or quit")
             for worker in workers:
                 worker.finish()
     except (ValueError, InvalidOperation, RuntimeError, OSError, subprocess.TimeoutExpired) as exc:
