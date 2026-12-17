@@ -264,3 +264,24 @@ build-gba-zig-pair:
 	shasum -a 256 "$(GBA_ZIG_LINUX_DIR)/lotusgba_libretro.so" \
 		"$(GBA_ZIG_LINUX_ARM64_DIR)/lotusgba_libretro.so" \
 		"$(GBA_ZIG_MACOS_DIR)/lotusgba_libretro.dylib"
+
+# Android NDK cross-build. Each core carries its own C++ runtime.
+ANDROID_HOME ?= $(HOME)/Library/Android/sdk
+ANDROID_NDK_HOME ?= $(ANDROID_HOME)/ndk/30.0.16248370
+ANDROID_API ?= 24
+android_host := $(if $(filter Darwin,$(HOST_OS)),darwin,linux)-x86_64
+android_bin := $(ANDROID_NDK_HOME)/toolchains/llvm/prebuilt/$(android_host)/bin
+android_out := $(build_dir)/android/arm64-v8a/api-$(ANDROID_API)
+android_cxx := $(android_bin)/clang++ --target=aarch64-linux-android$(ANDROID_API) -static-libstdc++ -Wl,--no-undefined
+android_args = build_dir="$(android_out)" CXX="$(android_cxx)"
+
+.PHONY: android-arm64 android-arm64-runner
+android-arm64:
+	@test -x "$(android_bin)/clang++" || { echo "Set ANDROID_NDK_HOME to the NDK directory"; exit 1; }
+	$(MAKE) -C $(src_dir)/libretro $(android_args) \
+		"$(android_out)/lotusgb_libretro.so" "$(android_out)/lotusgb_libretro.info"
+	$(MAKE) -C $(src_dir)/gba_libretro $(android_args) \
+		"$(android_out)/lotusgba_libretro.so" "$(android_out)/lotusgba_libretro.info"
+
+android-arm64-runner:
+	$(MAKE) -C $(src_dir)/libretro $(android_args) rom-test-runner rom_runner_libs=-ldl
