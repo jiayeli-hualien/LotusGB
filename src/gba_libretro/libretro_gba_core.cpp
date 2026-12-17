@@ -765,39 +765,11 @@ void failNetplay(const char *reason) {
         gbaSystem->setRemoteMultiplayerConnected(false);
 }
 
-// No-Intro: Pokemon - Ruby Version (USA, Europe) (Rev 1).
-// Use a tagged AXVE + CRC32 identity only for this Cable profile. The other
-// profiles and all Wireless Adapter sessions keep their original FNV IDs.
-constexpr uint32_t RUBY_EN_REV1_CRC = 0x61641576u;
-constexpr uint64_t RUBY_EN_REV1 = 0x4158564500000000ull | RUBY_EN_REV1_CRC;
-
-constexpr uint32_t cartridgeCrc32(const uint8_t *bytes, size_t size) {
-    uint32_t crc = 0xffffffffu;
-    for (size_t i = 0; i < size; ++i) {
-        crc ^= bytes[i];
-        for (int bit = 0; bit < 8; ++bit)
-            crc = (crc >> 1) ^ ((crc & 1u) ? 0xedb88320u : 0u);
-    }
-    return ~crc;
-}
-
-constexpr uint8_t CRC_TEST_DATA[] = "123456789";
-static_assert(cartridgeCrc32(CRC_TEST_DATA, 9) == 0xcbf43926u);
-
-uint64_t linkCartridgeId() {
-    if (loadedLinkDevice == LinkDevice::LinkCable &&
-        loadedRom.size() == 16 * 1024 * 1024 && loadedRom[0xBC] == 1 &&
-        std::equal(loadedRom.begin() + 0xAC, loadedRom.begin() + 0xB0, "AXVE") &&
-        cartridgeCrc32(loadedRom.data(), loadedRom.size()) == RUBY_EN_REV1_CRC)
-        return RUBY_EN_REV1;
-    return romFingerprint();
-}
-
 void sendStartup() {
     const auto save = gbaSystem->getSaveRamStorage();
     const auto rtc = gbaSystem->getRtcStorage();
     auto packet = makePacket(PacketType::Startup);
-    appendInteger(packet, linkCartridgeId(), 8);
+    appendInteger(packet, romFingerprint(), 8);
     appendInteger(packet, static_cast<uint64_t>(net.epoch), 8);
     appendInteger(packet, save ? save->size() : 0, 4);
     appendInteger(packet, rtc ? rtc->size() : 0, 1);
@@ -811,6 +783,7 @@ void sendStartup() {
 constexpr uint64_t RUBY_US_REV0 = 0xcff61b38c824bd22ull;
 constexpr uint64_t SAPPHIRE_US_REV0 = 0xfc62ecce9a06f5d8ull;
 
+constexpr uint64_t RUBY_EN_REV1 = 0x6253154425543409ull;
 constexpr uint64_t RUBY_EN_REV2 = 0x519b296bb6175813ull;
 constexpr uint64_t SAPPHIRE_EN_REV1 = 0x9a9b1d57395d72d0ull;
 constexpr uint64_t SAPPHIRE_EN_REV2 = 0xadcf097637292a76ull;
@@ -846,7 +819,7 @@ static_assert(!compatibleCartridges(LinkDevice::WirelessAdapter, RUBY_EN_REV2, S
 
 void receiveStartup(const uint8_t *data, size_t size) {
     if (size != 22 || net.receivedStartup ||
-        !compatibleCartridges(loadedLinkDevice, linkCartridgeId(), readInteger(data, 8)))
+        !compatibleCartridges(loadedLinkDevice, romFingerprint(), readInteger(data, 8)))
         throw std::runtime_error("GBA Netplay requires identical ROMs or a supported Link Cable pair");
     if (data[21] != static_cast<uint8_t>(loadedLinkDevice))
         throw std::runtime_error("GBA Netplay link device mismatch; select the same device on both peers");
@@ -1096,7 +1069,7 @@ void startRemoteEmulation() {
     const bool cable = loadedLinkDevice == LinkDevice::LinkCable;
     const bool englishEmerald = loadedRom.size() > 0xAF &&
         std::equal(loadedRom.begin() + 0xAC, loadedRom.begin() + 0xB0, "BPEE");
-    if ((cable && !englishEmerald && !isEnglishRubySapphire(linkCartridgeId())) || (!cable && !hasEmeraldRfuGameCode())) {
+    if ((cable && !englishEmerald && !isEnglishRubySapphire(romFingerprint())) || (!cable && !hasEmeraldRfuGameCode())) {
         failNetplay(cable ? "Unsupported Pokemon Link Cable cartridge"
                          : "Wireless Adapter requires a supported Emerald RFU profile");
         return;

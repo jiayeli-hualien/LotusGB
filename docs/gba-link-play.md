@@ -9,8 +9,6 @@ especially for relay play. To trade between different games, choose
 ## Which games can connect?
 
 These results cover English games in the roles shown. Emerald is Rev 0.
-Link Cable also recognizes Ruby Rev 1 (v1.1). Connections and trades with
-that revision have not yet been tested.
 
 | Host | Guest | Link device | What worked |
 | --- | --- | --- | --- |
@@ -18,8 +16,8 @@ that revision have not yet been tested.
 | Emerald | Emerald | Link Cable | LAN trade. Some relay sessions disconnected. |
 | Sapphire Rev 0 | Emerald | Link Cable | One RetroArch LAN trade. Both saves were reopened and checked separately. |
 | Sapphire Rev 1 or 2 | Emerald | Link Cable | Local automated trade and save reload for each revision. |
-| Ruby Rev 0 or 2 | Emerald | Link Cable | Local automated trade and save reload for each revision. |
-| Ruby Rev 0 or 2 | Sapphire Rev 0, 1 or 2 | Link Cable | Local automated trade and save reload for all six pairs. |
+| Ruby Rev 0, 1 or 2 | Emerald | Link Cable | Local automated trade and save reload for each revision. |
+| Ruby Rev 0, 1 or 2 | Sapphire Rev 0, 1 or 2 | Link Cable | Local automated trade and save reload for all nine pairs. |
 
 The automated tests used two local processes. They do not establish LAN
 or relay reliability. Mixed pairs have no confirmed relay results.

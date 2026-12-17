@@ -26,11 +26,9 @@ reproducible scope. Unsupported CPU instructions stop with an explicit fault.
 Local two-ROM multiplayer SIO and remote RFU use separate paths. The remote
 Netpacket frontend recognizes Emerald Wireless Adapter profiles (`BPEE` and
 `BPEJ`). Link Cable recognizes English Ruby and Sapphire (Rev 0, 1 and 2)
-and Emerald (Rev 0). Ruby Rev 1 identification uses the AXVE game code,
-revision byte, 16 MiB size and No-Intro CRC32 `61641576`. Only the profile
-selection has been tested with synthetic data for that revision.
-Wireless Adapter requires identical ROMs. Players select the device in a
-core option and reload content to apply it. Starting the remote session
+and Emerald (Rev 0). Ruby and Sapphire revisions are identified by
+full ROM fingerprints. Wireless Adapter requires identical ROMs.
+Players select the device in a core option and reload content to apply it. Starting the remote session
 recreates the guest using its current battery memory and BIOS selection.
 See the [link play guide](gba-link-play.md) for player-facing setup and
 bounded compatibility, the [RFU protocol](gba-rfu-protocol.md) for radio
