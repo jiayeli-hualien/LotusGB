@@ -1,6 +1,6 @@
 # GBA implementation status
 
-LotusGBA is an experimental, separate libretro core. Automated repository checks cover ARM and Thumb instructions, licensed homebrew gameplay, selected video modes, audio output, cartridge save-memory families, and RTC behavior. These checks establish the listed test contracts; they do not establish broad commercial-game compatibility or hardware fidelity.
+LotusGBA is a separate libretro core. Automated repository checks cover ARM and Thumb instructions, licensed homebrew gameplay, selected video modes, audio output, cartridge save-memory families, and RTC behavior. These checks establish the listed test contracts; they do not establish broad commercial-game compatibility or hardware fidelity.
 
 Build and run the repository checks with `make build` and `make test`. ROM provenance and test scope are documented beside the licensed assets in [`tests/roms/`](../tests/roms/).
 
@@ -24,9 +24,11 @@ reproducible scope. Unsupported CPU instructions stop with an explicit fault.
 ## SIO and RFU link
 
 Local two-ROM multiplayer SIO and remote RFU use separate paths. The remote
-Netpacket frontend has experimental Emerald Wireless Adapter (`BPEE`/`BPEJ`)
-and English Emerald (`BPEE`) Link Cable profiles. Players select the device
-in a core option and reload content to apply it. Starting the remote session
+Netpacket frontend recognizes Emerald Wireless Adapter profiles (`BPEE` and
+`BPEJ`). Link Cable recognizes English Ruby and Sapphire (Rev 0, 1 and 2)
+and Emerald (Rev 0). Ruby and Sapphire revisions are identified by
+full ROM fingerprints. Wireless Adapter requires identical ROMs.
+Players select the device in a core option and reload content to apply it. Starting the remote session
 recreates the guest using its current battery memory and BIOS selection.
 See the [link play guide](gba-link-play.md) for player-facing setup and
 bounded compatibility, the [RFU protocol](gba-rfu-protocol.md) for radio

@@ -9,7 +9,10 @@ behavior, test case names and diagnostics. The Traditional Chinese detail
 document is the primary explanation, and its matching English detail document
 is the translation.
 
-The current Link Cable profile covers English Pokémon Emerald (`BPEE`) only.
+Link Cable accepts selected English Ruby, Sapphire and Emerald revisions.
+See the [link play guide](gba-link-play.md) for tested combinations.
+
+The validation notes below focus on Emerald.
 LAN is the practical path; relay remains experimental. Past relay observations
 include a trade followed by successful save reload, as well as later
 disconnection. The runs used different versions and delay conditions, so they
@@ -44,8 +47,8 @@ not reproduce the physical cable's electrical timing exactly or guarantee
 operation for arbitrary games or network conditions.
 
 The frontend can select Wireless Adapter or Link Cable before loading
-content. Cable mode currently enables an English Emerald (`BPEE`) profile;
-other cable games are rejected instead of receiving guessed protocol data.
+content. Cable mode checks both ROM fingerprints against the supported
+profiles before accepting a mixed pair.
 Synthetic system and frontend tests are implemented. A private English Emerald
 check reached the trade room on both guests through the direct local two-system
 subsystem. After preserving child receive results until guest consumption, two
@@ -70,7 +73,7 @@ frontend fixtures probe adapter presence on each cartridge before and after rese
 Netpacket startup exchanges ROM identity, session clock, cartridge storage
 sizes and device choice. It does not exchange SRAM contents. Different device
 choices are rejected explicitly. Each endpoint runs one guest and keeps its
-own save. The current frontend still requires matching ROM images. Connecting
+own save. Connecting
 retains the existing guest-restart behavior; removing that restart is separate
 frontend work.
 

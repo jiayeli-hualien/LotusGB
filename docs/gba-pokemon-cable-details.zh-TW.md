@@ -6,9 +6,9 @@
 
 ## 適用範圍與啟動資訊
 
-核心選項 `lotusgba_link_device` 選擇 `Wireless Adapter` 或 `Link Cable`；切換後需重新載入內容。ROM 識別會選擇相容的連線設定檔，但不會覆蓋裝置選項。連接線遠端設定檔目前只處理英文版綠寶石 `BPEE`。
+核心選項 `lotusgba_link_device` 選擇 `Wireless Adapter` 或 `Link Cable`；切換後需重新載入內容。ROM 識別會選擇相容的連線設定檔，但不會覆蓋裝置選項。連接線支援英文版紅寶石、藍寶石與綠寶石的部分版本跨遊戲配對。已測試的組合請見[連線指南](gba-link-play.zh-TW.md)。
 
-Netplay 啟動時會交換 ROM 身分、連線時鐘（session clock）、卡帶儲存區大小和裝置選擇，不交換 SRAM 內容。兩端裝置選擇不一致時連線會被拒絕。各端使用各自遊戲和存檔；目前前端要求 ROM 相同。開始連線沿用現有的遊戲重啟行為。
+Netplay 啟動時會交換 ROM 身分、連線時鐘（session clock）、卡帶儲存區大小和裝置選擇，不交換 SRAM 內容。兩端裝置選擇不一致時連線會被拒絕。各端使用各自遊戲和存檔。開始連線沿用現有的遊戲重啟行為。
 
 ## 交握與資料傳送
 
