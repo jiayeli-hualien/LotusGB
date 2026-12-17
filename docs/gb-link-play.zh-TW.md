@@ -1,0 +1,58 @@
+# LotusGB 網路連線指南（RetroArch）
+
+繁體中文 | [English](gb-link-play.md)
+
+LotusGB 支援兩位玩家各自帶著自己的存檔，透過 RetroArch Netplay 連線交換與對戰，
+主要針對 GB／GBC 原版《寶可夢》系列驗證。雙方必須使用相同版本的 LotusGB core。
+
+## 支援範圍（依已記錄的驗證場次）
+
+- **LAN 直連（Windows 對 Windows 已驗證）：**紅／藍交換與對戰、黃版交換、
+  金／銀交換與對戰。
+- **中繼伺服器（relay）：**金／銀交換、紅／藍交換（東南亞 relay）已完成，
+  交換後存檔確認保存。
+- **單機延遲模擬（headless，單向延遲）：**紅／黃、金／銀在 50ms 與 75ms
+  交換通過，金／水晶在 50ms 通過。金／水晶 75ms 未通過，不宣稱已延遲驗證。
+  紅／黃延遲結果需要包含 DMG external-clock offer 修正的 build
+  （[PR #7](https://github.com/jiayeli-hualien/LotusGB/pull/7) 之後）。
+- **尚未驗證：**初代（紅／藍／黃）relay 對戰與冷重開、其他遊戲與語言版本
+  （含日文綠版）。沒寫在這裡的組合不保證能運作。
+
+GBC 紅外線（神秘禮物）不支援網路連線，交換與對戰請走連接線模式。
+
+**存檔與安全：**LotusGB 不會傳送整份存檔；交換時遊戲傳送本次交易所需的
+寶可夢資料，兩端各自更新自己的存檔。連線前請先備份存檔，只與信任的玩家連線。
+存檔語言必須與 ROM 一致（例如日文存檔配英文 ROM 會損壞或花屏）。
+
+## 安裝（手動，官方核心庫上架前）
+
+1. 把 core 檔（Windows `.dll`／Linux `.so`／macOS `.dylib`）放進 RetroArch 的
+   `cores` 資料夾，`.info` 檔放進 `info` 資料夾。
+2. **載入核心（Load Core）**選 LotusGB；清單裡找不到就用瀏覽檔案直接選 core 檔。
+3. 確認存檔位置：**設定 → 目錄（Directories）**看 savefile 路徑；
+   `.srm` 檔名要與 ROM 檔名一致，放在 saves 資料夾。
+
+## 開始連線
+
+1. **同一區域網路（LAN）：**一方直接開 Netplay 房，另一方用主機的 LAN IP 加入，
+   不使用中繼伺服器。
+2. **使用中繼伺服器（relay）：**開房者在 Netplay 設定啟用 **Use Relay Server**
+   後開房，另一方加入同一個房間，不必另外啟用中繼選項。
+3. RetroArch 顯示已連線不代表遊戲內連線完成。雙方還要在遊戲中走到寶可夢中心
+   二樓，選相同的交換或對戰活動。
+4. 正常結束活動並各自在遊戲中存檔，再正常關閉遊戲或 RetroArch。
+   交換後分別離線重開兩份存檔，確認結果已保存。
+
+## 已知限制
+
+- **連線時請勿使用加速（fast-forward）。**連線前開了加速，連上後可能無法解除；
+  發生時斷線後重啟 RetroArch 再連。
+- 離開交換廳時偶爾出現錯誤訊息，不影響已完成的交換與存檔。
+- 斷線後同一場次不能直接續連：雙方都要重啟遊戲內容與 Netplay 房間再試。
+- 連線模式不提供即時存檔（save state）、倒帶與 run-ahead。
+
+回報問題時請提供 core 與 RetroArch 版本、LAN 或 relay、進行到的步驟及雙端 log；
+請勿附上 ROM 或存檔。
+
+**技術資料：**[Serial link overview](serial-link-overview.md) ·
+[RetroArch Netplay 指南](https://docs.libretro.com/guides/netplay-getting-started/)
