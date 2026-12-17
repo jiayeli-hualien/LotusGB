@@ -3405,6 +3405,10 @@ int main(int argc, char **argv) {
                                             NetpacketSerialMode::CgbNormal, true);
     testLibretroNetpacketTwoProcessExchange(64, false, true,
                                             NetpacketSerialMode::CgbFast, true);
+    // Same collision with DMG cartridges (Gen 1 establishment): the DMG
+    // side must also contribute its external offer for arbitration.
+    testLibretroNetpacketTwoProcessExchange(64, true, true,
+                                            NetpacketSerialMode::Dmg, true);
 
 
     retro_unload_game();
