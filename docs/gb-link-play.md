@@ -4,7 +4,9 @@
 
 LotusGB lets two players connect over RetroArch Netplay, each with their own
 save, for trading and battling. Validation focuses on the original GB/GBC
-Pokémon games. Both players must use the same LotusGB core version.
+Pokémon games, verified so far with English ROMs. Both players must use
+the same LotusGB core version; core-v0.1.6 or later is recommended
+(it includes the DMG external-clock offer fix).
 
 ## What is verified
 
@@ -18,11 +20,12 @@ are not guaranteed to work.
 - **Local delay simulation (headless, one-way delay):** Red/Yellow and
   Gold/Silver trades pass at 50 ms and 75 ms; Gold/Crystal passes at 50 ms.
   Gold/Crystal at 75 ms does not pass yet and is not claimed as
-  delay-verified. The Red/Yellow delay result requires a build containing the
-  DMG external-clock offer fix
-  ([PR #7](https://github.com/jiayeli-hualien/LotusGB/pull/7) or later).
-- **Not yet verified:** Gen 1 (Red/Blue/Yellow) relay battles and cold
-  restart, other games and language versions (including Japanese Green).
+  delay-verified. The Red/Yellow delay result requires core-v0.1.6 or later.
+- **Save persistence:** Red/Blue local trade followed by cold restart is
+  verified; the trade result persisted.
+- **Not yet verified:** Gen 1 (Red/Blue/Yellow) relay battles, cold restart
+  after a relay trade, other games and language versions (including
+  Japanese Green).
 
 GBC infrared (Mystery Gift) is not supported over the network; use the link
 cable mode for trades and battles.
@@ -50,8 +53,9 @@ Japanese save with an English ROM can corrupt or garble the screen).
    before hosting; the other player joins the same room and does not need to
    enable the relay option.
 3. RetroArch showing "connected" does not mean the in-game link is done.
-   Both players still go to the Pokémon Center second floor in game and
-   choose the same trade or battle activity.
+   In Gen 1 (Red/Blue/Yellow), go to the Cable Club counter on the right
+   side of the Pokémon Center; in Gen 2 (Gold/Silver/Crystal), go to the
+   second floor. Both players choose the same trade or battle activity.
 4. Finish the activity, save in game on both sides, then close the game or
    RetroArch normally. Reopen both saves offline separately to confirm the
    result persisted.
@@ -61,8 +65,9 @@ Japanese save with an English ROM can corrupt or garble the screen).
 - **Do not use fast-forward while linked.** If fast-forward was on before
   connecting, it may not turn off after connecting; disconnect and restart
   RetroArch, then reconnect.
-- Leaving the trade hall occasionally shows an error message; it does not
-  affect completed trades or saves.
+- Leaving the trade hall occasionally shows an error message. In observed
+  cases the trade result was still saved; both sides should reopen the
+  game offline to confirm.
 - A disconnected session cannot resume directly: both sides restart the
   content and the Netplay room before retrying.
 - Link mode does not provide save states, rewind, or run-ahead.
