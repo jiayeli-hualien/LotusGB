@@ -656,9 +656,33 @@ uint8_t GbaSystem::read8Impl(uint32_t address) const {
     return 0;
 }
 
+// Only naturally aligned halfwords and words reach here. The RAM mirrors,
+// VRAM fold and RTC register window all start on word boundaries.
+const uint8_t *GbaSystem::directReadData(uint32_t address, unsigned width) const {
+    switch (address >> 24) {
+    case 0x02: return externalWorkRam_.data() + (address & (externalWorkRam_.size() - 1));
+    case 0x03: return internalWorkRam_.data() + (address & (internalWorkRam_.size() - 1));
+    case 0x05: return paletteRam_.data() + (address & (paletteRam_.size() - 1));
+    case 0x06: return videoRam_.data() + videoRamOffset(address);
+    case 0x07: return oam_.data() + (address & (oam_.size() - 1));
+    case 0x08: case 0x09: case 0x0A: case 0x0B: case 0x0C: case 0x0D: {
+        const size_t offset = address & 0x01FFFFFF;
+        // Preserve bytewise ROM wrapping and cartridge register side effects.
+        if (offset + width > rom_.size() || rtc_.handlesAddress(address) ||
+            (saveType_ == SaveType::Eeprom && isEepromAddress(address)))
+            return nullptr;
+        return rom_.data() + offset;
+    }
+    default:
+        return nullptr;
+    }
+}
+
 uint16_t GbaSystem::read16(uint32_t address) const {
     address &= ~uint32_t{1};
     recordCpuBusAccess(address, 2);
+    if (const auto *data = directReadData(address, 2))
+        return static_cast<uint16_t>(data[0] | (uint16_t(data[1]) << 8));
     return read16Impl(address);
 }
 
@@ -672,6 +696,9 @@ uint16_t GbaSystem::read16Impl(uint32_t address) const {
 uint32_t GbaSystem::read32(uint32_t address) const {
     address &= ~uint32_t{3};
     recordCpuBusAccess(address, 4);
+    if (const auto *data = directReadData(address, 4))
+        return uint32_t(data[0]) | (uint32_t(data[1]) << 8) |
+               (uint32_t(data[2]) << 16) | (uint32_t(data[3]) << 24);
     return static_cast<uint32_t>(read16Impl(address)) |
            (static_cast<uint32_t>(read16Impl(address + 2)) << 16);
 }

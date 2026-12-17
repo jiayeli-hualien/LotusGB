@@ -285,6 +285,7 @@ private:
     static bool hasRtcMarker(const std::vector<uint8_t> &rom);
     static bool isEepromAddress(uint32_t address);
     uint8_t read8Impl(uint32_t address) const;
+    const uint8_t *directReadData(uint32_t address, unsigned width) const;
     uint16_t read16Impl(uint32_t address) const;
     void write8Impl(uint32_t address, uint8_t value);
     void write16Impl(uint32_t address, uint16_t value);

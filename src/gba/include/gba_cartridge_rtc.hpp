@@ -27,7 +27,12 @@ public:
     uint8_t *storageData();
     std::shared_ptr<std::vector<uint8_t>> storage() const { return storage_; }
 
-    bool handlesAddress(uint32_t address) const;
+    bool handlesAddress(uint32_t address) const {
+        if (!present_ || address < 0x08000000 || address >= 0x0E000000)
+            return false;
+        const uint32_t offset = address & 0x01FFFFFF;
+        return offset >= GPIO_DATA_OFFSET && offset <= GPIO_CONTROL_OFFSET + 1;
+    }
     uint8_t readByte(uint32_t address, uint8_t romValue) const;
     void writeRegister(uint32_t address, uint16_t value);
     void resetPort();

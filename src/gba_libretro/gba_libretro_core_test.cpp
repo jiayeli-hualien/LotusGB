@@ -12,6 +12,7 @@
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <tuple>
@@ -2726,9 +2727,64 @@ void runPongGameplayAndCheck() {
     retro_unload_game();
 }
 
+void runWideMemoryReadChecks() {
+    // An odd-sized ROM forces the last halfword and word to wrap bytewise.
+    std::vector<uint8_t> rom(0x103);
+    for (size_t i = 0; i < rom.size(); ++i)
+        rom[i] = static_cast<uint8_t>(i * 37 + 19);
+    std::copy_n("SIIRTC_V", 8, rom.begin() + 0x80);
+    auto system = std::make_unique<LOTUSGBA::GbaSystem>(rom);
+
+    const auto checkWord = [&](uint32_t address, uint32_t expected) {
+        for (uint32_t offset = 0; offset < 4; ++offset) {
+            assert(system->read32(address + offset) == expected);
+            assert(system->read16(address + offset) ==
+                   static_cast<uint16_t>(expected >> ((offset & 2) * 8)));
+            assert(system->read8(address + offset) ==
+                   static_cast<uint8_t>(expected >> (offset * 8)));
+        }
+    };
+    for (const auto &[address, mirror] : std::array<std::pair<uint32_t, uint32_t>, 6>{{
+             {0x0203FFFC, 0x02FFFFFC}, {0x03007FFC, 0x03FFFFFC},
+             {0x050003FC, 0x05FFFFFC}, {0x06017FFC, 0x0601FFFC},
+             {0x06010000, 0x06018000}, {0x070003FC, 0x07FFFFFC}}}) {
+        system->write32(address, 0xA1B2C3D4);
+        checkWord(address, 0xA1B2C3D4);
+        checkWord(mirror, 0xA1B2C3D4);
+    }
+
+    system->write16(0x080000C8, 1);
+    system->write16(0x080000C6, 7);
+    for (uint32_t base : {0x08000000u, 0x0A000000u, 0x0C000000u}) {
+        for (uint32_t offset : {0u, 0xC4u, 0xC8u, 0xFCu, 0x100u, 0x104u, 0x1FFFFFCu}) {
+            uint32_t expected = 0;
+            for (unsigned i = 0; i < 4; ++i)
+                expected |= uint32_t(system->read8(base + offset + i)) << (8 * i);
+            checkWord(base + offset, expected);
+        }
+        assert(system->read16(base + 0xC6) == 7);
+        assert(system->read16(base + 0xC8) == 1);
+    }
+    system->beginCpuStep();
+    system->read32(0x08000010);
+    assert(system->endCpuStep(1) == 8); // WS0 non-sequential + sequential
+    system->beginCpuStep();
+    system->read16(0x08000014);
+    assert(system->endCpuStep(1) == 3);
+
+    // A full ROM backs the EEPROM window too. Reads still use the serial port.
+    rom.resize(32 * 1024 * 1024, 0x5A);
+    std::copy_n("EEPROM_V", 8, rom.begin() + 0x80);
+    system = std::make_unique<LOTUSGBA::GbaSystem>(std::move(rom));
+    assert(system->read16(0x0D000000) == 1);
+    assert(system->read32(0x0D000000) == 0x00010001);
+    checkWord(0x09000000, 0x5A5A5A5A);
+}
+
 } // namespace
 
 int main() {
+    runWideMemoryReadChecks();
     retro_set_environment(environment);
     assert(biosOptionRegistered);
     assert(!netpacket);
