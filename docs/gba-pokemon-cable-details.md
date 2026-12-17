@@ -8,16 +8,17 @@ separate English [implementation reference](gba-pokemon-cable-implementation-ref
 
 ## Scope and session setup
 
-The remote Link Cable profile currently covers English Pokémon Emerald
-(`BPEE`) only. The core option `lotusgba_link_device` selects `Wireless
+Link Cable accepts selected English Ruby, Sapphire and Emerald revisions.
+See the [link play guide](gba-link-play.md) for tested combinations.
+The core option `lotusgba_link_device` selects `Wireless
 Adapter` or `Link Cable`; reload the content after changing it. ROM
 identification selects a compatible profile but does not override the device
 choice.
 
 At Netplay startup, both ends exchange ROM identity, session clock, cartridge
 storage size and device choice, but not SRAM contents. A device mismatch is
-rejected. Each end runs its own game and save; the current frontend requires
-matching ROMs. Starting a session retains the existing game-restart behavior.
+rejected. Each end runs its own game and keeps its own save.
+Starting a session retains the existing game-restart behavior.
 
 ## Handshake and data transfer
 

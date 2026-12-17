@@ -2,26 +2,35 @@
 
 [繁體中文](gba-link-play.zh-TW.md) | English
 
-Link play is experimental. Current GBA link support is built and tested
-primarily for English Pokémon Emerald; it is not general-purpose GBA
-multiplayer support. For this game, **Wireless Adapter** is the recommended
-default link device and preferred device for relay play. Use
-**Link Cable** primarily on LAN. Each player uses their own save.
+If both players use English Pokémon Emerald, choose **Wireless Adapter**,
+especially for relay play. To trade between different games, choose
+**Link Cable** on both systems and use a local network (LAN).
 
-## Supported scope
+## Which games can connect?
 
-- **English Pokémon Emerald — Wireless Adapter:** One real LAN trade exchanged
-  one Pokémon per player (two total); both saves reopened offline with the
-  traded Pokémon. Single battles have completed over LAN and relay.
-- **English Pokémon Emerald — Link Cable:** Use primarily on LAN. Relay
-  performance and reliability are not established.
-- **Other profiles:** Japanese Emerald Wireless Adapter is recognized, but
-  gameplay and connection need testing. Japanese Emerald Link Cable and
-  Ruby/Sapphire cable play are not supported by the current remote profile.
-  Other games and languages are unverified.
+These results cover English games in the roles shown. Emerald is Rev 0.
+Link Cable also recognizes Ruby Rev 1 (v1.1). Connections and trades with
+that revision have not yet been tested.
 
-These results cover only the listed tests; they do not guarantee other games,
-activities or network conditions.
+| Host | Guest | Link device | What worked |
+| --- | --- | --- | --- |
+| Emerald | Emerald | Wireless Adapter | Trades and single battles over LAN and relay. Both players reopened their saves offline to confirm the trades. |
+| Emerald | Emerald | Link Cable | LAN trade. Some relay sessions disconnected. |
+| Sapphire Rev 0 | Emerald | Link Cable | One RetroArch LAN trade. Both saves were reopened and checked separately. |
+| Sapphire Rev 1 or 2 | Emerald | Link Cable | Local automated trade and save reload for each revision. |
+| Ruby Rev 0 or 2 | Emerald | Link Cable | Local automated trade and save reload for each revision. |
+| Ruby Rev 0 or 2 | Sapphire Rev 0, 1 or 2 | Link Cable | Local automated trade and save reload for all six pairs. |
+
+The automated tests used two local processes. They do not establish LAN
+or relay reliability. Mixed pairs have no confirmed relay results.
+
+### Japanese Pokémon Emerald
+
+The core already recognizes the Wireless Adapter profile for Japanese Emerald.
+Wireless Adapter gameplay tests and Link Cable development and testing
+are awaiting scheduling.
+
+## Before connecting
 
 **Saves and safety:** LotusGBA does not send the full save file. During a
 trade, the game sends the Pokémon data needed for that trade, and each side
@@ -29,10 +38,10 @@ updates its own save. Using an unmodified ROM does not eliminate security
 risks in the core or network connection; connect only with players you trust
 and back up your save before trading.
 
-## Before connecting
-
-1. Both players need the same ROM, compatible LotusGBA core versions, and their
-   own save.
+1. Use your own save and the same LotusGBA build on both systems. Wireless
+   Adapter requires identical ROMs. For mixed Link Cable pairs, use a
+   build that supports both revisions. [PR #5](https://github.com/jiayeli-hualien/LotusGB/pull/5)
+   introduced Rev 0 pairs only. `core-v0.1.4` predates mixed-pair support.
 2. On each device, open **Quick Menu → Options → Link device** and select the
    same device. The core option label is currently shown in English. Close and
    reload the content after changing it.
@@ -44,8 +53,7 @@ and back up your save before trading.
    directly, and the other connects to that host without a relay server.
 2. **Relay:** The host enables **Use Relay Server** before hosting; the other
    player joins that same room and does not need to enable the option
-   separately. One current-version Wireless Adapter relay trade has succeeded;
-   both players confirmed the trade result after reopening their saves offline.
+   separately.
 3. In both games, enter the matching Wireless Adapter or Cable activity and
    follow the game's prompts. A RetroArch connection alone does not mean the
    games have linked.
@@ -53,8 +61,9 @@ and back up your save before trading.
    RetroArch normally. After a trade, reopen both saves separately and check
    the result.
 
-If the game does not link, check that both players use the same ROM, device
-option and in-game activity. When reporting a problem, include core and
+If the games do not link, check the ROM revisions and host roles against the
+table. Confirm that both players selected the same device and activity.
+When reporting a problem, include core and
 RetroArch versions, device, LAN or relay, the stage reached, and logs from both
 ends. Please do not attach ROM or save files to issue reports.
 

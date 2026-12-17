@@ -2,7 +2,7 @@
 
 Play Game Boy and Game Boy Color games in RetroArch with **LotusGB**. It also
 supports link play between two systems over a network. The project includes
-**LotusGBA**, an experimental Game Boy Advance core.
+**LotusGBA**, a Game Boy Advance core.
 
 The project prioritizes game compatibility and a smooth play experience.
 Hardware behavior guides the implementation, but a tested, documented
@@ -26,8 +26,9 @@ advancement have been observed. Its video, audio, save, BIOS startup and timing
 coverage remain bounded; these results do not establish broad GBA compatibility
 or hardware-level fidelity. See the [GBA implementation status](docs/gba-status.md).
 
-LotusGBA also has experimental Wireless Adapter and Link Cable network play
-for a limited set of Pokémon Emerald versions. See the
+LotusGBA supports network play in English Pokémon Emerald with the Wireless
+Adapter or Link Cable. Link Cable also supports selected pairings with English
+Pokémon Ruby and Sapphire. See the
 [LotusGBA link play guide](docs/gba-link-play.md) for device selection,
 compatibility, save precautions and connection steps.
 

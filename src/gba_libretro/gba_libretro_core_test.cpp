@@ -2135,6 +2135,45 @@ void runPokemonCableSelectionCheck() {
     linkDeviceOption = "Wireless Adapter"; biosStartupMode = "Automatic";
 }
 
+void runRubyRev1CableProfileCheck() {
+    // Synthetic ARM self-loop with a CRC suffix for profile selection only.
+    std::vector<uint8_t> rom(16 * 1024 * 1024);
+    const uint8_t loop[] = {0xfe, 0xff, 0xff, 0xea};
+    const uint8_t suffix[] = {0x6c, 0x2f, 0x7c, 0x3b};
+    std::copy_n(loop, 4, rom.begin());
+    std::copy_n("AXVE", 4, rom.begin() + 0xAC);
+    rom[0xBC] = 1;
+    std::copy_n(suffix, 4, rom.end() - 4);
+    linkDeviceOption = "Link Cable";
+    biosStartupMode = "Skip BIOS";
+    for (bool match : {true, false}) {
+        if (!match) rom.back() ^= 1;
+        const retro_game_info game{"ruby-profile-probe.gba", rom.data(), rom.size(), nullptr};
+        assert(retro_load_game(&game));
+        sentNetpackets.clear();
+        logMessages.clear();
+        netpacket->start(0, [](int, const void *data, size_t len, uint16_t) {
+            const auto *bytes = static_cast<const uint8_t *>(data);
+            sentNetpackets.emplace_back(bytes, bytes + len);
+        }, nullptr);
+        assert(netpacket->connected(1));
+        retro_run();
+        assert(sentNetpackets.size() == 1 && sentNetpackets.front().size() == 27);
+        auto startup = sentNetpackets.front();
+        const uint8_t profile[] = {0x76, 0x15, 0x64, 0x61, 0x45, 0x56, 0x58, 0x41};
+        assert(std::equal(profile, profile + 8, startup.begin() + 5) == match);
+        netpacket->receive(startup.data(), startup.size(), 1);
+        retro_run();
+        assert(std::any_of(logMessages.begin(), logMessages.end(), [match](const auto &s) {
+            return s.find(match ? "buffered Pokemon cable" : "Unsupported Pokemon Link Cable cartridge") != std::string::npos;
+        }));
+        netpacket->stop();
+        retro_unload_game();
+    }
+    linkDeviceOption = "Wireless Adapter";
+    biosStartupMode = "Automatic";
+}
+
 void runRemoteEmeraldRfuNetpacketCheck(char region) {
     assert(netpacket);
     auto rom = makeJapaneseEmeraldProfileProbeRom();
@@ -2867,6 +2906,7 @@ int main() {
     runRemoteNetplaySioCheck();
     runNetplayCompletedVideoCheck();
     runPokemonCableSelectionCheck();
+    runRubyRev1CableProfileCheck();
     runRemoteEmeraldRfuNetpacketCheck('J');
     runRemoteEmeraldRfuNetpacketCheck('E');
 

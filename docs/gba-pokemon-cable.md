@@ -4,7 +4,10 @@
 
 ## Summary
 
-The current Link Cable profile covers English Pokémon Emerald (`BPEE`) only; it does not imply support for other GBA games. LAN is the practical path. Relay remains experimental: some trades and save reloads succeeded, but disconnects also occurred across runs with different versions and delay conditions. This does not establish reliable relay support or a usable latency threshold. Battle, repeated sessions and general WAN support remain unverified.
+Link Cable accepts selected English Ruby, Sapphire and Emerald revisions.
+See the [link play guide](gba-link-play.md) for tested combinations.
+
+The following observations cover Emerald on both systems. LAN is the practical path. Relay remains experimental: some trades and save reloads succeeded, but disconnects also occurred across runs with different versions and delay conditions. This does not establish reliable relay support or a usable latency threshold. Battle, repeated sessions and general WAN support remain unverified.
 
 Each endpoint runs its own game and keeps its own save. RetroArch Netplay transports link data; it does not send saves.
 
@@ -18,7 +21,7 @@ Link Cable and RFU Wireless Adapter use different in-game protocols and are test
 
 The core option `lotusgba_link_device` selects `Wireless Adapter` (the default) or `Link Cable`. Reload the game after changing it. ROM identification selects the compatible game profile; it does not override the selected device. Cable mode does not answer the Wireless Adapter bootstrap.
 
-At Netplay startup, the endpoints exchange ROM identity, session clock, cartridge storage sizes and device choice, but not SRAM contents. Both players need the same ROM and device choice, and each keeps their own save. A device mismatch is rejected. Starting Netplay currently restarts the game.
+At Netplay startup, the endpoints exchange ROM identity, session clock, cartridge storage sizes and device choice, but not SRAM contents. Both players need compatible ROMs and the same device, and each keeps their own save. A device mismatch is rejected. Starting Netplay currently restarts the game.
 
 ## How game data is transferred
 
