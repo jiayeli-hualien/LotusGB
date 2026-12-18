@@ -211,7 +211,7 @@ uses `make package-retroarch-macos`.
 
 Use a licensed homebrew ROM for the reproducible baseline. Big2Small is the
 default choice because its first puzzle and SRAM progress have a repeatable
-local profile. Keep test fixtures and captures outside the repository.
+local profile. Keep private test data and captures outside the repository.
 
 1. Record the device's SteamOS version, RetroArch version, LotusGB core path
    and SHA-256, video driver, output resolution/scaling settings, and ROM
