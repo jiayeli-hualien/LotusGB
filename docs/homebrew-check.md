@@ -620,8 +620,8 @@ advancing a frame. Use a fresh output filename per run and quote paths
 containing spaces. Command errors exit with a nonzero status. End of input
 closes the game, just like `quit`.
 
-For local compatibility testing with private fixtures, pass fixture and
-capture destinations outside the checkout. Keep fixtures and captures off
+For local game compatibility testing with private test data, pass game-file and
+capture destinations outside the checkout. Keep game files and captures off
 Git and CI.
 
 ## Two-core link runner
