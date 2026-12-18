@@ -18,10 +18,11 @@ are not guaranteed to work.
 - **Relay server:** Gold/Silver trade and Red/Blue trade (Southeast Asia
   relay) completed, with saves confirmed after the trade.
 - **Local delay simulation (headless, one-way delay):** Red/Yellow,
-  Gold/Silver, Crystal/Crystal, Gold/Crystal, and Silver/Crystal trades
-  pass at 50 ms and 75 ms one-way delay, with party and save assertions
-  correct. This is a headless frame-delay model, not a real-Netplay ping
-  cap. The Red/Yellow delay result requires core-v0.1.6 or later.
+  Gold/Silver, Crystal/Crystal, and Gold/Crystal trades pass at 50 ms and
+  75 ms one-way delay; Silver/Crystal is verified at 75 ms. Party and save
+  assertions were correct in these runs. This is a headless frame-delay
+  model, not a real-Netplay ping cap. The Red/Yellow delay result requires
+  core-v0.1.6 or later.
 - **Save persistence:** Red/Blue local trade followed by cold restart is
   verified; the trade result persisted.
 - **Not yet verified:** Gen 1 (Red/Blue/Yellow) relay battles, cold restart
@@ -45,6 +46,18 @@ Japanese save with an English ROM can corrupt or garble the screen).
    file directly.
 3. Check the save location under **Settings → Directories**. The `.srm` file
    name must match the ROM file name and live in the saves folder.
+
+## Hardware model (optional)
+
+The `lotusgb_model` core option selects the hardware model: `auto`
+(default), `dmg`, or `cgb`. Core options appear after content is loaded,
+but changing the model only takes effect after you close and reload the
+content: load the game, change the option, close the game, then reopen it.
+
+`auto` is the safe default. Use `dmg` for DMG games when you want the
+original look, for example Pokémon Yellow in black and white instead of
+its CGB-enhanced colors. Pure GBC games may not run in `dmg` mode; keep
+those on `auto` or `cgb`.
 
 ## Connect and play
 
