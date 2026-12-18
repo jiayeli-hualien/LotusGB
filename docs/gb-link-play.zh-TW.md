@@ -3,8 +3,9 @@
 繁體中文 | [English](gb-link-play.md)
 
 LotusGB 支援兩位玩家各自帶著自己的存檔，透過 RetroArch Netplay 連線交換與對戰。
-**雙方不需要使用相同的 ROM：**支援紅版配藍版、金版配水晶版這類跨版本組合，
-這和一般 RetroArch Netplay 要求雙方內容相同不同。主要針對 GB／GBC 原版
+**雙方不需要使用相同的 ROM：**支援跨版本組合，各配對分別在區網、中繼或
+本機延遲模擬下驗證，詳見下方支援範圍。這和一般 RetroArch Netplay 要求
+雙方內容相同不同。主要針對 GB／GBC 原版
 《寶可夢》系列驗證，目前驗證使用英文版 ROM。雙方必須使用相同版本的
 LotusGB core，建議使用 core-v0.1.6 或更新版本（包含 DMG external-clock
 offer 修正）。
@@ -34,8 +35,9 @@ GBC 紅外線（神秘禮物）不支援網路連線，交換與對戰請走連�
 1. 把 core 檔（Windows `.dll`／Linux `.so`／macOS `.dylib`）放進 RetroArch 的
    `cores` 資料夾，`.info` 檔放進 `info` 資料夾。
 2. **載入核心（Load Core）**選 LotusGB；清單裡找不到就用瀏覽檔案直接選 core 檔。
-3. 確認存檔位置：**設定 → 目錄（Directories）**看 savefile 路徑；
-   `.srm` 檔名要與 ROM 檔名一致，放在 saves 資料夾。
+3. 確認存檔位置：**設定 → 目錄（Directories）**看 Save Files 路徑；
+   `.srm` 檔名通常需與 ROM 檔名對應，放在 RetroArch 設定的 Save Files
+   目錄（不一定是預設的 saves 資料夾）。
 
 ## 硬體型號（選用）
 

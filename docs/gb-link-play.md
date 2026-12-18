@@ -4,9 +4,9 @@
 
 LotusGB lets two players connect over RetroArch Netplay, each with their own
 save, for trading and battling. **The two players do not need the same ROM:**
-cross-version pairs such as Red with Blue or Gold with Crystal are supported,
-unlike standard RetroArch Netplay, which expects identical content on both
-sides. Validation focuses on the original GB/GBC Pokémon games, verified so
+cross-version play is supported, with different game pairs verified under
+LAN, relay, or local delay simulation as detailed below, unlike standard
+RetroArch Netplay, which expects identical content on both sides. Validation focuses on the original GB/GBC Pokémon games, verified so
 far with English ROMs. Both players must use the same LotusGB core version;
 core-v0.1.6 or later is recommended (it includes the DMG external-clock
 offer fix).
@@ -48,7 +48,9 @@ Japanese save with an English ROM can corrupt or garble the screen).
 2. **Load Core** and select LotusGB; if it is not listed, browse to the core
    file directly.
 3. Check the save location under **Settings → Directories**. The `.srm` file
-   name must match the ROM file name and live in the saves folder.
+   name usually needs to correspond to the ROM file name, and the file
+   belongs in the Save Files directory configured in RetroArch (not
+   necessarily the default `saves` folder).
 
 ## Hardware model (optional)
 
