@@ -620,8 +620,9 @@ advancing a frame. Use a fresh output filename per run and quote paths
 containing spaces. Command errors exit with a nonzero status. End of input
 closes the game, just like `quit`.
 
-For local commercial ROM validation, pass a ROM and capture destinations
-outside the checkout. Keep commercial ROMs and their captures off Git and CI.
+For local compatibility testing with private fixtures, pass fixture and
+capture destinations outside the checkout. Keep fixtures and captures off
+Git and CI.
 
 ## Two-core link runner
 

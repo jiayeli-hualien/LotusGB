@@ -1,6 +1,6 @@
 # GBA implementation status
 
-LotusGBA is a separate libretro core. Automated repository checks cover ARM and Thumb instructions, licensed homebrew gameplay, selected video modes, audio output, cartridge save-memory families, and RTC behavior. These checks establish the listed test contracts; they do not establish broad commercial-game compatibility or hardware fidelity.
+LotusGBA is a separate libretro core. Automated repository checks cover ARM and Thumb instructions, licensed homebrew gameplay, selected video modes, audio output, cartridge save-memory families, and RTC behavior. These checks establish the listed test contracts; they do not establish broad game compatibility or hardware fidelity.
 
 Build and run the repository checks with `make build` and `make test`. ROM provenance and test scope are documented beside the licensed assets in [`tests/roms/`](../tests/roms/).
 
@@ -35,7 +35,7 @@ bounded compatibility, the [RFU protocol](gba-rfu-protocol.md) for radio
 and NI tests, and the [cable protocol](gba-pokemon-cable.md) for cable
 transport and validation.
 
-Commercial ROMs, saves and game-derived captures stay private. Public
+Test fixtures, saves and captures stay outside the repository. Public
 documents record bounded observations; reproducible repository checks use
 licensed ROMs and original fixtures.
 

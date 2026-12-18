@@ -36,7 +36,7 @@ The game still waits for the other endpoint at steps such as identity and trade 
 | English Emerald, relay | One successful trade was reported. The user confirmed that both players reopened their saves offline and retained the traded Pokémon. | Reliability across repeated trades. |
 | English Emerald, relay single battle | On 2026-11-27, a single battle and Trainer Card viewing were reported successful through the Singapore relay. After reversing host and client roles, play reached a faint and both players returned to the lobby. Viewing the Trainer Card kept the session connected. Neither run added artificial delay. | Formal Win/Loss screens were not captured in the reversed-role run. Long-term relay reliability remains unverified. |
 | Japanese Emerald | The core recognizes game code `BPEJ`; synthetic startup and reset tests pass. | Actual Japanese Emerald link play. |
-| Automated checks | Two emulated GBA systems exchange test data to check ordering, delay, retries, queues and some reset cases. | Whether the commercial game completes a connection, trade or battle. |
+| Automated checks | Two emulated GBA systems exchange test data to check ordering, delay, retries, queues and some reset cases. | Whether a game completes a connection, trade or battle. |
 
 ## Protocol details
 

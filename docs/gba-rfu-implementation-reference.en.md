@@ -54,7 +54,7 @@ This inventory follows the matching English Emerald RFU source, chiefly
 guest-visible STWI protocol and the game's connection manager. The adapter
 profile recognizes Japanese and English Emerald. A complete synthetic NI
 identity exchange is tested. This document describes implementation contracts and reproducible tests.
-The synthetic guest driver is original test code, not the commercial ROM or
+The synthetic guest driver is original test code, not a game ROM or
 execution of its RFU library.
 
 Current acceptance schedule: the 2026-11-24 distinct-trainer English Emerald
@@ -93,7 +93,7 @@ reverse-clock exchange” should mean the ACK is the next word of this
 adapter-clocked exchange, without starting a new guest-master STWI request.
 The existing adapter test also accepts `0xA8` as input concurrently with the
 `0x28` header. That simultaneous case is a compatibility allowance, not what
-the decompilation demonstrates; its necessity should be reconciled with the
+public protocol references demonstrate; its necessity should be reconciled with the
 captured trace before treating the test as proof of correct timing.
 
 ### Command inventory
@@ -125,7 +125,7 @@ captured trace before treating the test as proof of correct timing.
 IDs are defined in `librfu.h`. Request builders and word counts are in
 `librfu_stwi.c`; semantic callbacks and LLSF parsing are in `librfu_rfu.c`.
 The table separates commands implemented by LotusGBA from commands that the
-decompilation defines. Default rejection is not evidence that an unimplemented
+public protocol references define. Default rejection is not evidence that an unimplemented
 command is unnecessary for every Emerald screen or recovery path.
 
 ### Discovery, connection and radio data
@@ -224,7 +224,7 @@ by focused checks; power-on hardware TX memory contents remain unverified.
 
 These contracts pass deterministic two-system NI tests using synthetic data,
 including delayed credit and both directions of asymmetric delay. They do not
-prove that the commercial ROM accepts the resulting connection, completes a
+prove that a game accepts the resulting connection, completes a
 player exchange, or trades successfully. See the consolidated test gate below.
 
 RFU data staging now lives in `GbaRfuDataChannel`, a standalone C++ component
@@ -285,13 +285,13 @@ it does not predict peer data or manufacture an NI ACK. It is an intentional
 emulator policy, not measured adapter radio timing. It can release main-loop
 callbacks while communication waits, but does not remove the round trips
 needed to exchange data. Actual animation smoothness, input response and
-transfer duration still require private game-level measurements.
+transfer duration still require game-level compatibility measurements.
 
 Focused original two-system fixtures cover eight local attempts during one
 held exchange, delayed ordered bidirectional streams, jitter/credit delay,
 immutable event masks across a late reply, early RX consumption, disconnect
 and NI identity under the new policy. The helpers drive SIO through CPU frames;
-local-attempt counts are not measurements of commercial-game visual FPS.
+local-attempt counts are not measurements of in-game visual FPS.
 
 ### Guarded application synchronization boundary
 
@@ -319,14 +319,14 @@ fixtures model a busy block callback, fixed local fade budget, conditional
 standby installation and unconditional UI transition. Both fail with unrestricted
 completion and pass with guarded completion; `trade_handoff_reference` covers
 the original remote-wait behavior. These are source-derived guest drivers, not
-commercial-ROM execution or an exact measurement of the ROM's frame budget.
+game execution or an exact measurement of a game's frame budget.
 `guarded_phase_boundaries` and `guarded_peer_boundary` cover conservative startup,
 idle-gap retention, peer data, mixed player rows and explicit key-phase recovery.
 
 The guarded data phase can still visibly wait for network round trips. This
 change protects application synchronization; it does not establish smooth trade
-animations, fast lobby movement or WAN compatibility. Real-game acceptance
-remains separate and private.
+animations, fast lobby movement or WAN compatibility. Game-level acceptance
+remains a separate compatibility check.
 
 ### Grouped command pipeline
 
@@ -382,7 +382,7 @@ writes, unrelated replies,
 unreachable peers, disconnect and NI identity. The source-derived standby
 handoff model is also exercised in grouped mode. `grouped_wait_budget`
 compares service ticks for the same ordered stream with and without per-command
-waits; it is not measured network RTT or commercial-game frame rate.
+waits; it is not measured network RTT or in-game frame rate.
 `grouped_receive_pressure` models a long key stream followed by repeated block
 groups, nonempty child replies, and one parent receive per completed command;
 it checks that RX pressure cannot prevent the guest reaching its next receive.
@@ -511,7 +511,7 @@ exchange snapshot are distinct to avoid these dependencies.
 - Real-network RTT, jitter and timeout budgets. Synthetic service ticks are
   not milliseconds. With one outstanding exchange, an 80 ms RTT permits at
   most 12.5 round trips per second before additional processing delays.
-- Private game-level pairing, trade, battle and cancellation/reconnection
+- Game-level pairing, trade, battle and cancellation/reconnection
   checkpoints. Component tests cannot substitute for game-level validation.
 
 ### Consolidated two-system NI test gate
@@ -535,7 +535,7 @@ NI payload is valid.
 The scheduler uses deterministic **service ticks**, not real milliseconds.
 A tick advances delivery/credit queues and drives guest command service; each
 SIO test helper may run a full emulated frame. These tests therefore cannot be
-translated into a verified RTT limit or the commercial ROM's timer budget.
+translated into a verified RTT limit or a game's timer budget.
 There are no wall-clock sleeps. A single case can be selected, for example:
 
 ```sh

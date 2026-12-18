@@ -49,8 +49,8 @@ operation for arbitrary games or network conditions.
 The frontend can select Wireless Adapter or Link Cable before loading
 content. Cable mode checks both ROM fingerprints against the supported
 profiles before accepting a mixed pair.
-Synthetic system and frontend tests are implemented. A private English Emerald
-check reached the trade room on both guests through the direct local two-system
+Synthetic system and frontend tests are implemented. A bounded English Emerald
+compatibility check reached the trade room on both guests through the direct local two-system
 subsystem. After preserving child receive results until guest consumption, two
 independently clocked RetroArch instances over localhost Netpacket completed one
 trade and returned to both party-selection menus with the exchanged species.
@@ -308,7 +308,7 @@ The next work is to:
 
 Run `make -C src/gba_libretro test-pokemon-cable build_dir="$PWD/build"` from
 the repository root. The ordinary GBA test target also runs these original
-synthetic fixtures, without a commercial ROM:
+synthetic fixtures, without a game ROM:
 
 - `checksum_and_data_phases`: both sides nonzero; combined guest checksum,
   independent packet integrity and no per-word network requests after handshake.
