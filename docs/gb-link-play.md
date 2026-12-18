@@ -3,10 +3,13 @@
 [繁體中文](gb-link-play.zh-TW.md) | English
 
 LotusGB lets two players connect over RetroArch Netplay, each with their own
-save, for trading and battling. Validation focuses on the original GB/GBC
-Pokémon games, verified so far with English ROMs. Both players must use
-the same LotusGB core version; core-v0.1.6 or later is recommended
-(it includes the DMG external-clock offer fix).
+save, for trading and battling. **The two players do not need the same ROM:**
+cross-version pairs such as Red with Blue or Gold with Crystal are supported,
+unlike standard RetroArch Netplay, which expects identical content on both
+sides. Validation focuses on the original GB/GBC Pokémon games, verified so
+far with English ROMs. Both players must use the same LotusGB core version;
+core-v0.1.6 or later is recommended (it includes the DMG external-clock
+offer fix).
 
 ## What is verified
 
@@ -61,16 +64,23 @@ those on `auto` or `cgb`.
 
 ## Connect and play
 
-1. **LAN:** One player hosts a Netplay room directly and the other joins
+1. **Open your ROM first.** Walk to a Pokémon Center and save in game before
+   connecting. Each player opens their own ROM; the versions may differ.
+2. **LAN:** One player hosts a Netplay room directly and the other joins
    using the host's LAN IP, without a relay server.
-2. **Relay:** The host enables **Use Relay Server** in Netplay settings
-   before hosting; the other player joins the same room and does not need to
-   enable the relay option.
-3. RetroArch showing "connected" does not mean the in-game link is done.
+3. **Relay:** The host enables **Use Relay Server** in Netplay settings and
+   chooses a relay server before hosting. The joining player does not enable
+   the relay option; instead, refresh the Netplay lobby room list and select
+   the host's room. The joining player's ROM must be scanned into a playlist
+   so RetroArch can find the content when joining from the lobby.
+4. **The game restarts once when the connection is established.** This is
+   normal: the game returns to your save point. This is why you save at the
+   Pokémon Center before connecting.
+5. RetroArch showing "connected" does not mean the in-game link is done.
    In Gen 1 (Red/Blue/Yellow), go to the Cable Club counter on the right
    side of the Pokémon Center; in Gen 2 (Gold/Silver/Crystal), go to the
    second floor. Both players choose the same trade or battle activity.
-4. Finish the activity, save in game on both sides, then close the game or
+6. Finish the activity, save in game on both sides, then close the game or
    RetroArch normally. Reopen both saves offline separately to confirm the
    result persisted.
 
