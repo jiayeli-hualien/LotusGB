@@ -17,10 +17,11 @@ are not guaranteed to work.
   Yellow trade, Gold/Silver trade and battle.
 - **Relay server:** Gold/Silver trade and Red/Blue trade (Southeast Asia
   relay) completed, with saves confirmed after the trade.
-- **Local delay simulation (headless, one-way delay):** Red/Yellow and
-  Gold/Silver trades pass at 50 ms and 75 ms; Gold/Crystal passes at 50 ms.
-  Gold/Crystal at 75 ms does not pass yet and is not claimed as
-  delay-verified. The Red/Yellow delay result requires core-v0.1.6 or later.
+- **Local delay simulation (headless, one-way delay):** Red/Yellow,
+  Gold/Silver, Crystal/Crystal, Gold/Crystal, and Silver/Crystal trades
+  pass at 50 ms and 75 ms one-way delay, with party and save assertions
+  correct. This is a headless frame-delay model, not a real-Netplay ping
+  cap. The Red/Yellow delay result requires core-v0.1.6 or later.
 - **Save persistence:** Red/Blue local trade followed by cold restart is
   verified; the trade result persisted.
 - **Not yet verified:** Gen 1 (Red/Blue/Yellow) relay battles, cold restart
