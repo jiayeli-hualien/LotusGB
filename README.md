@@ -84,6 +84,7 @@ make -C src/libretro test build_dir="$PWD/build/windows-x86_64"
 - [DMG validation matrix](docs/dmg-validation.md)
 - [CGB development and acceptance](docs/cgb-development.md)
 - [GBA implementation and evidence](docs/gba-status.md)
+- [LotusGB link play in RetroArch](docs/gb-link-play.md)
 - [LotusGBA link play in RetroArch](docs/gba-link-play.md)
 - [Homebrew gameplay checks](docs/homebrew-check.md)
 - [Serial-link design and evidence](docs/serial-link-overview.md)
