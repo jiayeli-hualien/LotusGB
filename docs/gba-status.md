@@ -35,7 +35,7 @@ bounded compatibility, the [RFU protocol](gba-rfu-protocol.md) for radio
 and NI tests, and the [cable protocol](gba-pokemon-cable.md) for cable
 transport and validation.
 
-Test fixtures, saves and captures stay outside the repository. Public
+Private test data, saves and captures stay outside the repository. Public
 documents record bounded observations; reproducible repository checks use
 licensed ROMs and original fixtures.
 
