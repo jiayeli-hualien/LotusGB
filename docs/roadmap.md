@@ -614,7 +614,7 @@ The [scene investigation](dmg-validation.md#game-specific-visual-report-2026-10-
 and [callback regression](dmg-validation.md#frame-coherence-at-the-libretro-callback-boundary-2026-10-29)
 remain as evidence. Reopen M4 only if a horizontal tear is reproducible again;
 then compare the same scene and core behavior before changing the PPU or video
-settings. Keep test fixtures and captures outside the repository and CI.
+settings. Keep private test data and captures outside the repository and CI.
 
 Investigate only reproduced issues. For audio, compare the same PCM through a
 second playback path before changing the APU. For tearing or input response,
