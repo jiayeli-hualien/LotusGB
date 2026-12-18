@@ -27,7 +27,7 @@ The reviewed history and source snapshot are published at
 initial public snapshot is commit `117ffa5`, recorded by tag `v0.1.0`.
 GitHub Actions CI passed for the initial release push and the later roadmap
 update. The release preflight reviewed documentation, test-asset provenance,
-reachable history, and repository metadata. Compatibility checks beyond the public fixtures use private test fixtures
+reachable history, and repository metadata. Game compatibility checks beyond the public fixtures use private test data
 and are reported in aggregate.
 
 ## Current route — GBA cross-device link play (2026-11-19)
