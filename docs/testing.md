@@ -207,3 +207,17 @@ component, system, libretro, framebuffer, and runner-protocol tests cover
 different boundaries. The cleanup is to stop treating optional diagnostic
 suites as routine work and to keep their invocation instructions in this one
 guide.
+
+## Link-play validation summary
+
+Link trade/battle support claims in the player guides rest on a two-level
+validation matrix: a play-habit hub matrix (Yellow/Crystal/Emerald against
+the other versions, with trade, battle representatives, save assertions, and
+latency/relay representatives) for routine releases and public claims, and a
+full-coverage exception scan for major releases or protocol changes.
+
+Commercial-game validation is private and aggregate-only: no ROMs, saves, or
+captures enter this repository or CI. Headless one-way delay simulation
+results are reported as simulation, not as a real-network ping guarantee,
+and LAN, relay, and simulated evidence are always stated separately. Only
+combinations and delays actually run are claimed.
