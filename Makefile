@@ -35,8 +35,9 @@ endif
 # PHONY: non file targets
 .PHONY: build test test-roms test-mooneye test-mooneye-visual test-homebrew test-cgb-homebrew \
 	test-gbmicrotest-ppu-latch test-tobu-input test-tobu-input-vblank test-tobu-input-fixed test-vblank test-tobudx install-retroarch-core-macos package-retroarch-macos package-retroarch-steam-deck clean
-.PHONY: build-gba-zig-pair test-unit
+.PHONY: build-gba-zig-pair test-unit test-gbit
 
+GBIT_DIR ?= $(abspath $(CURDIR)/../gbit)
 TEST_ROM_DIR ?= ../test-roms/dmg_sound
 TEST_ROM_FRAMES ?= 1200
 HOMEBREW_GAME ?= big2small
@@ -127,6 +128,13 @@ test: $(build_dir)
 	python3 tools/test_run_headless_link.py
 	$(MAKE) -C $(src_dir)/lib ppu-frame-runner build_dir=$(build_dir)
 	python3 tools/test_ppu_frame_runner.py --runner "$(build_dir)/ppu_frame_runner$(test_exe_suffix)"
+
+test-gbit: $(build_dir)
+	@test "$(TARGET)" = "$(HOST_TARGET)" || { echo 'GBIT tests require a native build.' >&2; exit 1; }
+	@test -d "$(GBIT_DIR)" || { echo 'GBIT repository not found; set GBIT_DIR.' >&2; exit 1; }
+	$(MAKE) -C "$(GBIT_DIR)" libgbit.so
+	$(MAKE) -C "$(src_dir)" gbit_test build_dir="$(abspath $(build_dir))" GBIT_DIR="$(GBIT_DIR)"
+	cd "$(build_dir)" && $(if $(filter Darwin,$(HOST_OS)),DYLD_LIBRARY_PATH,LD_LIBRARY_PATH)="$(GBIT_DIR):.:${$(if $(filter Darwin,$(HOST_OS)),DYLD_LIBRARY_PATH,LD_LIBRARY_PATH):-}" ./gbit_test
 
 test-roms:
 	$(MAKE) -C $(src_dir)/libretro build build_dir=$(build_dir)
