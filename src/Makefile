@@ -1,14 +1,17 @@
 # Let three sub folders build, pass arguments
 
-executables := gbit_test libretro
+executables := libretro
 sub_folders := lib $(executables)
 
-.PHONY: $(sub_folders) gba_libretro gba_libretro_test unit_test libretro_test test
+.PHONY: $(sub_folders) gbit_test gba_libretro gba_libretro_test unit_test libretro_test test
 
 all: $(sub_folders) gba_libretro
 
 $(executables): lib
 	$(MAKE) -C ./$@ build_dir=$(build_dir)
+
+gbit_test: lib
+	$(MAKE) -C ./gbit_test build_dir=$(build_dir) GBIT_DIR=$(GBIT_DIR)
 
 gba_libretro:
 	$(MAKE) -C ./gba_libretro build_dir=$(build_dir)
