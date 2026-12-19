@@ -38,8 +38,8 @@ these bounded results do not guarantee every game, session, or network will
 stay in sync. Synthetic tests also check shared battle RNG and long ordered
 data streams with synthetic fixtures. See the
 [serial-link design and evidence](docs/serial-link-overview.md) for results and limits.
-Public checks use licensed homebrew and original fixtures. No game ROMs,
-saves or captures are included.
+Public checks use licensed homebrew and original fixtures. No proprietary
+game ROMs, game-derived saves, or captures are included.
 The [headless ROM runner](docs/homebrew-check.md#interactive-rom-runner) supports automated libretro integration
 testing through frame stepping, joypad input, memory reads, and framebuffer
 capture. Public headless integration cases use MIT-licensed test ROMs.
