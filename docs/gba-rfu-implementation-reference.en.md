@@ -93,8 +93,8 @@ reverse-clock exchange” should mean the ACK is the next word of this
 adapter-clocked exchange, without starting a new guest-master STWI request.
 The existing adapter test also accepts `0xA8` as input concurrently with the
 `0x28` header. That simultaneous case is a compatibility allowance, not what
-public protocol references demonstrate; its necessity should be reconciled with the
-captured trace before treating the test as proof of correct timing.
+the Emerald decompilation demonstrates; its necessity should be
+reconciled with the captured trace before treating the test as proof of correct timing.
 
 ### Command inventory
 
