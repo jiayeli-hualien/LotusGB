@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import shutil
@@ -18,6 +19,20 @@ PLATFORMS = {
     'macos-arm64': ('lotusgb_libretro.dylib', r'Mach-O 64-bit.*arm64'),
     'android-arm64': ('lotusgb_libretro.so', r'ELF 64-bit.*shared object.*ARM aarch64'),
 }
+
+
+def info_display_version(info_text: str) -> str:
+    """Return the .info display_version, rejecting a missing/empty one."""
+    match = re.search(r'^display_version\s*=\s*"([^"]+)"', info_text, re.M)
+    if not match:
+        raise ValueError('core info must declare a non-empty display_version')
+    return match.group(1)
+
+
+def expected_core_version() -> str:
+    """Release version from LOTUS_CORE_VERSION (tag form ok), else ''."""
+    version = os.environ.get('LOTUS_CORE_VERSION', '').strip()
+    return version[len('core-v'):] if version.startswith('core-v') else version
 
 
 def sha256(path: Path) -> str:
@@ -98,8 +113,18 @@ def main() -> None:
     if not core.is_file() or not info.is_file():
         parser.error('core and info files must exist')
     extensions = 'gba' if args.product == 'LotusGBA' else 'gb|gbc'
-    if f'supported_extensions = "{extensions}"' not in info.read_text(encoding='utf-8'):
+    info_text = info.read_text(encoding='utf-8')
+    if f'supported_extensions = "{extensions}"' not in info_text:
         parser.error(f'core info must advertise {extensions}')
+    try:
+        core_version = info_display_version(info_text)
+    except ValueError as exc:
+        parser.error(str(exc))
+    expected = expected_core_version()
+    if expected and core_version != expected:
+        parser.error(
+            f'core info display_version {core_version!r} does not match '
+            f'LOTUS_CORE_VERSION {expected!r}')
 
     description = subprocess.check_output(['file', '-b', str(core)], text=True).strip()
     filename, expected_format = PLATFORMS[args.platform]
@@ -134,6 +159,7 @@ def main() -> None:
         'binary': filename,
         'binary_format': description,
         'supported_extensions': extensions.split('|'),
+        'core_version': core_version,
         'core_sha256': sha256(staged_core),
         'info_sha256': sha256(staged_info),
         'device_verification': 'not performed by the build workflow',

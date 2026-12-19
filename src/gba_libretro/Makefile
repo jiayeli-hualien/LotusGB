@@ -3,6 +3,9 @@ CPPFLAGS := -Wall -Wextra -Wconversion -std=c++17 -O2 -fPIC \
 	-Iinclude -I../libretro/include -I../gba/include -I../lib/include -I../../tests/include
 build_dir ?= build
 build_dir_stamp := $(build_dir)/.directory-ready
+# core_version.mk defines a stamp target; keep `all` as the default goal.
+.DEFAULT_GOAL := all
+include ../core_version.mk
 
 gba_sources := ../gba/arm7tdmi.cpp ../gba/gba_system.cpp ../gba/gba_audio.cpp \
 	../gba/gba_rfu_protocol.cpp \
@@ -45,7 +48,7 @@ $(build_dir)/gba_pokemon_cable_test: gba_pokemon_cable_test.cpp $(gba_sources) \
         ../gba/include/arm7tdmi.hpp | $(build_dir_stamp)
 	$(CXX) $(CPPFLAGS) -o $@ gba_pokemon_cable_test.cpp $(gba_sources)
 
-$(build_dir)/lotusgba_libretro.so: libretro_gba_core.cpp $(gba_sources) \
+$(build_dir)/lotusgba_libretro.so: libretro_gba_core.cpp $(gba_sources) $(core_version_stamp) \
 		../gba/include/arm7tdmi.hpp ../gba/include/gba_system.hpp \
 		../gba/include/gba_rfu_protocol.hpp \
 		../gba/include/gba_cartridge_rtc.hpp \
@@ -56,8 +59,9 @@ $(build_dir)/lotusgba_libretro.so: libretro_gba_core.cpp $(gba_sources) \
 $(build_dir)/lotusgba_libretro.dylib: $(build_dir)/lotusgba_libretro.so
 	cp $< $@
 
-$(build_dir)/lotusgba_libretro.info: $(core_info) | $(build_dir_stamp)
-	cp $< $@
+$(build_dir)/lotusgba_libretro.info: $(core_info) $(core_version_stamp) | $(build_dir_stamp)
+	sed 's/^display_version = .*/display_version = "$(LOTUS_CORE_VERSION)"/' $< > $@.tmp
+	mv -f $@.tmp $@
 
 $(build_dir)/gba_libretro_core_test: gba_libretro_core_test.cpp libretro_gba_core.cpp \
 		$(gba_sources) ../../tests/include/gba_boot_rom.hpp \

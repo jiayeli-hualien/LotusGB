@@ -1,5 +1,11 @@
 #include "libretro.h"
 
+// Set by src/core_version.mk from the release tag; "dev" when a
+// build bypasses the Makefiles or has no release version.
+#ifndef LOTUS_CORE_VERSION
+#define LOTUS_CORE_VERSION "dev"
+#endif
+
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -1643,7 +1649,7 @@ void retro_get_system_info(retro_system_info *info) {
     if (!info)
         return;
     info->library_name = "LotusGBA";
-    info->library_version = "0.1";
+    info->library_version = LOTUS_CORE_VERSION;
     info->valid_extensions = "gba";
     info->need_fullpath = false;
     info->block_extract = false;

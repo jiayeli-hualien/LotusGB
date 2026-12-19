@@ -5,7 +5,7 @@ supported_extensions = "gba"
 corename = "LotusGBA"
 license = "MIT"
 permissions = ""
-display_version = "0.1"
+display_version = "dev"
 categories = "Emulator"
 
 # Hardware information
