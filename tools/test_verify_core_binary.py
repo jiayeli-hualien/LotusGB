@@ -9,7 +9,8 @@ sys.path.insert(0, str(Path(__file__).parent))
 from verify_core_binary import android_elf_checks
 
 
-def make_elf(align=0x4000, needed=b'libc.so', congruent=True):
+def make_elf(align=0x4000, needed=b'libc.so', congruent=True,
+             dynamic=True, strtab=True):
     # Layout: ELF header (64) + 2 phdrs (112) at 0, dynamic+strtab at 0x4000.
     dyn_off = 0x4000
     strings = b'\0' + needed + b'\0'
@@ -25,8 +26,10 @@ def make_elf(align=0x4000, needed=b'libc.so', congruent=True):
                      1, 5, 0, vaddr, vaddr, len(data), len(data), align)
     # PT_DYNAMIC
     struct.pack_into('<IIQQQQQQ', data, 64 + 56,
-                     2, 4, dyn_off, vaddr + dyn_off, vaddr + dyn_off, 48, 48, 8)
-    entries = [(5, vaddr + strtab_off), (1, 1), (0, 0)]  # STRTAB, NEEDED, NULL
+                     2 if dynamic else 0, 4, dyn_off, vaddr + dyn_off,
+                     vaddr + dyn_off, 48, 48, 8)
+    entries = [(5 if strtab else 14, vaddr + strtab_off),
+               (1, 1), (0, 0)]  # STRTAB, NEEDED, NULL
     for i, (tag, val) in enumerate(entries):
         struct.pack_into('<qQ', data, dyn_off + i * 16, tag, val)
     data[strtab_off:strtab_off + len(strings)] = strings
@@ -57,6 +60,8 @@ def main():
     expect_fail(make_elf(align=0x1000), 'alignment below 16 KiB')
     expect_fail(make_elf(congruent=False), 'non-congruent mapping')
     expect_fail(make_elf(needed=b'libevil.so'), 'disallowed dependency')
+    expect_fail(make_elf(dynamic=False), 'missing PT_DYNAMIC')
+    expect_fail(make_elf(strtab=False), 'missing DT_STRTAB')
     print('verify_core_binary android ELF tests passed')
 
 

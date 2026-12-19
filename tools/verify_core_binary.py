@@ -53,32 +53,30 @@ def android_elf_checks(path: Path) -> dict:
     needed = []
     if dynamic is None:
         raise ValueError('missing PT_DYNAMIC segment')
-    if True:
-        dyn_off, dyn_size, _ = dynamic
-        entries = [struct.unpack_from('<qQ', data, dyn_off + i * 16)
-                   for i in range(dyn_size // 16)]
-        # Map virtual addresses to file offsets through PT_LOAD segments.
-        segments = []
-        for i in range(phnum):
-            off = phoff + i * phentsize
-            p_type, _f, p_offset, p_vaddr, _pa, p_filesz, _ms, _al = \
-                struct.unpack_from('<IIQQQQQQ', data, off)
-            if p_type == 1:
-                segments.append((p_vaddr, p_offset, p_filesz))
-        def to_offset(vaddr):
-            for va, off, size in segments:
-                if va <= vaddr < va + size:
-                    return off + (vaddr - va)
-            raise ValueError('dynamic string table outside LOAD segments')
-        strtab = next((v for t, v in entries if t == 5), None)  # DT_STRTAB
-        if strtab is None:
-            raise ValueError('missing DT_STRTAB entry')
-        if True:
-            base = to_offset(strtab)
-            for tag, val in entries:
-                if tag == 1:  # DT_NEEDED
-                    end = data.index(b'\0', base + val)
-                    needed.append(data[base + val:end].decode())
+    dyn_off, dyn_size, _ = dynamic
+    entries = [struct.unpack_from('<qQ', data, dyn_off + i * 16)
+               for i in range(dyn_size // 16)]
+    # Map virtual addresses to file offsets through PT_LOAD segments.
+    segments = []
+    for i in range(phnum):
+        off = phoff + i * phentsize
+        p_type, _f, p_offset, p_vaddr, _pa, p_filesz, _ms, _al = \
+            struct.unpack_from('<IIQQQQQQ', data, off)
+        if p_type == 1:
+            segments.append((p_vaddr, p_offset, p_filesz))
+    def to_offset(vaddr):
+        for va, off, size in segments:
+            if va <= vaddr < va + size:
+                return off + (vaddr - va)
+        raise ValueError('dynamic string table outside LOAD segments')
+    strtab = next((v for t, v in entries if t == 5), None)  # DT_STRTAB
+    if strtab is None:
+        raise ValueError('missing DT_STRTAB entry')
+    base = to_offset(strtab)
+    for tag, val in entries:
+        if tag == 1:  # DT_NEEDED
+            end = data.index(b'\0', base + val)
+            needed.append(data[base + val:end].decode())
     allowed = {'libm.so', 'libdl.so', 'libc.so'}
     if not set(needed) <= allowed:
         raise ValueError(f'unexpected dynamic dependencies: {needed}')
