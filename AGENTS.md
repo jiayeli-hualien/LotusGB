@@ -32,7 +32,7 @@ GitHub Actions builds the pinned `jiayeli-hualien/gbit` revision, builds LotusGB
 
 - Tests committed to the repository or run in GitHub CI must use ROMs with clear terms that allow the intended testing and redistribution. Check the ROM binary's terms separately from its source code, tools, and assets.
 - Use clearly licensed homebrew ROMs for reproducible game-level repository and CI checks.
-- Game compatibility checks beyond the public fixtures use private test data. Keep game files, saves and captures out of the repository and CI; public documentation records aggregate results only.
+- Game compatibility checks beyond the public fixtures may use private test data. Keep unlicensed game ROMs, game-derived saves, and captures out of the repository and CI. Public documentation may name tested games and report bounded compatibility outcomes, but must not publish private test artifacts or imply broader coverage than the evidence supports.
 
 ## Error handling
 
