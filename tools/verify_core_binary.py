@@ -41,13 +41,19 @@ def android_elf_checks(path: Path) -> dict:
         p_type, _flags, p_offset, p_vaddr, _paddr, p_filesz, _memsz, p_align = \
             struct.unpack_from('<IIQQQQQQ', data, off)
         if p_type == 1:  # PT_LOAD
+            if p_offset % 0x4000 != p_vaddr % 0x4000:
+                raise ValueError(
+                    'LOAD segment mapping not 16 KiB congruent: '
+                    f'offset {hex(p_offset)} vaddr {hex(p_vaddr)}')
             loads.append(p_align)
         elif p_type == 2:  # PT_DYNAMIC
             dynamic = (p_offset, p_filesz, loads.copy())
     if not loads or min(loads) < 0x4000:
         raise ValueError(f'LOAD alignment below 16 KiB: {[hex(a) for a in loads]}')
     needed = []
-    if dynamic:
+    if dynamic is None:
+        raise ValueError('missing PT_DYNAMIC segment')
+    if True:
         dyn_off, dyn_size, _ = dynamic
         entries = [struct.unpack_from('<qQ', data, dyn_off + i * 16)
                    for i in range(dyn_size // 16)]
@@ -65,7 +71,9 @@ def android_elf_checks(path: Path) -> dict:
                     return off + (vaddr - va)
             raise ValueError('dynamic string table outside LOAD segments')
         strtab = next((v for t, v in entries if t == 5), None)  # DT_STRTAB
-        if strtab is not None:
+        if strtab is None:
+            raise ValueError('missing DT_STRTAB entry')
+        if True:
             base = to_offset(strtab)
             for tag, val in entries:
                 if tag == 1:  # DT_NEEDED

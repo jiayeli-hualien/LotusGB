@@ -49,13 +49,14 @@ capture. Public headless integration cases use MIT-licensed test ROMs.
 Prebuilt cores for Windows, macOS, Linux, Steam Deck and Android (arm64-v8a
 preview) are on the
 [GitHub Releases page](https://github.com/jiayeli-hualien/LotusGB/releases).
-Download the zip for your platform, then in RetroArch use
+Download the zip for your platform. On desktop, in RetroArch use
 **Load Core > Install or Restore a Core** and select the zip.
 
 On Android, use the RetroArch APK from the
 [official RetroArch website](https://www.retroarch.com/?page=platforms);
 the Google Play build restricts core installation. The Android cores are a
-preview for arm64-v8a devices with 16 KiB page alignment; on-device Netplay
+preview for arm64-v8a devices with 16 KiB page alignment. The install flow
+above has not yet been verified end to end on Android, and on-device Netplay
 verification is still in progress.
 
 ## Build and checks
