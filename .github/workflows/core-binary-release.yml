@@ -10,6 +10,12 @@ on:
 permissions:
   contents: read
 
+env:
+  # Release builds report the tag version (core-v0.1.7 -> 0.1.7) as the
+  # cores' library_version and .info display_version; PR and manual runs
+  # pass an empty value and report "dev". See src/core_version.mk.
+  LOTUS_CORE_VERSION: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+
 jobs:
   linux-x86_64:
     runs-on: ubuntu-24.04
