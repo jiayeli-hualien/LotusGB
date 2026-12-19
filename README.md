@@ -76,6 +76,12 @@ libretro integration tests:
 make -C src/libretro test build_dir="$PWD/build/windows-x86_64"
 ```
 
+For Android arm64-v8a, install the Android NDK and point `ANDROID_NDK_HOME`
+at it (defaults to `~/Library/Android/sdk/ndk/30.0.16248370`), then run
+`make android-arm64`. The cores are written to
+`build/android/arm64-v8a/api-24/` and are linked with 16 KiB page alignment
+for 16 KiB-page devices.
+
 ## Documentation
 
 - [Development roadmap](docs/roadmap.md)
