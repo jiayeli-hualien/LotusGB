@@ -14,6 +14,17 @@ GitHub also generates source ZIP and tar.gz archives from the tag. These
 include the licensed test fixtures and their notices. The optional Emerald
 agent's generated map profile is omitted from both source archives.
 
+Both cores report the release version instead of a fixed string: the
+build resolves `LOTUS_CORE_VERSION` (environment or make variable, with an
+optional `core-v` prefix), then an exact `core-v*` git tag on HEAD, then
+`dev` for untagged builds. The resolved version becomes the core's
+`library_version` and the built `.info` `display_version`, and
+`tools/verify_core_binary.py` records it as `core_version` in
+`manifest.json` and rejects a mismatch when `LOTUS_CORE_VERSION` is set.
+The release workflow passes the tag through `LOTUS_CORE_VERSION`, so a
+`core-v0.1.7` release reports `0.1.7` in RetroArch; PR and manual-run
+artifacts report `dev`.
+
 The workflow uses `src/libretro/Makefile` for LotusGB and
 `src/gba_libretro/Makefile` for LotusGBA. Linux builds use
 native Ubuntu runners, macOS uses an Apple Silicon runner, Windows uses a

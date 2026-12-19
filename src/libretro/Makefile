@@ -2,6 +2,9 @@ CXX ?= g++
 CPPFLAGS := -Wall -Wextra -std=c++17 -O2 -fPIC -Iinclude -I../lib/include
 build_dir ?= build
 build_dir_stamp := $(build_dir)/.directory-ready
+# core_version.mk defines a stamp target; keep `all` as the default goal.
+.DEFAULT_GOAL := all
+include ../core_version.mk
 
 libretro_header := include/libretro.h
 libretro_headers := $(wildcard include/*.hpp)
@@ -42,14 +45,16 @@ $(generated_tables): $(csv_sources) ../../tools/generate_decode_tables.py
 	python3 ../../tools/generate_decode_tables.py
 
 $(build_dir)/lotusgb_libretro.so: libretro_core.cpp $(core_sources) \
-		$(core_headers) $(libretro_header) $(libretro_headers) $(generated_tables) | $(build_dir_stamp)
+		$(core_headers) $(libretro_header) $(libretro_headers) $(generated_tables) \
+		$(core_version_stamp) | $(build_dir_stamp)
 	$(CXX) $(CPPFLAGS) -o $@ libretro_core.cpp $(core_sources) -shared
 
 $(build_dir)/lotusgb_libretro.dylib: $(build_dir)/lotusgb_libretro.so
 	cp $< $@
 
-$(build_dir)/lotusgb_libretro.info: $(core_info) | $(build_dir_stamp)
-	cp $< $@
+$(build_dir)/lotusgb_libretro.info: $(core_info) $(core_version_stamp) | $(build_dir_stamp)
+	sed 's/^display_version = .*/display_version = "$(LOTUS_CORE_VERSION)"/' $< > $@.tmp
+	mv -f $@.tmp $@
 
 $(build_dir)/libretro_core_test: libretro_core_test.cpp libretro_core.cpp \
 		$(core_sources) $(core_headers) $(libretro_header) $(libretro_headers) $(generated_tables) $(test_fixtures) | $(build_dir_stamp)

@@ -6,7 +6,7 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from verify_core_binary import android_elf_checks
+from verify_core_binary import android_elf_checks, info_display_version
 
 
 def make_elf(align=0x4000, needed=b'libc.so', congruent=True,
@@ -62,7 +62,16 @@ def main():
     expect_fail(make_elf(needed=b'libevil.so'), 'disallowed dependency')
     expect_fail(make_elf(dynamic=False), 'missing PT_DYNAMIC')
     expect_fail(make_elf(strtab=False), 'missing DT_STRTAB')
-    print('verify_core_binary android ELF tests passed')
+    assert info_display_version('display_version = "0.1.7"\n') == '0.1.7'
+    assert info_display_version('display_version = "dev"\n') == 'dev'
+    for bad in ('', 'display_version = ""\n', 'display_version = 0.1.7\n'):
+        try:
+            info_display_version(bad)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError(f'expected ValueError for {bad!r}')
+    print('verify_core_binary android ELF and info version tests passed')
 
 
 if __name__ == '__main__':
