@@ -250,12 +250,48 @@ jobs:
           path: ${{ runner.temp }}/gba-release
           if-no-files-found: error
 
+  android-arm64:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install pinned Android NDK
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;30.0.16248370"
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/30.0.16248370"
+          grep -q "Pkg.Revision = 30.0.16248370" "$ANDROID_NDK_HOME/source.properties"
+          "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++" --version
+      - name: Build and stage Android cores
+        run: |
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/30.0.16248370"
+          make android-arm64 build_dir="$RUNNER_TEMP/android-build"
+          out="$RUNNER_TEMP/android-build/android/arm64-v8a/api-24"
+          python3 tools/verify_core_binary.py \
+            --platform android-arm64 \
+            --core "$out/lotusgb_libretro.so" \
+            --info "$out/lotusgb_libretro.info" \
+            --output "$RUNNER_TEMP/core-release"
+          python3 tools/verify_core_binary.py --product LotusGBA \
+            --platform android-arm64 \
+            --core "$out/lotusgba_libretro.so" \
+            --info "$out/lotusgba_libretro.info" \
+            --output "$RUNNER_TEMP/gba-release"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: LotusGB-android-arm64
+          path: ${{ runner.temp }}/core-release
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: LotusGBA-android-arm64
+          path: ${{ runner.temp }}/gba-release
+          if-no-files-found: error
+
   release-tests:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/core-v') && !github.event.deleted
     uses: ./.github/workflows/ci.yml
 
   publish:
-    needs: [release-tests, linux-x86_64, linux-arm64, windows-x86_64, macos-arm64, steam-deck]
+    needs: [release-tests, linux-x86_64, linux-arm64, windows-x86_64, macos-arm64, steam-deck, android-arm64]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -269,7 +305,7 @@ jobs:
         run: |
           mkdir release-assets
           for product in LotusGB LotusGBA; do
-            for platform in linux-x86_64 linux-arm64 windows-x86_64 macos-arm64 Steam-Deck-x86_64; do
+            for platform in linux-x86_64 linux-arm64 windows-x86_64 macos-arm64 Steam-Deck-x86_64 android-arm64; do
               name="$product-$platform"
               (
                 cd "artifacts/$name"
