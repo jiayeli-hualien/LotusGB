@@ -272,7 +272,7 @@ ANDROID_API ?= 24
 android_host := $(if $(filter Darwin,$(HOST_OS)),darwin,linux)-x86_64
 android_bin := $(ANDROID_NDK_HOME)/toolchains/llvm/prebuilt/$(android_host)/bin
 android_out := $(build_dir)/android/arm64-v8a/api-$(ANDROID_API)
-android_cxx := $(android_bin)/clang++ --target=aarch64-linux-android$(ANDROID_API) -static-libstdc++ -Wl,--no-undefined
+android_cxx := $(android_bin)/clang++ --target=aarch64-linux-android$(ANDROID_API) -static-libstdc++ -Wl,--no-undefined -Wl,-z,max-page-size=16384
 android_args = build_dir="$(android_out)" CXX="$(android_cxx)"
 
 .PHONY: android-arm64 android-arm64-runner
@@ -284,4 +284,5 @@ android-arm64:
 		"$(android_out)/lotusgba_libretro.so" "$(android_out)/lotusgba_libretro.info"
 
 android-arm64-runner:
+	@test -x "$(android_bin)/clang++" || { echo "Set ANDROID_NDK_HOME to the NDK directory"; exit 1; }
 	$(MAKE) -C $(src_dir)/libretro $(android_args) rom-test-runner rom_runner_libs=-ldl
