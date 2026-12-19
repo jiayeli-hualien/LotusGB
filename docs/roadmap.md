@@ -27,13 +27,13 @@ The reviewed history and source snapshot are published at
 initial public snapshot is commit `117ffa5`, recorded by tag `v0.1.0`.
 GitHub Actions CI passed for the initial release push and the later roadmap
 update. The release preflight reviewed documentation, test-asset provenance,
-reachable history, and repository metadata. The private-use game checks remain
-separate from public ROM assets.
+reachable history, and repository metadata. Game compatibility checks beyond
+the public fixtures use private test data and are reported in aggregate.
 
 ## Current route — GBA cross-device link play (2026-11-19)
 
-The bounded Emerald checkpoint is passed: the game reached Route 102, accepted
-directional play, and resumed its in-game save after closing and reopening the
+The bounded Emerald compatibility checkpoint is passed: early-game movement
+was accepted and the in-game save resumed after closing and reopening the
 runner. The GPIO RTC also advanced across reload, meeting the selected
 acceptance condition; berry growth and watering are not required.
 
@@ -54,7 +54,7 @@ local adapter IDs, delayed traffic/credit, retries and immutable packet
 snapshots. These tests do not establish general game or WAN compatibility.
 Reset/reconnect races, recovery and measured network timeout budgets remain
 open. See the [RFU design and reproducible test scope](gba-rfu-protocol.md).
-Commercial-game session records remain private. GBA save states remain deferred.
+GBA save states remain deferred.
 
 The [Pokémon cable experiment](gba-pokemon-cable.md) adds an explicit device
 choice and a buffered English Emerald protocol profile. Component and frontend
@@ -140,21 +140,21 @@ below. Other host and frontend combinations require their own evidence.
 | M1 — complete (2026-10-28) | Meaningful game progress | The pinned Adjustris run visibly fills and clears a bottom row, then moves the next piece right. The local checker rejects an incomplete row and a post-clear piece that does not respond. See the [profile and report](homebrew-check.md#adjustris-row-clear-and-post-clear-control-check). |
 | M2 — complete (2026-10-28) | Repeatable save and resume | The default Big2Small profile completes Peanut Pathway, compares its saved 02% progress with an empty 00% slot, restores SRAM in fresh core processes, and verifies further directional input. This is runner/core evidence; the separate RetroArch disk-persistence evidence remains distinct. |
 | M3 — complete (2026-10-29) | Steam Deck playable checkpoint | Five-minute session on the hash-identified cross-compiled core; normal play, audio, and save progress after reopening the game. An intermittent tearing report remains documented; see the [session record](steam-deck-check.md). |
-| M4 — closed for now (2026-10-29) | Intermittent Steam Deck tearing | The report did not recur in the latest Deck check, and Mac testing shows no tearing. No cause or core defect was confirmed. Reopen only if it becomes reproducible; see the [diagnostic record](dmg-validation.md#private-game-specific-visual-report-2026-10-29). |
+| M4 — closed for now (2026-10-29) | Intermittent Steam Deck tearing | The report did not recur in the latest Deck check, and Mac testing shows no tearing. No cause or core defect was confirmed. Reopen only if it becomes reproducible; see the [diagnostic record](dmg-validation.md#game-specific-visual-report-2026-10-29). |
 | Current status — complete (2026-10-29) | Personal-use DMG/libretro playable baseline | The tested Mac and Steam Deck use cases are sufficient for the current goal. This closes the current work round, not the full-emulator compatibility gap list. |
 | M5 — complete (2026-10-31) | DMG save states | Core/libretro automated checks pass. RetroArch 1.22.2 saved GB Pong, restored its scene after advancing, and accepted further directional input. The same slot restored after a full frontend relaunch. Steam Deck same-session and full-relaunch restore/control also pass by user report; installed hash and versions were not supplied. See [Mac evidence](save-states.md#macos-retroarch-acceptance-2026-10-30) and [Deck evidence](steam-deck-check.md#m5-save-state-checkpoint--user-reported-pass-2026-10-31). |
 | M6 — complete (2026-10-31) | RetroArch rewind | Existing serialization supports the bounded GB Pong Mac session: score/paddle regression, release and continued control, repeated rewind, and selected near-60 FPS observations. Deck R rewind and control after release pass in Ping Pong by user report; exact ROM/core hash, versions and measured performance were not supplied. Update the installed `.info` as well as the library; old metadata can disable rewind. See [evidence and handoff](rewind.md). |
 | M7 — bounded automated checkpoint complete (2026-11-01) | Input response and presentation pacing | Tobu's tested short/held actions now respond in call 2 under the default bounded VBlank policy, versus call 3 in the fixed diagnostic baseline. The policy distinguishes real completion, healthy host repeat, STOP and failure; hardware clocks remain shared. Dual-mode audio/coherent-video/state/rewind regressions pass. See the [current policy and evidence](input-latency.md#current-presentation-policy). Manual Mac/Deck feel, listening and physical latency are deferred, not claimed as passed. |
 | M8 — playable checkpoint passed (2026-11-01) | Native CGB-E through RetroArch | Banked RAM, color PPU, KEY1 speed switching, VRAM DMA and model-tagged snapshots. Exact cgb-acid2 pixels and Deluxe directional/flap/dash response with state replay pass; installed macOS RetroArch loads/restores gameplay. Broader game compatibility and hardware accuracy remain work. See the [canonical evidence and limits](cgb-development.md). |
 | M9 — bounded checkpoint complete (2026-11-01) | CGB gameplay and battery SRAM | CI fixtures cover CGB-compatible MBC1 and MBC5, color/input gameplay, battery-backed progress and fresh-content SRAM restore. Optional local `make test-cgb-homebrew` adds Big2Small MBC5 save/resume and Deluxe MBC1 gameplay/state replay. See [CGB evidence](cgb-development.md#reproducible-checks). |
-| M10 — bounded user acceptance passed (2026-11-04) | CGB-E Pokémon Crystal single-player playability | Original CGB fixtures cover MBC1/MBC5 gameplay and battery RAM, MBC5 ROM banks $100/$1FF and 128-KiB SRAM gameplay/state/battery replay, plus MBC3 guest RTC latch/read/write, running-clock offline progression/day rollover and fresh-content battery import in both libretro presentation builds. The user reports Crystal single-player playability and accepted the updated macOS Steam RetroArch core after confirming gameplay, in-game saving and save persistence after reopening. ROM region and route/coverage were not recorded; this closes the bounded personal-use target, not all CGB game compatibility, full-story verification or real-title RTC progression. See the [CGB playability record](cgb-development.md#pokemon-crystal-post-update-check-2026-11-04). Keep ROMs and derived artifacts private; use licensed homebrew and original fixtures for reproducible public checks. |
-| GBA — Pong and battery-save checkpoint passed (automated, 2026-11-08) | Independent LotusGBA libretro core | The callback test passes the MIT ARM and Thumb instruction suites, then runs the MIT-licensed Pong-Homebrew-GBA ROM through its tested gameplay path. Original fixtures verify SRAM, 64-KiB Flash, banked 128-KiB Flash, and DMA-driven 512-byte/8-KiB EEPROM read/write and retention; libretro save-memory exposure is checked for each family. This is implementation and synthetic-test evidence, not manual RetroArch acceptance or commercial-game save validation. At this checkpoint, RTC was not yet implemented; accurate timing, game-level audio evaluation and other video modes remain follow-up work. See [GBA status and evidence](gba-status.md). |
+| M10 — bounded user acceptance passed (2026-11-04) | CGB-E Pokémon Crystal single-player playability | Original CGB fixtures cover MBC1/MBC5 gameplay and battery RAM, MBC5 ROM banks $100/$1FF and 128-KiB SRAM gameplay/state/battery replay, plus MBC3 guest RTC latch/read/write, running-clock offline progression/day rollover and fresh-content battery import in both libretro presentation builds. The user reports Crystal single-player playability and accepted the updated macOS Steam RetroArch core after confirming gameplay, in-game saving and save persistence after reopening. ROM region and route/coverage were not recorded; this closes the bounded personal-use target, not all CGB game compatibility, full-story verification or real-title RTC progression. See the [CGB playability record](cgb-development.md#pokemon-crystal-post-update-check-2026-11-04). Use licensed homebrew and original fixtures for reproducible public checks. |
+| GBA — Pong and battery-save checkpoint passed (automated, 2026-11-08) | Independent LotusGBA libretro core | The callback test passes the MIT ARM and Thumb instruction suites, then runs the MIT-licensed Pong-Homebrew-GBA ROM through its tested gameplay path. Original fixtures verify SRAM, 64-KiB Flash, banked 128-KiB Flash, and DMA-driven 512-byte/8-KiB EEPROM read/write and retention; libretro save-memory exposure is checked for each family. This is implementation and synthetic-test evidence, not manual RetroArch acceptance or broader game-save validation. At this checkpoint, RTC was not yet implemented; accurate timing, game-level audio evaluation and other video modes remain follow-up work. See [GBA status and evidence](gba-status.md). |
 | GBA — Mode 0 libretro graphics baseline passed (automated, 2026-11-09; OBJ Y-boundary regression added 2026-11-10) | Original tile-and-sprite homebrew fixture | The original 4bpp Mode 0 test cartridge draws a red tile background and green sprites through BIOS `CpuSet`. Exact full-frame checks cover visible Y=128/159, offscreen Y=160, and top-wrapping Y=255 in the direct system test and libretro callback, with XRGB8888 and 0RGB1555 callback formats. This covers the frontend integration path, not additional hardware behavior. See [GBA graphics test coverage](gba-status.md). |
-| GBA — basic audio path passed (automated, 2026-11-09) | PSG, Direct Sound FIFO and audio output | Synthetic checks cover PSG panning, Direct Sound A/B separation and 50%/100% volume, timer-driven FIFO playback, SOUNDBIAS clipping/cadence and libretro sample delivery. A private Route 102 probe confirms the game's Mono option produces matching channels and Stereo produces separated left/right PCM. This verifies game-driven routing, not sound quality; comparison with hardware remains open. See [GBA status and evidence](gba-status.md). |
+| GBA — basic audio path passed (automated, 2026-11-09) | PSG, Direct Sound FIFO and audio output | Synthetic checks cover PSG panning, Direct Sound A/B separation and 50%/100% volume, timer-driven FIFO playback, SOUNDBIAS clipping/cadence and libretro sample delivery. A compatibility check confirms the game's Mono option produces matching channels and Stereo produces separated left/right PCM. This verifies game-driven routing, not sound quality; comparison with hardware remains open. See [GBA status and evidence](gba-status.md). |
 | GBA — Sound 3 wave banks and output modes (automated, 2026-11-09) | GBA wave RAM and channel 3 playback | The licensed audio test path verifies CPU access to the inactive 16-byte bank, 32-step versus 64-step playback across both banks, the force-75%-volume bit, and ignored high-byte register bits. This fills the documented bank/dimension gap but does not assess analog output or game-level sound fidelity. See [GBA implementation status](gba-status.md). |
 | GBA — WAITCNT first timing stage passed (automated, 2026-11-08) | Register masks and basic CPU-side Game Pak waits | Original CPU loops verify WAITCNT reset/readback/reserved-bit handling and show that ROM first/sequential waits and Game Pak RAM waits change work completed in one emulated frame in the expected direction. The prefetch buffer and complete CPU/DMA timing remain out of scope for this stage. See [GBA status and evidence](gba-status.md). |
-| GBA — Emerald early-game save/reload and RTC checkpoint passed (2026-11-09) | Private Pokémon Emerald single-player probe | Earlier private play reached Route 102, saved in-game and resumed there after reload. A fresh-source headless libretro check later loaded a saved game with 0:30 playtime, restored the outdoor map, and moved the player right; the Flash image remained byte-identical. Its RTC sidecar had been offline about 8 hours 45 minutes; reload advanced the persisted time base while keeping the effective clock continuous. The user accepts time advancement after reload as sufficient RTC verification. This is an early-game checkpoint, not full-story or hardware-accuracy coverage, and the headless check is not RetroArch frontend acceptance. ROMs, saves and captures remain private. See [GBA evidence](gba-status.md). |
-| GBA — SOUNDBIAS output stage and licensed audio baseline passed (automated, 2026-11-09) | MIT GBA Audio Check ROMs | One ROM produces a deterministic PSG tone measured in the 420–460 Hz range and routed equally to both channels; a second alternates signed samples through timer/DMA-driven Direct Sound A/B and measures a 1950–2150 Hz output, routed right and left. Tests verify separate Direct Sound sides, the 50%/100% volume ratio, 10-bit bias/clipping, 9–6-bit PWM amplitude quantization, 32.768–262.144 kHz SOUNDBIAS cadences, high-rate attenuation before 48 kHz conversion, and unused register-bit masks. The current four-pole 18 kHz filter passes the licensed alias-rejection check. A private Emerald capture confirms non-silent, unclipped PCM after this update, but no hardware sound comparison has been made. See [ROM source and terms](../tests/roms/gba-audio-check/README.md) and [GBA implementation status](gba-status.md). |
+| GBA — Emerald early-game save/reload and RTC checkpoint passed (2026-11-09) | Pokémon Emerald single-player compatibility check | Early-game play, in-game save and resume after reload were observed. A headless libretro check loaded a saved game, restored the outdoor map and accepted movement; the Flash image remained byte-identical, and reload advanced the persisted RTC time base while keeping the effective clock continuous. This is an early-game checkpoint, not full-story or hardware-accuracy coverage, and the headless check is not RetroArch frontend acceptance. See [GBA evidence](gba-status.md). |
+| GBA — SOUNDBIAS output stage and licensed audio baseline passed (automated, 2026-11-09) | MIT GBA Audio Check ROMs | One ROM produces a deterministic PSG tone measured in the 420–460 Hz range and routed equally to both channels; a second alternates signed samples through timer/DMA-driven Direct Sound A/B and measures a 1950–2150 Hz output, routed right and left. Tests verify separate Direct Sound sides, the 50%/100% volume ratio, 10-bit bias/clipping, 9–6-bit PWM amplitude quantization, 32.768–262.144 kHz SOUNDBIAS cadences, high-rate attenuation before 48 kHz conversion, and unused register-bit masks. The current four-pole 18 kHz filter passes the licensed alias-rejection check. A compatibility check confirms non-silent, unclipped PCM after this update, but no hardware sound comparison has been made. See [ROM source and terms](../tests/roms/gba-audio-check/README.md) and [GBA implementation status](gba-status.md). |
 | Future scope — deferred | Optional expansion | More homebrew titles, a standalone GUI, Windows delivery and systems beyond GBA need a concrete user or distribution target before becoming milestones. |
 
 ### Paused diagnostic route — GB/CGB specification coverage
@@ -355,11 +355,11 @@ GBA now has a separate libretro core, passes the licensed ARM and Thumb
 instruction suites, runs the tested Pong gameplay path through the libretro
 callbacks, and exposes marker-detected SRAM, Flash and DMA EEPROM battery
 memory. Synthetic tests cover the save protocols and persistence, but
-commercial-game save behavior and manual RetroArch persistence have not been
+broader game save behavior and manual RetroArch persistence have not been
 verified. The core now has automated baselines for PSG audio, Direct Sound FIFO
 playback, timer-driven sound DMA, libretro audio callbacks, and the first
 WAITCNT-controlled Game Pak wait cycles. The current worktree also implements
-the `SIIRTC_V001` GPIO RTC; a private Emerald reload check confirmed that time
+the `SIIRTC_V001` GPIO RTC; an Emerald reload compatibility check confirmed that time
 advances. Prefetch-buffer behavior, complete CPU and DMA timing, game-level
 listening and other video modes remain follow-up work. The MIT-licensed GBA
 Audio Check ROMs provide repeatable PSG/SOUNDBIAS and timer/DMA-driven Direct
@@ -373,7 +373,7 @@ PSG oscillator clocks. Other systems remain deferred.
 
 GBA priorities are: first, make recommended single-player games playable
 without emulator-introduced bugs (Emerald has now passed an early-game
-Route 102 movement and in-game save/reload checkpoint); second, improve
+movement and in-game save/reload checkpoint); second, improve
 graphics and sound fidelity against hardware behavior. Ruby/Sapphire
 connectivity has a local multiplayer SIO path. Refine timing when it blocks
 gameplay or explains a visual/audio mismatch. For a suspected bug, check
@@ -388,7 +388,7 @@ RetroArch on macOS and Steam Deck. Evidence includes targeted homebrew gameplay
 and save/resume checks, plus one five-minute Steam Deck session on the
 hash-identified Linux core. The intermittent Deck tearing report did not recur
 in the latest check; Mac testing also showed no tearing. These results do not
-claim broad commercial-game compatibility or exact hardware accuracy.
+claim broad game compatibility or exact hardware accuracy.
 
 The playable frontend now supports DMG and native CGB through one libretro
 core. RetroArch supplies the
@@ -587,7 +587,7 @@ reload checks passed. A full RetroArch process relaunch was not reported. M3 is
 complete for this bounded device/build/game checkpoint. The intermittent
 tearing report has no confirmed cause or core fix. See the
 [Steam Deck procedure and result](steam-deck-check.md). A homebrew game is the
-reproducible baseline; commercial-game checks remain private and manual.
+reproducible baseline; broader compatibility checks are reported in aggregate.
 
 **Done means:** the selected session has no reproducible failure that prevents
 play or loses saved progress. Record observed visual/audio issues and whether
@@ -610,12 +610,11 @@ pixel formats. All 400 callbacks passed, and a temporary negative control
 reintroducing live-frame submission failed at pixel `(0, 10)`. `make test`
 passed. See the [scoped evidence](dmg-validation.md#frame-coherence-at-the-libretro-callback-boundary-2026-10-29).
 
-The [scene investigation](dmg-validation.md#private-game-specific-visual-report-2026-10-29)
+The [scene investigation](dmg-validation.md#game-specific-visual-report-2026-10-29)
 and [callback regression](dmg-validation.md#frame-coherence-at-the-libretro-callback-boundary-2026-10-29)
 remain as evidence. Reopen M4 only if a horizontal tear is reproducible again;
 then compare the same scene and core behavior before changing the PPU or video
-settings. Keep commercial ROMs and game-derived captures outside the
-repository and CI.
+settings. Keep private test data and captures outside the repository and CI.
 
 Investigate only reproduced issues. For audio, compare the same PCM through a
 second playback path before changing the APU. For tearing or input response,

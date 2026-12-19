@@ -188,8 +188,8 @@ Canyon Racer is an optional external profile for raster-effect gameplay
 investigation; it was not part of the 2026-10-28 consolidated three-profile run.
 Inspect the generated views and `report.json`; keep source ROMs, saves and game
 data outside the repository unless the ROM's own license and attribution allow
-distribution. Commercial ROMs and game-derived results stay outside the
-repository and CI.
+distribution. Private test data and detailed results stay outside the
+repository and CI; only aggregate results are published.
 
 ## What is not part of the routine gate
 

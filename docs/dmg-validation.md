@@ -208,12 +208,11 @@ The user subsequently identified the scene below, then reported no tearing in
 a later Deck check or Mac testing. The Deck core was not rebuilt by this
 test-only change. The report is closed for now without a confirmed core defect.
 
-### Private game-specific visual report (2026-10-29)
+### Game-specific visual report (2026-10-29)
 
 A user-reported visual effect did not recur during a later Steam Deck check or
 Mac testing. No core defect was confirmed, and no production core change was
-made. Commercial game identification and scene details remain in private
-validation notes. If the effect becomes reproducible, capture a licensed
+made. If the effect becomes reproducible, capture a licensed
 homebrew reproduction or an original synthetic test case before changing PPU
 timing. Frame-coherence checks cover frontend callback output but do not prove
 physical display synchronization.

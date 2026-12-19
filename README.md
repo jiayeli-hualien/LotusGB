@@ -20,9 +20,9 @@ DMG/CGB implementation and evidence are in the
 [DMG validation matrix](docs/dmg-validation.md) and
 [CGB development record](docs/cgb-development.md).
 
-LotusGBA has automated homebrew gameplay coverage and a private Pokémon
-Emerald early-game checkpoint: Route 102 movement, in-game save/reload, and RTC
-advancement have been observed. Its video, audio, save, BIOS startup and timing
+LotusGBA has automated homebrew gameplay coverage and a bounded Pokémon
+Emerald early-game compatibility checkpoint: movement, in-game save/reload,
+and RTC advancement have been observed. Its video, audio, save, BIOS startup and timing
 coverage remain bounded; these results do not establish broad GBA compatibility
 or hardware-level fidelity. See the [GBA implementation status](docs/gba-status.md).
 
@@ -36,10 +36,10 @@ The LotusGB libretro core sends ordered link data through RetroArch Netpacket. P
 Red/Blue LAN trade and battle checks have completed in reported setups, though
 these bounded results do not guarantee every game, session, or network will
 stay in sync. Synthetic tests also check shared battle RNG and long ordered
-data streams without commercial game files. See the
+data streams with synthetic fixtures. See the
 [serial-link design and evidence](docs/serial-link-overview.md) for results and limits.
-Public checks use licensed homebrew and original fixtures; commercial ROMs,
-derived saves and captures are not included.
+Public checks use licensed homebrew and original fixtures. No proprietary
+game ROMs, game-derived saves, or captures are included.
 The [headless ROM runner](docs/homebrew-check.md#interactive-rom-runner) supports automated libretro integration
 testing through frame stepping, joypad input, memory reads, and framebuffer
 capture. Public headless integration cases use MIT-licensed test ROMs.

@@ -16,7 +16,7 @@ the Japanese version has not been verified.
 
 This document describes the game-facing interface and LotusGBA's implementation
 contracts, not the complete RFU hardware specification. Synthetic NI identity
-tests are not tests of the commercial game or physical Wireless Adapter
+tests are not tests of a game or physical Wireless Adapter
 hardware.
 
 ## STWI and SIO commands

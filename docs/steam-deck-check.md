@@ -170,7 +170,7 @@ this save-state checkpoint. See the [M5 design and macOS result](save-states.md)
 
 **Status: five-minute manual checkpoint passed; tearing report closed for now in M4.**
 The 2026-10-26 report confirms that an x86-64 LotusGB core loaded in Steam
-RetroArch and ran two commercial Game Boy titles. It does not identify that older
+RetroArch and ran two Game Boy titles. It does not identify that older
 build's hash or RetroArch version. No direct Steam Deck connection is available
 from this task.
 
@@ -211,7 +211,7 @@ uses `make package-retroarch-macos`.
 
 Use a licensed homebrew ROM for the reproducible baseline. Big2Small is the
 default choice because its first puzzle and SRAM progress have a repeatable
-local profile. Keep commercial ROMs and game-derived files private.
+local profile. Keep private test data and captures outside the repository.
 
 1. Record the device's SteamOS version, RetroArch version, LotusGB core path
    and SHA-256, video driver, output resolution/scaling settings, and ROM
@@ -281,7 +281,7 @@ checks images delivered to a frontend and detects the earlier mixed-frame
 submission bug in a negative control. Its passing synthetic case does not
 establish the cause of the current game-specific report.
 
-The original scene-specific observation remains in private validation notes. The user later reported no recurrence during the Deck check or Mac testing. No production core or Deck binary changed during the investigation.
+The user later reported no recurrence during the Deck check or Mac testing. No production core or Deck binary changed during the investigation.
 
 If it returns, record the Deck model, SteamOS and RetroArch
 versions, video driver, display refresh/synchronization settings, ROM and exact
