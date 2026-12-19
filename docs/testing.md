@@ -208,3 +208,15 @@ different boundaries. The cleanup is to stop treating optional diagnostic
 suites as routine work and to keep their invocation instructions in this one
 guide.
 
+## Link-play validation summary
+
+Link-play support claims in the player guides rest on a two-level
+validation matrix: representative combinations for routine releases and
+public claims, and a broader exception scan for major releases or protocol
+changes.
+
+Some validation uses private test fixtures. Only aggregate results are
+published, and fixture files do not enter this repository or CI. Simulated
+delay results are reported as simulation, not as a real-network ping
+guarantee, and LAN, relay, and simulated results are stated separately.
+Only combinations and delays actually run are claimed.
