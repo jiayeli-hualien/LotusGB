@@ -3156,13 +3156,41 @@ void testLibretroNetpacketTwoProcessExchange(unsigned transferCount,
     unsigned relayedPackets = 0;
     constexpr unsigned rolePackets = 2;
     const unsigned expectedPackets = 2 * transferCount + rolePackets;
+    struct PendingPacket {
+        std::chrono::steady_clock::time_point deliverAt;
+        unsigned target;
+        std::vector<uint8_t> payload;
+    };
+    std::vector<PendingPacket> pendingPackets;
+    std::array<std::chrono::steady_clock::time_point, 2> lastDelivery{};
     bool relaySucceeded = true;
     const auto relayStart = std::chrono::steady_clock::now();
     const auto deadline = relayStart + kNetpacketTestRelayBudget;
     auto idleDeadline = relayStart + kNetpacketTestIdleBudget;
 
-    while ((!finished[0] || !finished[1]) &&
+    while ((!finished[0] || !finished[1] || !pendingPackets.empty()) &&
            std::chrono::steady_clock::now() < std::min(idleDeadline, deadline)) {
+        // Deliver due packets while continuing to receive from both endpoints.
+        const auto now = std::chrono::steady_clock::now();
+        for (size_t i = 0; i < pendingPackets.size();) {
+            if (pendingPackets[i].deliverAt > now) {
+                ++i;
+                continue;
+            }
+            const auto &pending = pendingPackets[i];
+            const auto written = test_platform::sendPacket(
+                sockets[pending.target][0], pending.payload.data(), pending.payload.size());
+            if (written != static_cast<decltype(written)>(pending.payload.size()))
+                relaySucceeded = false;
+            else {
+                ++relayedPackets;
+                if (relayedPackets <= expectedPackets)
+                    idleDeadline = std::chrono::steady_clock::now() + kNetpacketTestIdleBudget;
+            }
+            pendingPackets.erase(pendingPackets.begin() + i);
+        }
+        if (!relaySucceeded)
+            break;
         test_platform::PollDescriptor descriptors[] = {
             test_platform::observe(relayEndpointClosed[0] ? test_platform::invalidSocket : sockets[0][0]),
             test_platform::observe(relayEndpointClosed[1] ? test_platform::invalidSocket : sockets[1][0]),
@@ -3229,16 +3257,13 @@ void testLibretroNetpacketTwoProcessExchange(unsigned transferCount,
                     ? std::chrono::microseconds(100'000)
                     : std::chrono::microseconds(50'000 + 100'000 * (relayedPackets % 3))
                 : std::chrono::microseconds(100 + 100 * (relayedPackets % 3));
-            std::this_thread::sleep_for(packetDelay);
             const unsigned target = 1 - source;
-            const auto written = test_platform::sendPacket(sockets[target][0], packet.data(), static_cast<size_t>(size));
-            if (written != size)
-                relaySucceeded = false;
-            else {
-                ++relayedPackets;
-                if (relayedPackets <= expectedPackets)
-                    idleDeadline = std::chrono::steady_clock::now() + kNetpacketTestIdleBudget;
-            }
+            // Maintain FIFO within each direction when packet jitter varies.
+            const auto deliverAt = std::max(
+                std::chrono::steady_clock::now() + packetDelay, lastDelivery[target]);
+            lastDelivery[target] = deliverAt;
+            pendingPackets.push_back({deliverAt, target,
+                                      std::vector<uint8_t>(packet.begin(), packet.begin() + size)});
         }
         for (unsigned i = 0; i < 2; ++i) {
             if (finished[i])
