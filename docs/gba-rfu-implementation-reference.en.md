@@ -319,7 +319,7 @@ fixtures model a busy block callback, fixed local fade budget, conditional
 standby installation and unconditional UI transition. Both fail with unrestricted
 completion and pass with guarded completion; `trade_handoff_reference` covers
 the original remote-wait behavior. These are source-derived guest drivers, not
-game execution or an exact measurement of a game's frame budget.
+commercial-ROM execution or an exact measurement of the ROM's frame budget.
 `guarded_phase_boundaries` and `guarded_peer_boundary` cover conservative startup,
 idle-gap retention, peer data, mixed player rows and explicit key-phase recovery.
 
