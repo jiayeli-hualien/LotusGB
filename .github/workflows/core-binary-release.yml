@@ -256,7 +256,6 @@ jobs:
       - uses: actions/checkout@v7
       - name: Install pinned Android NDK
         run: |
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;30.0.16248370"
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/30.0.16248370"
           grep -q "Pkg.Revision = 30.0.16248370" "$ANDROID_NDK_HOME/source.properties"
