@@ -44,6 +44,4 @@ jobs:
 
       - name: Run GBIT instruction tests
         working-directory: lotus-gbemu
-        run: |
-          cd build
-          LD_LIBRARY_PATH="../../gbit:.${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" ./gbit_test
+        run: make test-gbit
