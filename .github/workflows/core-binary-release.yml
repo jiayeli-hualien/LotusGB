@@ -326,10 +326,11 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
+          title="LotusGB & LotusGBA ${RELEASE_TAG#core-}"
           if draft=$(gh release view --json isDraft --jq .isDraft -- "$RELEASE_TAG"); then
             if [[ "$draft" == true ]]; then
               gh release upload --clobber -- "$RELEASE_TAG" release-assets/*
-              gh release edit --draft=false -- "$RELEASE_TAG"
+              gh release edit --draft=false --title "$title" -- "$RELEASE_TAG"
             else
               published_assets=$(gh release view --json assets --jq '.assets[].name' -- "$RELEASE_TAG")
               for asset in release-assets/*; do
@@ -338,5 +339,5 @@ jobs:
               echo "Release $RELEASE_TAG is already published with all expected assets."
             fi
           else
-            gh release create --verify-tag --generate-notes -- "$RELEASE_TAG" release-assets/*
+            gh release create --title "$title" --verify-tag --generate-notes -- "$RELEASE_TAG" release-assets/*
           fi
