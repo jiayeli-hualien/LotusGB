@@ -8,12 +8,13 @@ players have the same device selected.
 
 ## Connect and play
 
-1. Use the same LotusGBA build and check the revisions and host roles below.
-   Connect only with trusted players. Check your save path and back up your
-   own save first. Netplay may redirect it.
-2. On a LAN, host and join directly. For relay play, only the host needs to
+1. **Save in-game before connecting.** Netplay restarts both games.
+2. Use the same LotusGBA build and check the revisions and host roles below.
+   Connect only with trusted players. Netplay may redirect your save path.
+   Check the location and back up your save.
+3. On a LAN, host and join directly. For relay play, only the host needs to
    enable **Use Relay Server** before opening the room.
-3. Choose the same activity in both games. Leave normally, save on each
+4. Choose the same activity in both games. Leave normally, save on each
    system and close both games. After a trade, reopen each save offline
    and check the party.
 
