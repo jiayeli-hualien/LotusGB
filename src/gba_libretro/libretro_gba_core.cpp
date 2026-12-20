@@ -1663,6 +1663,11 @@ unsigned retro_api_version(void) { return RETRO_API_VERSION; }
 void retro_set_environment(retro_environment_t callback) {
     environmentCallback = callback;
     if (environmentCallback) {
+        // Not a RetroAchievements-supported core: opt out explicitly so
+        // the frontend does not unlock achievements with this core.
+        const bool supportAchievements = false;
+        environmentCallback(RETRO_ENVIRONMENT_SET_SUPPORT_ACHIEVEMENTS,
+                            const_cast<bool *>(&supportAchievements));
         bool noGame = false;
         environmentCallback(RETRO_ENVIRONMENT_SET_SUPPORT_NO_GAME, &noGame);
         registerCoreOptions();

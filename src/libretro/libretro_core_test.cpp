@@ -38,6 +38,7 @@ unsigned videoRefreshCount = 0;
 unsigned observedPitch = 0;
 std::string hardwareModelOption = "auto";
 bool modelOptionAdvertised = false;
+bool achievementsOptedOut = false;
 std::string netpacketTraceOption = "off";
 bool netpacketTraceOptionAdvertised = false;
 bool throwDuringModelRegistration = false;
@@ -207,6 +208,10 @@ void processNetpacketPollReceive() {
 }
 
 bool environmentCallback(unsigned command, void *data) {
+    if (command == RETRO_ENVIRONMENT_SET_SUPPORT_ACHIEVEMENTS) {
+        achievementsOptedOut = !*static_cast<const bool *>(data);
+        return true;
+    }
     if (command == RETRO_ENVIRONMENT_SET_SUBSYSTEM_INFO) {
         linkSubsystem = static_cast<const retro_subsystem_info *>(data);
         return true;
@@ -3310,6 +3315,8 @@ int main(int argc, char **argv) {
     retro_set_input_poll(inputPollCallback);
     retro_set_input_state(inputStateCallback);
     retro_init();
+    expect(achievementsOptedOut,
+           "core opts out of RetroAchievements support");
 
 #ifdef _WIN32
     expect(test_platform::initialize(), "initialize Winsock");
