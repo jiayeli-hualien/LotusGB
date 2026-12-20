@@ -138,6 +138,21 @@ LinkDevice loadedLinkDevice = LinkDevice::LinkCable;
 void registerCoreOptions() {
     if (!environmentCallback)
         return;
+    // Keep persisted values stable for existing configs and headless runners.
+    // Older frontends display the raw values through SET_VARIABLES below.
+    unsigned version = 0;
+    if (environmentCallback(RETRO_ENVIRONMENT_GET_CORE_OPTIONS_VERSION, &version) && version >= 1) {
+        static retro_core_option_definition definitions[] = {
+            {BIOS_MODE_OPTION, "GBA BIOS startup (restart content to apply)", nullptr,
+             {{"Automatic", nullptr}, {"Use BIOS", nullptr}, {"Skip BIOS", nullptr}}, "Automatic"},
+            {LINK_DEVICE_OPTION, "Link device (restart content to apply)",
+             "Both players must use the same device. Choose Wireless Adapter Only for the Union Room.",
+             {{"Link Cable", nullptr}, {"Wireless Adapter", "Wireless Adapter Only"}}, "Link Cable"},
+            {},
+        };
+        if (environmentCallback(RETRO_ENVIRONMENT_SET_CORE_OPTIONS, definitions))
+            return;
+    }
     retro_variable options[] = {
         {BIOS_MODE_OPTION,
          "GBA BIOS startup (restart content to apply); Automatic|Use BIOS|Skip BIOS"},

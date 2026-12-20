@@ -18,7 +18,7 @@
 
 ## 裝置選擇與連線準備
 
-核心選項 `lotusgba_link_device` 可選 `Link Cable`（連接線，預設）或 `Wireless Adapter`。切換後需重新載入遊戲。ROM 識別用來選相容的遊戲連線設定檔，不會覆蓋玩家的裝置選擇。連接線模式不回覆 Wireless Adapter 的啟動檢查。
+核心選項 `lotusgba_link_device` 可選 `Link Cable`（連接線，預設）或 `Wireless Adapter`（支援選項標籤的前端會顯示 **Wireless Adapter Only**）。切換後需重新載入遊戲。ROM 識別用來選相容的遊戲連線設定檔，不會覆蓋玩家的裝置選擇。連接線模式不回覆 Wireless Adapter 的啟動檢查。
 
 Netplay 啟動時，兩端交換 ROM 身分、連線時鐘、卡帶儲存區大小和裝置選擇，不交換 SRAM 存檔內容。雙方需使用相容的 ROM 並選擇相同裝置，各自保留自己的存檔。若裝置選項不一致，核心會拒絕連線。開始 Netplay 仍會重啟遊戲；取消這個重啟是另外的前端工作。
 

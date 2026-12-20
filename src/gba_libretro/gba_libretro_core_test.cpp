@@ -41,8 +41,10 @@ std::vector<std::string> logMessages;
 std::string systemDirectoryPath;
 std::string biosStartupMode = "Automatic";
 bool biosOptionRegistered = false;
-std::string linkDeviceOption = "Wireless Adapter";
+const char *linkDeviceOption = "Wireless Adapter";
 bool linkDeviceOptionRegistered = false;
+bool labeledOptionsRegistered = false;
+unsigned optionsVersion = 0;
 
 void inputPoll() {}
 
@@ -103,13 +105,33 @@ bool environment(unsigned command, void *data) {
         linkSubsystem = static_cast<const retro_subsystem_info *>(data);
         return true;
     }
+    if (command == RETRO_ENVIRONMENT_GET_CORE_OPTIONS_VERSION) {
+        *static_cast<unsigned *>(data) = optionsVersion;
+        return true;
+    }
+    if (command == RETRO_ENVIRONMENT_SET_CORE_OPTIONS) {
+        const auto *options = static_cast<const retro_core_option_definition *>(data);
+        assert(std::string(options[0].key) == "lotusgba_bios_mode");
+        assert(std::string(options[0].default_value) == "Automatic");
+        const auto &link = options[1];
+        assert(std::string(link.key) == "lotusgba_link_device");
+        assert(std::string(link.default_value) == "Link Cable");
+        assert(std::string(link.values[0].value) == "Link Cable");
+        assert(std::string(link.values[1].value) == "Wireless Adapter");
+        assert(std::string(link.values[1].label) == "Wireless Adapter Only");
+        assert(!link.values[2].value);
+        labeledOptionsRegistered = true;
+        return true;
+    }
     if (command == RETRO_ENVIRONMENT_SET_VARIABLES) {
         const auto *options = static_cast<const retro_variable *>(data);
         for (size_t index = 0; options[index].key; ++index) {
             biosOptionRegistered |=
                 std::string(options[index].key) == "lotusgba_bios_mode";
-            linkDeviceOptionRegistered |=
-                std::string(options[index].key) == "lotusgba_link_device";
+            if (std::string(options[index].key) == "lotusgba_link_device") {
+                assert(std::string(options[index].value).find("; Link Cable|Wireless Adapter") != std::string::npos);
+                linkDeviceOptionRegistered = true;
+            }
         }
         return true;
     }
@@ -120,7 +142,8 @@ bool environment(unsigned command, void *data) {
     if (command == RETRO_ENVIRONMENT_GET_VARIABLE) {
         auto *option = static_cast<retro_variable *>(data);
         if (option && option->key && std::string(option->key) == "lotusgba_link_device") {
-            option->value = linkDeviceOption.c_str(); return true;
+            option->value = linkDeviceOption;
+            return linkDeviceOption != nullptr;
         }
         if (option && option->key &&
             std::string(option->key) == "lotusgba_bios_mode") {
@@ -2095,7 +2118,8 @@ void runPokemonCableSelectionCheck() {
         {"adapter-presence.gba", adapterProbe.data(), adapterProbe.size(), nullptr},
         {"adapter-presence.gba", adapterProbe.data(), adapterProbe.size(), nullptr}};
     biosStartupMode = "Skip BIOS";
-    for (const char *device : {"Link Cable", "Wireless Adapter"}) {
+    const char *devices[] = {nullptr, "Link Cable", "Wireless Adapter"};
+    for (const char *device : devices) {
         linkDeviceOption = device;
         assert(retro_load_game_special(linkSubsystem->id, pair, 2));
         for (unsigned pass = 0; pass < 2; ++pass) {
@@ -2107,7 +2131,7 @@ void runPokemonCableSelectionCheck() {
             for (unsigned frame = 0; frame < 3; ++frame) retro_run();
             for (unsigned player = 0; player < 2; ++player) {
                 const auto *save = static_cast<uint8_t *>(retro_get_memory_data(linkSubsystem->roms[player].memory[0].type));
-                assert(save[0] == (std::string(device) == "Link Cable" ? 0xFF : 0));
+                assert(save[0] == (device && std::string(device) == "Wireless Adapter" ? 0 : 0xFF));
             }
         }
         retro_unload_game();
@@ -2116,7 +2140,9 @@ void runPokemonCableSelectionCheck() {
     rom[0xAC] = 'B'; rom[0xAD] = 'P'; rom[0xAE] = 'E'; rom[0xAF] = 'E';
     const retro_game_info game{"original-cable-profile-probe.gba", rom.data(), rom.size(), nullptr};
     for (bool mismatch : {false, true}) {
-        linkDeviceOption = "Link Cable"; biosStartupMode = "Skip BIOS";
+        // A fresh install must advertise Cable and reject a saved wireless peer.
+        linkDeviceOption = nullptr;
+        biosStartupMode = "Skip BIOS";
         assert(retro_load_game(&game));
         sentNetpackets.clear(); logMessages.clear();
         netpacket->start(0, [](int, const void *data, size_t len, uint16_t) {
@@ -2786,7 +2812,10 @@ void runWideMemoryReadChecks() {
 int main() {
     runWideMemoryReadChecks();
     retro_set_environment(environment);
-    assert(biosOptionRegistered);
+    assert(biosOptionRegistered && linkDeviceOptionRegistered);
+    optionsVersion = 2;
+    retro_set_environment(environment);
+    assert(labeledOptionsRegistered);
     assert(!netpacket);
     retro_set_video_refresh(videoRefresh);
     retro_set_audio_sample_batch(audioBatch);

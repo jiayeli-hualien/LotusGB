@@ -64,6 +64,9 @@ in [the RFU inventory](gba-rfu-protocol.md#scope-and-evidence).
 ### Device choice and session setup
 
 `lotusgba_link_device` selects `Link Cable` (default) or `Wireless Adapter`.
+The **Wireless Adapter Only** label retains the stored value `Wireless Adapter`.
+The v16 Startup device byte is unchanged. Older builds may default to wireless,
+so confirm both peers use the same device before connecting.
 Restart content to apply a device change. Cable mode does not answer the RFU
 adapter bootstrap, including after a system reset. ROM identification selects
 the compatible protocol, not the user's device preference.

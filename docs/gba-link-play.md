@@ -2,12 +2,20 @@
 
 [繁體中文](gba-link-play.zh-TW.md) | English
 
-**Link Cable** is the default and the recommended choice for all supported
-pairs, including Emerald to Emerald. Both players must select the same
-device; reload the content after changing it. **Wireless Adapter** remains
-available for Emerald to Emerald, but in RetroArch GUI Netplay it can
-freeze one side (disconnecting unfreezes it), so use it only if you
-specifically need the wireless activity.
+For regular trades, keep **Link Cable** and use the in-game Cable Club.
+Two fresh installs already match. After an upgrade, check that both players
+have the same device selected, since saved settings may carry over.
+
+**Advanced option for the Union Room**
+
+With identical English Emerald ROMs, both players can select **Wireless
+Adapter Only** (shown as **Wireless Adapter** on some frontends). Only one
+device is active at a time. To use the Cable Club again, both players must
+switch back to **Link Cable**.
+
+Wireless trades and single battles have succeeded over relay. Players have
+also reported one side freezing when connecting through the RetroArch GUI.
+The cause is unconfirmed. Neither device guarantees a stable relay session.
 
 ## Which games can connect?
 
@@ -43,9 +51,8 @@ and back up your save before trading.
    Adapter requires identical ROMs. For mixed Link Cable pairs, use a
    build that supports both revisions. [PR #5](https://github.com/jiayeli-hualien/LotusGB/pull/5)
    introduced Rev 0 pairs only. `core-v0.1.4` predates mixed-pair support.
-2. On each device, open **Quick Menu → Options → Link device** and select the
-   same device. The core option label is currently shown in English. Close and
-   reload the content after changing it.
+2. To change devices, open **Quick Menu → Options → Link device**.
+   Close and reload the content after any change, then connect.
 3. Check RetroArch's active save path. Netplay settings may redirect it.
 
 ## Connect and play

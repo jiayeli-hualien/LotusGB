@@ -2,7 +2,13 @@
 
 [繁體中文](gba-link-play.zh-TW.md) | [English](gba-link-play.md)
 
-**連接線（Link Cable）**是預設值，也是所有支援配對（包含綠寶石對綠寶石）的建議選擇。雙方必須選相同裝置，改完重新載入遊戲。**Wireless Adapter** 仍可選，但 RetroArch GUI Netplay 下可能凍結其中一邊（斷線可解除），只有需要無線活動時才用。
+一般交換請使用預設的 **Link Cable（連接線）**。雙方都是新安裝時，無須改設定。連上 Netplay 後，雙方進入遊戲內的連線俱樂部（Cable Club）。升級後若保留了舊設定，請先確認雙方選用相同裝置。
+
+**進階選項：無線廣場（Union Room）**
+
+雙方使用相同的英文版綠寶石 ROM 時，可一起改選 **Wireless Adapter Only**（部分前端顯示 **Wireless Adapter**）。一次只能使用一種裝置，核心不會自動切換。活動結束後，若要再用連接線，雙方都要切回 **Link Cable**。
+
+無線模式曾透過中繼完成交換與單打。也有玩家回報使用 RetroArch 圖形介面連線時單邊凍結，原因尚未確認。兩種裝置都無法保證中繼連線品質。
 
 ## 哪些遊戲可以連線？
 
@@ -28,7 +34,7 @@
 **存檔與安全：**LotusGBA 不會傳送整份存檔。交換時，遊戲會傳送本次交易所需的寶可夢資料，並由兩端各自更新自己的存檔。使用未修改的 ROM 仍不能排除核心或網路連線風險；請只與信任的玩家連線，並在交換前備份存檔。
 
 1. 雙方各用自己的存檔，並使用相同版本的 LotusGBA。Wireless Adapter 要求雙方使用相同 ROM。跨遊戲交換時，請確認核心支援雙方的修訂版。[PR #5](https://github.com/jiayeli-hualien/LotusGB/pull/5) 當時僅加入 Rev 0 的跨遊戲配對，更早的 `core-v0.1.4` 尚未支援跨遊戲配對。
-2. 在兩台裝置的 RetroArch 開啟 **快速選單 → 核心選項（Options）→ Link device**，選擇相同裝置。選項名稱目前顯示為英文 **Link device**；更改後關閉並重新載入遊戲內容。
+2. 如需切換裝置，請到 **快速選單 → 核心選項（Options）→ Link device**。更改後關閉並重新載入遊戲，再建立連線。
 3. 確認 RetroArch 使用的存檔位置。Netplay 設定可能會導向不同的存檔路徑。
 
 ## 開始連線
