@@ -2,13 +2,21 @@
 
 [繁體中文](gba-link-play.zh-TW.md) | [English](gba-link-play.md)
 
-一般交換請使用預設的 **Link Cable（連接線）**。雙方都是新安裝時，無須改設定。連上 Netplay 後，雙方進入遊戲內的連線俱樂部（Cable Club）。升級後若保留了舊設定，請先確認雙方選用相同裝置。
+一般交換請保留預設的 **Link Cable**，連上 Netplay 後進入 **Cable Club**。升級可能保留舊設定，請確認雙方選用相同裝置。
 
-**進階選項：無線廣場（Union Room）**
+## 開始連線
 
-雙方使用相同的英文版綠寶石 ROM 時，可一起改選 **Wireless Adapter Only**（部分前端顯示 **Wireless Adapter**）。一次只能使用一種裝置，核心不會自動切換。活動結束後，若要再用連接線，雙方都要切回 **Link Cable**。
+1. 雙方使用相同版本的 LotusGBA，依下表核對遊戲版本與開房角色。只與信任的玩家連線。各自確認 RetroArch 的存檔位置並先備份，Netplay 可能改變存檔路徑。
+2. 同一區域網路（LAN）可直接開房、加入。若使用中繼，只有開房者需先啟用 **Use Relay Server**。
+3. 雙方在遊戲內選擇相同活動。結束後正常離場、各自存檔並關閉遊戲。交換後分別離線重開，確認隊伍。
 
-無線模式曾透過中繼完成交換與單打。也有玩家回報使用 RetroArch 圖形介面連線時單邊凍結，原因尚未確認。兩種裝置都無法保證中繼連線品質。
+交換時不會傳送整份存檔，雙方各自更新存檔。
+
+## 無線廣場（Union Room）
+
+雙方使用相同的英文版綠寶石 ROM 時，可在 **快速選單 → 核心選項（Options）→ Link device** 改選 **Wireless Adapter Only**（部分前端顯示 **Wireless Adapter**）。回到 Cable Club 時，雙方都要切回 **Link Cable**。每次切換後請關閉並重新載入遊戲。
+
+使用無線模式連接 RetroArch Netplay 時，曾有一端凍結的回報，原因尚未確認。
 
 ## 哪些遊戲可以連線？
 
@@ -25,25 +33,8 @@
 
 自動測試在同一台電腦上以兩個獨立程序執行，無法據此判斷 LAN 或中繼連線的穩定性。跨遊戲配對尚未確認中繼連線結果。
 
-### 日文版綠寶石的開發進度
+日文版綠寶石可辨識無線設定檔，尚未驗證無線遊玩，連接線支援仍待開發。
 
-核心已能辨識日文版綠寶石的 Wireless Adapter 設定檔。Wireless Adapter 的實際連線與遊玩測試，以及 Link Cable 的開發與測試仍待排程。
-
-## 連線前
-
-**存檔與安全：**LotusGBA 不會傳送整份存檔。交換時，遊戲會傳送本次交易所需的寶可夢資料，並由兩端各自更新自己的存檔。使用未修改的 ROM 仍不能排除核心或網路連線風險；請只與信任的玩家連線，並在交換前備份存檔。
-
-1. 雙方各用自己的存檔，並使用相同版本的 LotusGBA。Wireless Adapter 要求雙方使用相同 ROM。跨遊戲交換時，請確認核心支援雙方的修訂版。[PR #5](https://github.com/jiayeli-hualien/LotusGB/pull/5) 當時僅加入 Rev 0 的跨遊戲配對，更早的 `core-v0.1.4` 尚未支援跨遊戲配對。
-2. 如需切換裝置，請到 **快速選單 → 核心選項（Options）→ Link device**。更改後關閉並重新載入遊戲，再建立連線。
-3. 確認 RetroArch 使用的存檔位置。Netplay 設定可能會導向不同的存檔路徑。
-
-## 開始連線
-
-1. **同一區域網路（LAN）：**兩台裝置先連到同一個區域網路；一方直接開 Netplay 房，另一方連到該主機，不使用中繼伺服器。
-2. **使用中繼伺服器（relay）：**開房者在 Netplay 設定啟用 **Use Relay Server** 後開房；另一方加入同一個房間即可，不必另外啟用中繼選項。
-3. RetroArch 顯示已連線，不代表遊戲內連線已完成。雙方還要在遊戲中進入相同的 Wireless Adapter 或連接線活動，依提示完成交換或對戰。
-4. 正常結束活動並各自在遊戲中存檔，再正常關閉遊戲內容或 RetroArch。交換後分別離線重開兩份存檔，確認結果已保存。
-
-若遊戲沒有連上，請先依表格核對 ROM 版本和開房者的遊戲，再確認雙方選擇相同的連線裝置與遊戲活動。回報問題時請提供核心與 RetroArch 版本、連線裝置、LAN 或 relay、進行到的步驟及雙端 log；請勿附上 ROM 或存檔。
+回報問題時請附核心與 RetroArch 版本、裝置、LAN 或中繼、卡住的步驟及雙端日誌。請勿附上 ROM 或存檔。
 
 **技術資料：**[RFU 無線介面](gba-rfu-protocol.zh-TW.md) · [連接線](gba-pokemon-cable.zh-TW.md) · [RetroArch Netplay 指南](https://docs.libretro.com/guides/netplay-getting-started/)

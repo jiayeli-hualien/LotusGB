@@ -2,20 +2,32 @@
 
 [繁體中文](gba-link-play.zh-TW.md) | English
 
-For regular trades, keep **Link Cable** and use the in-game Cable Club.
-Two fresh installs already match. After an upgrade, check that both players
-have the same device selected, since saved settings may carry over.
+For regular trades, keep **Link Cable** (the default) and enter the **Cable
+Club** after connecting. Upgrades may keep older settings, so check that both
+players have the same device selected.
 
-**Advanced option for the Union Room**
+## Connect and play
 
-With identical English Emerald ROMs, both players can select **Wireless
-Adapter Only** (shown as **Wireless Adapter** on some frontends). Only one
-device is active at a time. To use the Cable Club again, both players must
-switch back to **Link Cable**.
+1. Use the same LotusGBA build and check the revisions and host roles below.
+   Connect only with trusted players. Check your save path and back up your
+   own save first. Netplay may redirect it.
+2. On a LAN, host and join directly. For relay play, only the host needs to
+   enable **Use Relay Server** before opening the room.
+3. Choose the same activity in both games. Leave normally, save on each
+   system and close both games. After a trade, reopen each save offline
+   and check the party.
 
-Wireless trades and single battles have succeeded over relay. Players have
-also reported one side freezing when connecting through the RetroArch GUI.
-The cause is unconfirmed. Neither device guarantees a stable relay session.
+Trades send the required Pokémon data. Each game updates its own save.
+
+## Union Room
+
+With identical English Emerald ROMs, both players can open **Quick Menu →
+Options → Link device** and select **Wireless Adapter Only** (**Wireless
+Adapter** on some frontends). Both must switch back to **Link Cable** for
+the Cable Club. Close and reload the game after each change.
+
+One side has reportedly frozen when connecting in wireless mode through the
+RetroArch GUI. The cause is unconfirmed.
 
 ## Which games can connect?
 
@@ -33,47 +45,11 @@ These results cover English games in the roles shown. Emerald is Rev 0.
 The automated tests used two local processes. They do not establish LAN
 or relay reliability. Mixed pairs have no confirmed relay results.
 
-### Japanese Pokémon Emerald
+For Japanese Emerald, the core recognizes the wireless profile. Wireless
+gameplay remains unverified and Link Cable support is pending.
 
-The core already recognizes the Wireless Adapter profile for Japanese Emerald.
-Wireless Adapter gameplay tests and Link Cable development and testing
-are awaiting scheduling.
-
-## Before connecting
-
-**Saves and safety:** LotusGBA does not send the full save file. During a
-trade, the game sends the Pokémon data needed for that trade, and each side
-updates its own save. Using an unmodified ROM does not eliminate security
-risks in the core or network connection; connect only with players you trust
-and back up your save before trading.
-
-1. Use your own save and the same LotusGBA build on both systems. Wireless
-   Adapter requires identical ROMs. For mixed Link Cable pairs, use a
-   build that supports both revisions. [PR #5](https://github.com/jiayeli-hualien/LotusGB/pull/5)
-   introduced Rev 0 pairs only. `core-v0.1.4` predates mixed-pair support.
-2. To change devices, open **Quick Menu → Options → Link device**.
-   Close and reload the content after any change, then connect.
-3. Check RetroArch's active save path. Netplay settings may redirect it.
-
-## Connect and play
-
-1. **LAN:** Put both devices on the same local network. One player hosts
-   directly, and the other connects to that host without a relay server.
-2. **Relay:** The host enables **Use Relay Server** before hosting; the other
-   player joins that same room and does not need to enable the option
-   separately.
-3. In both games, enter the matching Wireless Adapter or Cable activity and
-   follow the game's prompts. A RetroArch connection alone does not mean the
-   games have linked.
-4. End the activity normally, save in each game, and close the content or
-   RetroArch normally. After a trade, reopen both saves separately and check
-   the result.
-
-If the games do not link, check the ROM revisions and host roles against the
-table. Confirm that both players selected the same device and activity.
-When reporting a problem, include core and
-RetroArch versions, device, LAN or relay, the stage reached, and logs from both
-ends. Please do not attach ROM or save files to issue reports.
+When reporting issues, include core and RetroArch versions, device, LAN or
+relay, the step that failed and both logs. Do not attach ROMs or saves.
 
 **Details:** [Wireless Adapter (RFU)](gba-rfu-protocol.md#scope-and-evidence) ·
 [Link Cable](gba-pokemon-cable.md) ·
