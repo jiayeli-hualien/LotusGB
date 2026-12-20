@@ -800,7 +800,7 @@ void sendStartup() {
     net.sentStartup = true;
 }
 
-// Allow mixed cartridges only within the recognized English Hoenn Cable profiles.
+// Allow mixed cartridges only within a recognized English Link Cable group.
 // Keep the original startup packet and require exact equality for RFU.
 constexpr uint64_t RUBY_US_REV0 = 0xcff61b38c824bd22ull;
 constexpr uint64_t SAPPHIRE_US_REV0 = 0xfc62ecce9a06f5d8ull;
@@ -815,14 +815,29 @@ constexpr bool isEnglishRubySapphire(uint64_t id) {
         id == SAPPHIRE_US_REV0 || id == SAPPHIRE_EN_REV1 || id == SAPPHIRE_EN_REV2;
 }
 
+constexpr uint64_t FIRERED_US_REV0 = 0x7bdb97b2a82343d0ull;
+constexpr uint64_t LEAFGREEN_US_REV0 = 0x952bcbce7525b2e7ull;
+
+constexpr bool isKantoCableRom(uint64_t id) {
+    return id == FIRERED_US_REV0 || id == LEAFGREEN_US_REV0;
+}
+
 constexpr bool isHoennCableRom(uint64_t id) {
     return isEnglishRubySapphire(id) || id == POKEMON_EMERALD_US_ROM_FINGERPRINT;
 }
 
 constexpr bool compatibleCartridges(LinkDevice device, uint64_t local, uint64_t peer) {
-    return local == peer || (device == LinkDevice::LinkCable &&
-                             isHoennCableRom(local) && isHoennCableRom(peer));
+    if (local == peer) return true;
+    if (device != LinkDevice::LinkCable) return false;
+    return (isHoennCableRom(local) && isHoennCableRom(peer)) ||
+           (isKantoCableRom(local) && isKantoCableRom(peer));
 }
+
+static_assert(compatibleCartridges(LinkDevice::LinkCable, FIRERED_US_REV0, LEAFGREEN_US_REV0));
+static_assert(compatibleCartridges(LinkDevice::LinkCable, LEAFGREEN_US_REV0, FIRERED_US_REV0));
+static_assert(!compatibleCartridges(LinkDevice::WirelessAdapter, FIRERED_US_REV0, LEAFGREEN_US_REV0));
+static_assert(!compatibleCartridges(LinkDevice::LinkCable, FIRERED_US_REV0, RUBY_US_REV0));
+static_assert(!compatibleCartridges(LinkDevice::LinkCable, LEAFGREEN_US_REV0, 0));
 
 static_assert(compatibleCartridges(LinkDevice::LinkCable, RUBY_US_REV0, SAPPHIRE_US_REV0));
 static_assert(compatibleCartridges(LinkDevice::LinkCable, SAPPHIRE_US_REV0, RUBY_US_REV0));
@@ -1091,7 +1106,9 @@ void startRemoteEmulation() {
     const bool cable = loadedLinkDevice == LinkDevice::LinkCable;
     const bool englishEmerald = loadedRom.size() > 0xAF &&
         std::equal(loadedRom.begin() + 0xAC, loadedRom.begin() + 0xB0, "BPEE");
-    if ((cable && !englishEmerald && !isEnglishRubySapphire(romFingerprint())) || (!cable && !hasEmeraldRfuGameCode())) {
+    const auto id = cable ? romFingerprint() : 0;
+    if ((cable && !englishEmerald && !isEnglishRubySapphire(id) && !isKantoCableRom(id)) ||
+        (!cable && !hasEmeraldRfuGameCode())) {
         failNetplay(cable ? "Unsupported Pokemon Link Cable cartridge"
                          : "Wireless Adapter requires a supported Emerald RFU profile");
         return;
@@ -1112,7 +1129,7 @@ void startRemoteEmulation() {
             sendRemoteFrameProgress, {}, sendRemoteDataBlock);
         gbaSystem->setRemoteMultiplayerBufferedProtocol(true);
         gbaSystem->setRemoteMultiplayerEventPump(netpacketPoll);
-        if (romFingerprint() == POKEMON_EMERALD_US_ROM_FINGERPRINT) {
+        if (id == POKEMON_EMERALD_US_ROM_FINGERPRINT) {
             // The game's child can need another local handshake callback
             // after the real peer pair, before it accepts the player count.
             constexpr uint32_t LINK_STATE = 0x03003171;
@@ -1153,7 +1170,9 @@ void startRemoteEmulation() {
         net.guestFrameMeasurementStarted = true;
         logMessage(RETRO_LOG_INFO, englishEmerald
             ? "GBA Netplay started buffered Pokemon cable (English Emerald)"
-            : "GBA Netplay started buffered Pokemon cable (English Ruby/Sapphire)");
+            : isKantoCableRom(id)
+                ? "GBA Netplay started buffered Pokemon cable (English FireRed/LeafGreen)"
+                : "GBA Netplay started buffered Pokemon cable (English Ruby/Sapphire)");
         return;
     }
     const auto rfuId = [](uint16_t clientId) {
