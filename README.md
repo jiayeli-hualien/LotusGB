@@ -28,7 +28,9 @@ or hardware-level fidelity. See the [GBA implementation status](docs/gba-status.
 
 LotusGBA supports network play in English Pokémon Emerald with the Wireless
 Adapter or Link Cable. Link Cable also supports selected pairings with English
-Pokémon Ruby and Sapphire. See the
+Pokémon Ruby and Sapphire. A local two-process test also verified a Link Cable
+trade between English FireRed and LeafGreen (both Rev 0) and confirmed both
+saves after restarting. See the
 [LotusGBA link play guide](docs/gba-link-play.md) for device selection,
 compatibility, save precautions and connection steps.
 

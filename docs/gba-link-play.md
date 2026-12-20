@@ -42,6 +42,9 @@ These results cover English games in the roles shown. Emerald is Rev 0.
 | Sapphire Rev 1 or 2 | Emerald | Link Cable | Local automated trade and save reload for each revision. |
 | Ruby Rev 0, 1 or 2 | Emerald | Link Cable | Local automated trade and save reload for each revision. |
 | Ruby Rev 0, 1 or 2 | Sapphire Rev 0, 1 or 2 | Link Cable | Local automated trade and save reload for all nine pairs. |
+| FireRed Rev 0 | LeafGreen Rev 0 | Link Cable | Local automated trade and cold reload on both sides. LAN and relay unverified. |
+
+For FireRed and LeafGreen, use core-v0.1.9 or later on both sides. Only the Link Cable pairing shown above has been tested.
 
 The automated tests used two local processes. They do not establish LAN
 or relay reliability. Mixed pairs have no confirmed relay results.
