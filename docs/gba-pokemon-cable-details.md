@@ -10,15 +10,20 @@ separate English [implementation reference](gba-pokemon-cable-implementation-ref
 
 Link Cable accepts selected English Ruby, Sapphire and Emerald revisions.
 See the [link play guide](gba-link-play.md) for tested combinations.
-The core option `lotusgba_link_device` selects `Wireless
-Adapter` or `Link Cable`; reload the content after changing it. ROM
+The core option `lotusgba_link_device` defaults to `Link Cable`. To use
+`Wireless Adapter`, change the option and reload the content. ROM
 identification selects a compatible profile but does not override the device
 choice.
 
 At Netplay startup, both ends exchange ROM identity, session clock, cartridge
 storage size and device choice, but not SRAM contents. A device mismatch is
 rejected. Each end runs its own game and keeps its own save.
-Starting a session retains the existing game-restart behavior.
+
+After the handshake, each peer calls `startRemoteEmulation()` to rebuild its
+`GbaSystem` and configure the selected device before the first frame. This
+lets the game detect the device at boot. Both cable and wireless sessions
+reuse local SRAM and RTC storage and share a session start time. CPU state
+and working RAM do not carry over, so unsaved progress is lost.
 
 ## Handshake and data transfer
 
