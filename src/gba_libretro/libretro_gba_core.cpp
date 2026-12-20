@@ -800,7 +800,7 @@ void sendStartup() {
     net.sentStartup = true;
 }
 
-// Allow mixed cartridges only within a recognized English Link Cable group.
+// Allow mixed cartridges only for supported English Link Cable pairs.
 // Keep the original startup packet and require exact equality for RFU.
 constexpr uint64_t RUBY_US_REV0 = 0xcff61b38c824bd22ull;
 constexpr uint64_t SAPPHIRE_US_REV0 = 0xfc62ecce9a06f5d8ull;
@@ -826,17 +826,37 @@ constexpr bool isHoennCableRom(uint64_t id) {
     return isEnglishRubySapphire(id) || id == POKEMON_EMERALD_US_ROM_FINGERPRINT;
 }
 
-constexpr bool compatibleCartridges(LinkDevice device, uint64_t local, uint64_t peer) {
-    if (local == peer) return true;
-    if (device != LinkDevice::LinkCable) return false;
-    return (isHoennCableRom(local) && isHoennCableRom(peer)) ||
-           (isKantoCableRom(local) && isKantoCableRom(peer));
+constexpr bool isGen3CableRom(uint64_t id) {
+    return isHoennCableRom(id) || isKantoCableRom(id);
 }
 
+constexpr bool compatibleCartridges(LinkDevice device, uint64_t local, uint64_t peer) {
+    return local == peer || (device == LinkDevice::LinkCable &&
+                             isGen3CableRom(local) && isGen3CableRom(peer));
+}
+
+// Each peer owns its own RTC. Kanto cartridges have none, unlike Hoenn.
+constexpr size_t expectedRtcSize(uint64_t id) {
+    return isKantoCableRom(id) ? 0 : LOTUSGBA::GbaCartridgeRtc::STORAGE_SIZE;
+}
+
+constexpr bool compatibleRtc(LinkDevice device, uint64_t local, uint64_t peer,
+                             size_t localSize, size_t peerSize) {
+    if (device == LinkDevice::LinkCable && isGen3CableRom(local) && isGen3CableRom(peer))
+        return localSize == expectedRtcSize(local) && peerSize == expectedRtcSize(peer);
+    return localSize == peerSize;
+}
+
+static_assert(compatibleRtc(LinkDevice::LinkCable, FIRERED_US_REV0, POKEMON_EMERALD_US_ROM_FINGERPRINT, 0, 24));
+static_assert(compatibleRtc(LinkDevice::LinkCable, RUBY_US_REV0, LEAFGREEN_US_REV0, 24, 0));
+static_assert(!compatibleRtc(LinkDevice::LinkCable, FIRERED_US_REV0, RUBY_US_REV0, 0, 0));
+static_assert(!compatibleRtc(LinkDevice::LinkCable, RUBY_US_REV0, LEAFGREEN_US_REV0, 24, 24));
+static_assert(!compatibleRtc(LinkDevice::WirelessAdapter, RUBY_US_REV0, LEAFGREEN_US_REV0, 24, 0));
+static_assert(!compatibleCartridges(LinkDevice::WirelessAdapter, RUBY_US_REV0, LEAFGREEN_US_REV0));
 static_assert(compatibleCartridges(LinkDevice::LinkCable, FIRERED_US_REV0, LEAFGREEN_US_REV0));
 static_assert(compatibleCartridges(LinkDevice::LinkCable, LEAFGREEN_US_REV0, FIRERED_US_REV0));
 static_assert(!compatibleCartridges(LinkDevice::WirelessAdapter, FIRERED_US_REV0, LEAFGREEN_US_REV0));
-static_assert(!compatibleCartridges(LinkDevice::LinkCable, FIRERED_US_REV0, RUBY_US_REV0));
+static_assert(compatibleCartridges(LinkDevice::LinkCable, FIRERED_US_REV0, RUBY_US_REV0));
 static_assert(!compatibleCartridges(LinkDevice::LinkCable, LEAFGREEN_US_REV0, 0));
 
 static_assert(compatibleCartridges(LinkDevice::LinkCable, RUBY_US_REV0, SAPPHIRE_US_REV0));
@@ -855,8 +875,11 @@ static_assert(compatibleCartridges(LinkDevice::LinkCable, SAPPHIRE_EN_REV2, POKE
 static_assert(!compatibleCartridges(LinkDevice::WirelessAdapter, RUBY_EN_REV2, SAPPHIRE_EN_REV1));
 
 void receiveStartup(const uint8_t *data, size_t size) {
-    if (size != 22 || net.receivedStartup ||
-        !compatibleCartridges(loadedLinkDevice, romFingerprint(), readInteger(data, 8)))
+    if (size != 22 || net.receivedStartup)
+        throw std::runtime_error("Invalid GBA Netplay startup");
+    const auto local = romFingerprint();
+    const auto peer = readInteger(data, 8);
+    if (!compatibleCartridges(loadedLinkDevice, local, peer))
         throw std::runtime_error("GBA Netplay requires identical ROMs or a supported Link Cable pair");
     if (data[21] != static_cast<uint8_t>(loadedLinkDevice))
         throw std::runtime_error("GBA Netplay link device mismatch; select the same device on both peers");
@@ -874,7 +897,7 @@ void receiveStartup(const uint8_t *data, size_t size) {
     };
     if ((net.peerSaveSize != localSaveSize &&
          !(isEepromSize(net.peerSaveSize) && isEepromSize(localSaveSize))) ||
-        net.peerRtcSize != gbaSystem->getRtcSize())
+        !compatibleRtc(loadedLinkDevice, local, peer, gbaSystem->getRtcSize(), net.peerRtcSize))
         throw std::runtime_error("Invalid GBA Netplay cartridge storage size");
     net.receivedStartup = true;
 }
