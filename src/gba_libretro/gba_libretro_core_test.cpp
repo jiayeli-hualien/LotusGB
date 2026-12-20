@@ -45,6 +45,7 @@ const char *linkDeviceOption = "Wireless Adapter";
 bool linkDeviceOptionRegistered = false;
 bool labeledOptionsRegistered = false;
 unsigned optionsVersion = 0;
+bool achievementsOptedOut = false;
 
 void inputPoll() {}
 
@@ -97,6 +98,10 @@ std::vector<uint8_t> makeSaveMarkerMode3Rom(const char *marker) {
 }
 
 bool environment(unsigned command, void *data) {
+    if (command == RETRO_ENVIRONMENT_SET_SUPPORT_ACHIEVEMENTS) {
+        achievementsOptedOut = !*static_cast<const bool *>(data);
+        return true;
+    }
     if (command == RETRO_ENVIRONMENT_SET_NETPACKET_INTERFACE) {
         netpacket = static_cast<const retro_netpacket_callback *>(data);
         return true;
@@ -2822,6 +2827,7 @@ int main() {
     retro_set_input_poll(inputPoll);
     retro_set_input_state(inputState);
     retro_init();
+    assert(achievementsOptedOut);
     assert(netpacket);
 
     retro_system_info systemInfo{};

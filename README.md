@@ -10,6 +10,11 @@ compatibility behavior may intentionally differ from the original hardware.
 See the [development roadmap](docs/roadmap.md#project-objective-and-fidelity-policy)
 for this policy and the evidence behind current support claims.
 
+Neither core is a RetroAchievements-supported core. Both explicitly opt out
+of achievement support (`RETRO_ENVIRONMENT_SET_SUPPORT_ACHIEVEMENTS` with
+`false`), so RetroArch will not unlock RetroAchievements while either core
+is loaded.
+
 ## Status
 
 The bounded single-player target for Pokémon Crystal on CGB-E has passed user

@@ -1116,6 +1116,13 @@ extern "C" {
 void retro_set_environment(retro_environment_t callback) {
     environmentCallback = callback;
     LOTUSGB::LibretroInternal::invokeCallbackSafely(initializationFaulted, [] {
+        if (environmentCallback) {
+            // Not a RetroAchievements-supported core: opt out explicitly so
+            // the frontend does not unlock achievements with this core.
+            const bool supportAchievements = false;
+            environmentCallback(RETRO_ENVIRONMENT_SET_SUPPORT_ACHIEVEMENTS,
+                                const_cast<bool *>(&supportAchievements));
+        }
         if (environmentCallback)
             environmentCallback(RETRO_ENVIRONMENT_SET_SUBSYSTEM_INFO,
                                 const_cast<retro_subsystem_info *>(SUBSYSTEMS));
