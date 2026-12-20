@@ -2,7 +2,7 @@
 
 [繁體中文](gba-link-play.zh-TW.md) | [English](gba-link-play.md)
 
-雙方都玩英文版《神奇寶貝綠寶石》時，建議選 **Wireless Adapter**，尤其是透過中繼伺服器連線時。若要跨遊戲交換，雙方都要選 **連接線（Link Cable）**，建議在同一個區域網路（LAN）內連線。
+**連接線（Link Cable）**是預設值，也是所有支援配對（包含綠寶石對綠寶石）的建議選擇。雙方必須選相同裝置，改完重新載入遊戲。**Wireless Adapter** 仍可選，但 RetroArch GUI Netplay 下可能凍結其中一邊（斷線可解除），只有需要無線活動時才用。
 
 ## 哪些遊戲可以連線？
 

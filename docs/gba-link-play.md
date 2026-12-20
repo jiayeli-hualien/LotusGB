@@ -2,9 +2,12 @@
 
 [繁體中文](gba-link-play.zh-TW.md) | English
 
-If both players use English Pokémon Emerald, choose **Wireless Adapter**,
-especially for relay play. To trade between different games, choose
-**Link Cable** on both systems and use a local network (LAN).
+**Link Cable** is the default and the recommended choice for all supported
+pairs, including Emerald to Emerald. Both players must select the same
+device; reload the content after changing it. **Wireless Adapter** remains
+available for Emerald to Emerald, but in RetroArch GUI Netplay it can
+freeze one side (disconnecting unfreezes it), so use it only if you
+specifically need the wireless activity.
 
 ## Which games can connect?
 

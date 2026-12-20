@@ -133,7 +133,7 @@ enum class BiosStartupMode {
 constexpr const char *BIOS_MODE_OPTION = "lotusgba_bios_mode";
 constexpr const char *LINK_DEVICE_OPTION = "lotusgba_link_device";
 enum class LinkDevice : uint8_t { WirelessAdapter, LinkCable };
-LinkDevice loadedLinkDevice = LinkDevice::WirelessAdapter;
+LinkDevice loadedLinkDevice = LinkDevice::LinkCable;
 
 void registerCoreOptions() {
     if (!environmentCallback)
@@ -142,7 +142,7 @@ void registerCoreOptions() {
         {BIOS_MODE_OPTION,
          "GBA BIOS startup (restart content to apply); Automatic|Use BIOS|Skip BIOS"},
         {LINK_DEVICE_OPTION,
-         "Link device (restart content to apply); Wireless Adapter|Link Cable"},
+         "Link device (restart content to apply); Link Cable|Wireless Adapter"},
         {nullptr, nullptr},
     };
     environmentCallback(RETRO_ENVIRONMENT_SET_VARIABLES, options);
@@ -176,9 +176,10 @@ BiosStartupMode readBiosStartupMode() {
 LinkDevice readLinkDevice() {
     retro_variable option{LINK_DEVICE_OPTION, nullptr};
     if (!environmentCallback || !environmentCallback(RETRO_ENVIRONMENT_GET_VARIABLE, &option) ||
-        !option.value || std::string(option.value) == "Wireless Adapter")
+        !option.value || std::string(option.value) == "Link Cable")
+        return LinkDevice::LinkCable;
+    if (std::string(option.value) == "Wireless Adapter")
         return LinkDevice::WirelessAdapter;
-    if (std::string(option.value) == "Link Cable") return LinkDevice::LinkCable;
     throw std::runtime_error("Unknown GBA link device option");
 }
 
