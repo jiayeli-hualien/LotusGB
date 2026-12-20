@@ -46,6 +46,8 @@ These results cover English games in the roles shown. Emerald is Rev 0.
 | FireRed or LeafGreen Rev 0 | Emerald | Link Cable | Local trade and cold reload on both sides for both pairs. |
 | Ruby or Sapphire Rev 0 | FireRed or LeafGreen Rev 0 | Link Cable | Local trade and cold reload on both sides for all four pairs. |
 
+English FireRed/LeafGreen Rev 1 is supported over Link Cable. Local automated trades with save reload passed for FireRed Rev 1 ↔ LeafGreen Rev 1 and FireRed Rev 1 ↔ Emerald; LAN and relay with Rev 1 are unverified.
+
 FireRed ↔ LeafGreen requires core-v0.1.9 or later. The last two rows require
 a newer build with cross-region support on both devices. Use saves with
 the National Pokédex and Celio’s Network Machine restored in FireRed or

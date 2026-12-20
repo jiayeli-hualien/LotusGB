@@ -2167,6 +2167,49 @@ void runPokemonCableSelectionCheck() {
     linkDeviceOption = "Wireless Adapter"; biosStartupMode = "Automatic";
 }
 
+void runFrlgRev1CableCheck() {
+    // Original synthetic 16 MiB header ROM: English FireRed Rev 1 identity
+    // must enter the Cable allowlist; a bad header complement must not.
+    for (bool validHeader : {true, false}) {
+        std::vector<uint8_t> rom(16u * 1024u * 1024u, 0);
+        rom[0] = 0x2E; rom[3] = 0xEA; // b .
+        std::copy_n("BPRE", 4, rom.begin() + 0xAC);
+        rom[0xBC] = 1; // revision byte
+        uint8_t complement = 0x19;
+        for (size_t i = 0xA0; i <= 0xBC; ++i)
+            complement = static_cast<uint8_t>(complement + rom[i]);
+        rom[0xBD] = static_cast<uint8_t>(-complement);
+        if (!validHeader) rom[0xBD] ^= 0xFF;
+        constexpr char saveMarker[] = "FLASH1M_V103";
+        std::copy(std::begin(saveMarker), std::end(saveMarker), rom.begin() + 0x1000);
+        linkDeviceOption = "Link Cable";
+        biosStartupMode = "Skip BIOS";
+        const retro_game_info game{"frlg-rev1-probe.gba", rom.data(), rom.size(), nullptr};
+        assert(retro_load_game(&game));
+        sentNetpackets.clear(); logMessages.clear();
+        netpacket->start(0, [](int, const void *data, size_t len, uint16_t) {
+            const auto *bytes = static_cast<const uint8_t *>(data);
+            sentNetpackets.emplace_back(bytes, bytes + len);
+        }, nullptr);
+        assert(netpacket->connected(1)); retro_run();
+        assert(sentNetpackets.size() == 1 && sentNetpackets.front().size() == 27);
+        auto startup = sentNetpackets.front();
+        if (validHeader) {
+            // Peer is LeafGreen Rev 1 (canonical identity, no RTC).
+            constexpr uint64_t leafGreenRev1 = 0xfe856e8bdb61becaull;
+            for (unsigned i = 0; i < 8; ++i)
+                startup[5 + i] = static_cast<uint8_t>(leafGreenRev1 >> (8 * i));
+        }
+        netpacket->receive(startup.data(), startup.size(), 1); retro_run();
+        assert(std::any_of(logMessages.begin(), logMessages.end(), [validHeader](const auto &s) {
+            return s.find(validHeader ? "buffered Pokemon cable (English FireRed/LeafGreen)"
+                                      : "Unsupported Pokemon Link Cable cartridge") != std::string::npos;
+        }));
+        netpacket->stop(); retro_unload_game();
+    }
+    linkDeviceOption = "Wireless Adapter"; biosStartupMode = "Automatic";
+}
+
 void runRemoteEmeraldRfuNetpacketCheck(char region) {
     assert(netpacket);
     auto rom = makeJapaneseEmeraldProfileProbeRom();
@@ -2958,6 +3001,7 @@ int main() {
     runRemoteNetplaySioCheck();
     runNetplayCompletedVideoCheck();
     runPokemonCableSelectionCheck();
+    runFrlgRev1CableCheck();
     runRemoteEmeraldRfuNetpacketCheck('J');
     runRemoteEmeraldRfuNetpacketCheck('E');
 
