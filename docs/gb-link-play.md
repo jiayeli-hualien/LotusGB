@@ -11,26 +11,35 @@ far with English ROMs. Both players must use the same LotusGB core version;
 core-v0.1.6 or later is recommended (it includes the DMG external-clock
 offer fix).
 
-## What is verified
+## Which games can connect?
 
-Results below are the recorded verification sessions; combinations not listed
-are not guaranteed to work.
+These results are from RetroArch Netplay sessions with English games. LAN
+tests used two Windows PCs. A dash means no verified result. Unlisted
+combinations are not guaranteed to work.
 
-- **LAN direct (Windows to Windows verified):** Red/Blue trade and battle,
-  Yellow trade, Gold/Silver trade and battle.
-- **Relay server:** Gold/Silver trade and Red/Blue trade (Southeast Asia
-  relay) completed, with saves confirmed after the trade.
-- **Local delay simulation (headless, one-way delay):** Red/Yellow,
-  Gold/Silver, Crystal/Crystal, and Gold/Crystal trades pass at 50 ms and
-  75 ms one-way delay; Silver/Crystal is verified at 75 ms. Party and save
-  assertions were correct in these runs. This is a headless frame-delay
-  model, not a real-Netplay ping cap. The Red/Yellow delay result requires
-  core-v0.1.6 or later.
-- **Save persistence:** Red/Blue local trade followed by cold restart is
-  verified; the trade result persisted.
-- **Not yet verified:** Gen 1 (Red/Blue/Yellow) relay battles, cold restart
-  after a relay trade, other games and language versions (including
-  Japanese Green).
+| Game pair | Direct LAN | Relay server |
+| --- | --- | --- |
+| Red ↔ Blue | Trade, battle | Trade (Southeast Asia relay) |
+| Gold ↔ Silver | Trade, battle | Trade |
+
+Saves were checked after both relay trades. A local Red/Blue trade also
+persisted after a cold restart. Gen 1 relay battles, cold restarts after
+relay trades, other games and other languages (including Japanese Green)
+remain unverified.
+
+### Local automated trade tests
+
+| Game pair | Simulated one-way delays that passed |
+| --- | --- |
+| Red ↔ Yellow | 50 ms, 75 ms |
+| Gold ↔ Silver | 50 ms, 75 ms |
+| Crystal ↔ Crystal | 50 ms, 75 ms |
+| Gold ↔ Crystal | 50 ms, 75 ms |
+| Silver ↔ Crystal | 75 ms |
+
+These headless tests simulated frame delays and passed party and save
+checks. The numbers do not establish a ping limit for real Netplay.
+The Red/Yellow delay test requires core-v0.1.6 or later.
 
 GBC infrared (Mystery Gift) is not supported over the network; use the link
 cable mode for trades and battles.
