@@ -11,6 +11,13 @@ gba_sources := ../gba/arm7tdmi.cpp ../gba/gba_system.cpp ../gba/gba_audio.cpp \
 	../gba/gba_rfu_protocol.cpp \
 	../gba/gba_cartridge_rtc.cpp \
 	../lib/dmg_apu.cpp
+# Test objects only. Packaging uses platform-specific flags and separate builds.
+gba_objects := $(addprefix $(build_dir)/test-,$(notdir $(gba_sources:.cpp=.o)))
+vpath %.cpp ../gba ../lib
+$(build_dir)/test-%.o: %.cpp Makefile $(core_version_stamp) | $(build_dir_stamp)
+	$(CXX) $(CPPFLAGS) -MMD -MP -c $< -o $@
+-include $(gba_objects:.o=.d)
+
 core_info := lotusgba_libretro.info
 
 ifeq ($(shell uname -s),Darwin)
@@ -36,17 +43,17 @@ test: $(build_dir)/gba_pokemon_cable_test $(build_dir)/gba_rfu_ni_test $(build_d
 	$(build_dir)/gba_rfu_protocol_test
 
 $(build_dir)/gba_rfu_protocol_test: gba_rfu_protocol_test.cpp \
-		../gba/gba_rfu_protocol.cpp ../gba/include/gba_rfu_protocol.hpp | $(build_dir_stamp)
-	$(CXX) $(CPPFLAGS) -o $@ gba_rfu_protocol_test.cpp ../gba/gba_rfu_protocol.cpp
+		$(build_dir)/test-gba_rfu_protocol.o ../gba/include/gba_rfu_protocol.hpp | $(build_dir_stamp)
+	$(CXX) $(CPPFLAGS) -o $@ gba_rfu_protocol_test.cpp $(build_dir)/test-gba_rfu_protocol.o
 
 .PHONY: test-pokemon-cable
 test-pokemon-cable: $(build_dir)/gba_pokemon_cable_test
 	$(build_dir)/gba_pokemon_cable_test
 
-$(build_dir)/gba_pokemon_cable_test: gba_pokemon_cable_test.cpp $(gba_sources) \
+$(build_dir)/gba_pokemon_cable_test: gba_pokemon_cable_test.cpp $(gba_objects) \
         ../gba/include/gba_system.hpp ../gba/include/gba_rfu_protocol.hpp \
         ../gba/include/arm7tdmi.hpp | $(build_dir_stamp)
-	$(CXX) $(CPPFLAGS) -o $@ gba_pokemon_cable_test.cpp $(gba_sources)
+	$(CXX) $(CPPFLAGS) -o $@ gba_pokemon_cable_test.cpp $(gba_objects)
 
 $(build_dir)/lotusgba_libretro.so: libretro_gba_core.cpp $(gba_sources) $(core_version_stamp) \
 		../gba/include/arm7tdmi.hpp ../gba/include/gba_system.hpp \
@@ -64,7 +71,7 @@ $(build_dir)/lotusgba_libretro.info: $(core_info) $(core_version_stamp) | $(buil
 	mv -f $@.tmp $@
 
 $(build_dir)/gba_libretro_core_test: gba_libretro_core_test.cpp libretro_gba_core.cpp \
-		$(gba_sources) ../../tests/include/gba_boot_rom.hpp \
+		$(gba_objects) ../../tests/include/gba_boot_rom.hpp \
 		../../tests/roms/gba-arm-tests/arm.gba \
 		../../tests/roms/gba-thumb-tests/thumb.gba \
 		../../tests/roms/gba-pong/pong.gba \
@@ -74,24 +81,24 @@ $(build_dir)/gba_libretro_core_test: gba_libretro_core_test.cpp libretro_gba_cor
 		../gba/include/gba_audio.hpp ../lib/include/dmg_apu.hpp \
 		../libretro/include/libretro.h | $(build_dir_stamp)
 	$(CXX) $(CPPFLAGS) -o $@ gba_libretro_core_test.cpp \
-		libretro_gba_core.cpp $(gba_sources)
+		libretro_gba_core.cpp $(gba_objects)
 
-$(build_dir)/gba_video_test: gba_video_test.cpp $(gba_sources) \
+$(build_dir)/gba_video_test: gba_video_test.cpp $(gba_objects) \
 		../../tests/include/gba_boot_rom.hpp \
 		../gba/include/arm7tdmi.hpp ../gba/include/gba_system.hpp \
 		../gba/include/gba_rfu_protocol.hpp \
 		../gba/include/gba_cartridge_rtc.hpp \
 		../gba/include/gba_audio.hpp ../lib/include/dmg_apu.hpp | $(build_dir_stamp)
-	$(CXX) $(CPPFLAGS) -o $@ gba_video_test.cpp $(gba_sources)
+	$(CXX) $(CPPFLAGS) -o $@ gba_video_test.cpp $(gba_objects)
 
-$(build_dir)/gba_audio_test: gba_audio_test.cpp $(gba_sources) \
+$(build_dir)/gba_audio_test: gba_audio_test.cpp $(gba_objects) \
 		../../tests/roms/gba-audio-check/audio-check.gba \
 		../../tests/roms/gba-audio-check/direct-sound-check.gba \
 		../gba/include/arm7tdmi.hpp ../gba/include/gba_system.hpp \
 		../gba/include/gba_rfu_protocol.hpp \
 		../gba/include/gba_cartridge_rtc.hpp \
 		../gba/include/gba_audio.hpp ../lib/include/dmg_apu.hpp | $(build_dir_stamp)
-	$(CXX) $(CPPFLAGS) -o $@ gba_audio_test.cpp $(gba_sources)
+	$(CXX) $(CPPFLAGS) -o $@ gba_audio_test.cpp $(gba_objects)
 
 ../../tests/roms/gba-audio-check/audio-check.gba: \
 		../../tests/roms/gba-audio-check/generate.py
@@ -101,26 +108,16 @@ $(build_dir)/gba_audio_test: gba_audio_test.cpp $(gba_sources) \
 		../../tests/roms/gba-audio-check/generate.py
 	python3 $<
 
-$(build_dir)/gba_rtc_test: gba_rtc_test.cpp ../gba/gba_system.cpp \
-		../gba/gba_rfu_protocol.cpp \
-		../gba/gba_cartridge_rtc.cpp ../gba/arm7tdmi.cpp \
-		../gba/gba_audio.cpp ../lib/dmg_apu.cpp \
-		../gba/include/arm7tdmi.hpp ../gba/include/gba_system.hpp \
-		../gba/include/gba_cartridge_rtc.hpp ../gba/include/gba_audio.hpp \
-		../gba/include/gba_rfu_protocol.hpp \
-		../lib/include/dmg_apu.hpp | $(build_dir_stamp)
-	$(CXX) $(CPPFLAGS) -o $@ gba_rtc_test.cpp ../gba/arm7tdmi.cpp \
-		../gba/gba_system.cpp ../gba/gba_rfu_protocol.cpp \
-		../gba/gba_cartridge_rtc.cpp \
-		../gba/gba_audio.cpp ../lib/dmg_apu.cpp
+$(build_dir)/gba_rtc_test: gba_rtc_test.cpp $(gba_objects) | $(build_dir_stamp)
+	$(CXX) $(CPPFLAGS) -o $@ gba_rtc_test.cpp $(gba_objects)
 
 $(build_dir_stamp):
 	mkdir -p $(build_dir)
 	touch $@
 
 $(build_dir)/gba_bios_sqrt_test: ../unit_test/gba_bios_sqrt_test.cpp \
-        ../gba/arm7tdmi.cpp ../gba/include/arm7tdmi.hpp | $(build_dir_stamp)
-	$(CXX) $(CPPFLAGS) -o $@ ../unit_test/gba_bios_sqrt_test.cpp ../gba/arm7tdmi.cpp
+        $(build_dir)/test-arm7tdmi.o ../gba/include/arm7tdmi.hpp | $(build_dir_stamp)
+	$(CXX) $(CPPFLAGS) -o $@ ../unit_test/gba_bios_sqrt_test.cpp $(build_dir)/test-arm7tdmi.o
 
 # Focused consolidated RFU gate; also included in the ordinary test target.
 # Synthetic guest driver, no commercial ROM required.
@@ -128,8 +125,8 @@ $(build_dir)/gba_bios_sqrt_test: ../unit_test/gba_bios_sqrt_test.cpp \
 test-rfu-ni: $(build_dir)/gba_rfu_ni_test
 	$(build_dir)/gba_rfu_ni_test
 
-$(build_dir)/gba_rfu_ni_test: gba_rfu_ni_test.cpp $(gba_sources) \
+$(build_dir)/gba_rfu_ni_test: gba_rfu_ni_test.cpp $(gba_objects) \
         ../gba/include/gba_system.hpp ../gba/include/gba_rfu_protocol.hpp \
         ../gba/include/arm7tdmi.hpp ../gba/include/gba_audio.hpp \
         ../gba/include/gba_cartridge_rtc.hpp ../lib/include/dmg_apu.hpp | $(build_dir_stamp)
-	$(CXX) $(CPPFLAGS) -o $@ gba_rfu_ni_test.cpp $(gba_sources)
+	$(CXX) $(CPPFLAGS) -o $@ gba_rfu_ni_test.cpp $(gba_objects)

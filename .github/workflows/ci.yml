@@ -2,46 +2,92 @@ name: CI
 
 on:
   push:
-    branches:
-      - '**'
-    tags-ignore:
-      - 'core-v*'
+    branches: [main]
   pull_request:
   workflow_call:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
-jobs:
-  build-and-test:
-    runs-on: ubuntu-latest
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+jobs:
+  scope:
+    runs-on: ubuntu-latest
+    outputs:
+      suites: ${{ steps.select.outputs.suites }}
     steps:
-      - name: Check out LotusGB
-        uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        if: github.event_name == 'pull_request'
+        with:
+          fetch-depth: 2
+      - id: select
+        run: |
+          suites='["gb","gba"]'
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            python3 tools/test_ci_matrix.py
+            suites=$(python3 tools/ci_matrix.py)
+          fi
+          echo "suites=$suites" >> "$GITHUB_OUTPUT"
+
+  regression:
+    needs: scope
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: ${{ fromJSON(needs.scope.outputs.suites) }}
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: lotus-gbemu
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 200M
+    steps:
+      - uses: actions/checkout@v7
         with:
           path: lotus-gbemu
-
-      - name: Check out pinned GBIT fork
-        uses: actions/checkout@v7
+          fetch-depth: 2
+      - name: Check documentation whitespace
+        if: matrix.suite == 'docs'
+        run: git diff --check HEAD^1 HEAD
+      - uses: actions/checkout@v7
+        if: matrix.suite == 'gb'
         with:
           repository: jiayeli-hualien/gbit
           ref: 40c5247b818a7c524e3c3e75fe0fde900a4ee8e9
           path: gbit
-
-      - name: Build and check GBIT
+      - uses: actions/cache@v4
+        if: matrix.suite != 'docs'
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: linux-ccache-v1-${{ matrix.suite }}-${{ github.sha }}
+          restore-keys: linux-ccache-v1-${{ matrix.suite }}-
+      - name: Enable compiler cache
+        if: matrix.suite != 'docs'
         run: |
-          make -C gbit
-          make -C gbit test
+          sudo apt-get update -qq
+          sudo apt-get install -y ccache
+          echo "/usr/lib/ccache" >> "$GITHUB_PATH"
+      - name: Build and test selected core
+        if: matrix.suite != 'docs'
+        run: make -j"$(nproc)" test-${{ matrix.suite }}
+      - name: Check pinned GBIT and instruction integration
+        if: matrix.suite == 'gb'
+        run: |
+          make -C ../gbit
+          make -C ../gbit test
+          make test-gbit
+      - name: Cache statistics
+        if: always() && matrix.suite != 'docs'
+        run: ccache -s >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Build LotusGB
-        working-directory: lotus-gbemu
-        run: make build
-
-      - name: Run unit and libretro regressions
-        working-directory: lotus-gbemu
-        run: make test
-
-      - name: Run GBIT instruction tests
-        working-directory: lotus-gbemu
-        run: make test-gbit
+  build-and-test:
+    needs: [scope, regression]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - run: test "${{ needs.scope.result }}" = success && test "${{ needs.regression.result }}" = success
