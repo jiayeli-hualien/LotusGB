@@ -303,3 +303,24 @@ android-arm64:
 android-arm64-runner:
 	@test -x "$(android_bin)/clang++" || { echo "Set ANDROID_NDK_HOME to the NDK directory"; exit 1; }
 	$(MAKE) -C $(src_dir)/libretro $(android_args) rom-test-runner rom_runner_libs=-ldl
+
+# Shared by local Apple Silicon checks and the macOS release job.
+MAC_VERIFY_DIR ?= $(CURDIR)/build/verify-macos
+.PHONY: verify-macos
+verify-macos:
+	@test "$(HOST_OS)-$(HOST_ARCH)" = Darwin-arm64 || { echo 'Requires an Apple Silicon Mac.' >&2; exit 1; }
+	$(MAKE) -C src/libretro build -W libretro_core.cpp \
+		build_dir="$(MAC_VERIFY_DIR)/core-build" CXX=clang++ \
+		'CPPFLAGS=-Wall -Wextra -std=c++17 -O2 -fPIC -Iinclude -I../lib/include -arch arm64 -mmacosx-version-min=11.0'
+	python3 tools/smoke_libretro_core.py --core "$(MAC_VERIFY_DIR)/core-build/lotusgb_libretro.dylib" \
+		--rom tests/roms/gb-pong/gb-pong.gb --frames 120
+	python3 tools/verify_core_binary.py --platform macos-arm64 \
+		--core "$(MAC_VERIFY_DIR)/core-build/lotusgb_libretro.dylib" \
+		--info "$(MAC_VERIFY_DIR)/core-build/lotusgb_libretro.info" --output "$(MAC_VERIFY_DIR)/core-release"
+	MACOSX_DEPLOYMENT_TARGET=11.0 $(MAKE) -C src/gba_libretro build -W libretro_gba_core.cpp \
+		build_dir="$(MAC_VERIFY_DIR)/gba-build" CXX=clang++
+	python3 tools/smoke_libretro_core.py --core "$(MAC_VERIFY_DIR)/gba-build/lotusgba_libretro.dylib" \
+		--rom tests/roms/gba-pong/pong.gba --size 240 160 --frames 120
+	python3 tools/verify_core_binary.py --product LotusGBA --platform macos-arm64 \
+		--core "$(MAC_VERIFY_DIR)/gba-build/lotusgba_libretro.dylib" \
+		--info "$(MAC_VERIFY_DIR)/gba-build/lotusgba_libretro.info" --output "$(MAC_VERIFY_DIR)/gba-release"
