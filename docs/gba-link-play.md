@@ -43,14 +43,21 @@ Local tests with the **core-v0.1.12** Linux release confirmed wireless trades
 for all four Rev 0 and Rev 1 combinations of English FireRed and LeafGreen.
 Both players reopened their saves and verified their parties.
 
-In separate local tests on a Mac development build, the Rev 0 pair completed
-single and double battles and exited normally. Union Room remains unverified.
+On a Mac development build, we tested each of those four pairs twice,
+once with FireRed hosting and once with LeafGreen hosting. All eight
+trades passed, and both players verified their parties after reloading.
 
-For trades between Emerald and FireRed or LeafGreen, either player can
-choose **Become Leader**, regardless of who hosts the Netplay room.
+With both games on Rev 0, two players also completed Single and Double
+Battles on the Mac build and exited normally. In a **Double Battle**, each
+player controls two Pokémon. LotusGBA supports two players only, so the
+four-player **Multi Battle** mode is unavailable. Union Room remains unverified.
 
-Local Mac tests used a core built from the core-v0.1.12 source. Emerald
-hosted the network session. FireRed and LeafGreen each led in-game trades on both
+**For trades with FireRed or LeafGreen, have Emerald host the network
+session.** Either player can lead the trade in-game. We haven't tested
+FireRed or LeafGreen as the network host for trades with Emerald.
+
+Local Mac tests used a core built from the core-v0.1.12 source.
+FireRed and LeafGreen each led in-game trades on both
 Rev 0 and Rev 1. Emerald also led a trade with FireRed Rev 1. All five
 setups passed at both 0 and 100 ms of simulated one-way delay. Both saves
 were reopened and checked after each of the ten trades. The test saves
@@ -75,7 +82,7 @@ Emerald is Rev 0 throughout the table.
 | Ruby Rev 0, 1 or 2 | Emerald | Link Cable | Local automated trade and save reload for each revision. |
 | Ruby Rev 0, 1 or 2 | Sapphire Rev 0, 1 or 2 | Link Cable | Local automated trade and save reload for all nine pairs. |
 | FireRed or LeafGreen Rev 0 or 1 | The other title, Rev 0 or 1 | Wireless Adapter | Both games were tested as host. All four revision pairs passed local trades and save reloads. |
-| Emerald | FireRed or LeafGreen Rev 0 or 1 | Wireless Adapter | Local trades and save reloads for all four pairs. Either game can lead in-game. |
+| Emerald | FireRed or LeafGreen Rev 0 or 1 | Wireless Adapter | Local trades and save reloads for all four pairs. Either player can lead the trade in-game. |
 | FireRed Rev 0 | LeafGreen Rev 0 | Link Cable | Local automated trade and cold reload on both sides. LAN and relay unverified. |
 | FireRed or LeafGreen Rev 0 | Emerald | Link Cable | Local trade and cold reload on both sides for both pairs. |
 | Ruby or Sapphire Rev 0 | FireRed or LeafGreen Rev 0 | Link Cable | Local trade and cold reload on both sides for all four pairs. |
