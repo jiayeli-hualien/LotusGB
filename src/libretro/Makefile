@@ -26,18 +26,20 @@ else
 rom_runner_libs := -ldl
 endif
 
-.PHONY: all build test test-vblank rom-test-runner
+.PHONY: all build test test-vblank test-fixed-input rom-test-runner
 
 all: build
 
 build: $(build_dir)/lotusgb_libretro.so $(build_dir)/lotusgb_libretro.info $(macos_core)
 
-test: $(build_dir)/libretro_core_test $(build_dir)/libretro_fixed_input_test
-	$(build_dir)/libretro_core_test
-	$(build_dir)/libretro_fixed_input_test
+# Separate targets let make -j schedule both suites and track each exit status.
+test: test-vblank test-fixed-input
 
 test-vblank: $(build_dir)/libretro_core_test
-	$(build_dir)/libretro_core_test
+	$<
+
+test-fixed-input: $(build_dir)/libretro_fixed_input_test
+	$<
 
 rom-test-runner: $(build_dir)/libretro_rom_runner
 
