@@ -90,6 +90,39 @@ constexpr unsigned OBJ_DIMENSIONS[3][4][2] = {
 
 } // namespace
 
+namespace PokemonLink {
+uint64_t romFingerprint(const std::vector<uint8_t>& rom) {
+    uint64_t hash = 14695981039346656037ull;
+    for (uint8_t byte : rom)
+        hash = (hash ^ byte) * 1099511628211ull;
+    return hash;
+}
+
+// English FireRed/LeafGreen Rev 1 uses a canonical header identity.
+// Other cartridges, including Rev 0, use the whole-ROM fingerprint.
+uint64_t cartridgeIdentity(const std::vector<uint8_t>& rom) {
+    constexpr size_t GAME_CODE_OFFSET = 0xAC;
+    constexpr size_t VERSION_OFFSET = 0xBC;
+    constexpr size_t COMPLEMENT_OFFSET = 0xBD;
+    if (rom.size() == 16u * 1024u * 1024u &&
+        rom[VERSION_OFFSET] == 1) {
+        uint8_t complement = 0x19;
+        for (size_t i = 0xA0; i <= VERSION_OFFSET; ++i)
+            complement = static_cast<uint8_t>(complement + rom[i]);
+        if (static_cast<uint8_t>(-complement) == rom[COMPLEMENT_OFFSET]) {
+            if (std::equal(rom.begin() + GAME_CODE_OFFSET,
+                           rom.begin() + GAME_CODE_OFFSET + 4, "BPRE"))
+                return FIRERED_US_REV1;
+            if (std::equal(rom.begin() + GAME_CODE_OFFSET,
+                           rom.begin() + GAME_CODE_OFFSET + 4, "BPGE"))
+                return LEAFGREEN_US_REV1;
+        }
+    }
+    return romFingerprint(rom);
+}
+
+} // namespace PokemonLink
+
 GbaSystem::GbaSystem(
     std::vector<uint8_t> rom, std::vector<uint8_t> bios,
     std::shared_ptr<std::vector<uint8_t>> saveData,
@@ -100,6 +133,11 @@ GbaSystem::GbaSystem(
       rtc_(hasRtcMarker(rom_), std::move(rtcData), rtcSessionEpoch) {
     if (rom_.size() < 0xC4)
         throw std::invalid_argument("GBA ROM must contain a cartridge entry point");
+    // Cache once: the serial bus checks the profile on every RFU transfer.
+    if (rom_.size() == 16u * 1024u * 1024u &&
+        (std::equal(rom_.begin() + 0xAC, rom_.begin() + 0xB0, "BPRE") ||
+         std::equal(rom_.begin() + 0xAC, rom_.begin() + 0xB0, "BPGE")))
+        kantoRfu_ = PokemonLink::isKantoRom(PokemonLink::cartridgeIdentity(rom_));
     if (!bios_.empty() && bios_.size() != 0x4000)
         throw std::invalid_argument("GBA BIOS must contain exactly 16 KiB");
     size_t expectedSize = 0;
@@ -606,7 +644,7 @@ uint8_t GbaSystem::read8Impl(uint32_t address) const {
             }
         }
         if (address == REG_SIOCNT && rfuCommandSessionActive_ &&
-            hasEmeraldRfuProfile()) {
+            hasPokemonRfuProfile()) {
             const auto stored = io_[address - 0x04000000];
             return static_cast<uint8_t>((stored & ~0x04u) |
                 (rfuSiLineHigh_ ? 0x04u : 0));
@@ -1464,11 +1502,11 @@ void GbaSystem::configureRemoteRfuLink(
     RfuConnectionSender sendConnection, RfuDataSender sendData,
     RfuDataAcceptedSender sendDataAccepted,
     RfuDisconnectSender sendDisconnect, RfuCompletionMode completionMode) {
-    if (!hasEmeraldRfuProfile() || remoteRfuEnabled_ ||
+    if (!hasPokemonRfuProfile() || remoteRfuEnabled_ ||
         remoteLinkEnabled_ || linkPeer_ || localId == 0 || peerId == 0 ||
         localId == peerId || !sendAdvertisement || !sendConnection ||
         !sendData)
-        throw std::invalid_argument("Invalid Emerald remote RFU link");
+        throw std::invalid_argument("Invalid remote RFU link");
     rfuCompletionMode_ = completionMode;
     remoteRfuEnabled_ = true;
     rfuLocalId_ = localId;
@@ -2249,7 +2287,7 @@ bool GbaSystem::multiplayerChild() const {
 void GbaSystem::writeSerialControl(uint32_t address, uint16_t value) {
     const bool wasMultiplayer = inMultiplayerMode();
     storeIo16(address, value);
-    if (address == REG_RCNT && hasEmeraldRfuProfile() &&
+    if (address == REG_RCNT && hasPokemonRfuProfile() &&
         value == 0x80A2) {
         if (!rfuLoginActive_)
             logRfuDiagnostic("RFU login started by RCNT=80A2");
@@ -2273,7 +2311,7 @@ void GbaSystem::writeSerialControl(uint32_t address, uint16_t value) {
         rfuDisconnectPayloadPending_ = false;
         rfuSiLineHigh_ = false;
     } else if (address == REG_SIOCNT && rfuCommandSessionActive_ &&
-               hasEmeraldRfuProfile()) {
+               hasPokemonRfuProfile()) {
         // RFU ready handshakes invert with the clock direction. Use the
         // guest's selected direction (bit 0), not rfuAdapterClockMaster_:
         // the A5/A7 word still finishes a guest-clocked handshake, and the
@@ -2311,7 +2349,7 @@ void GbaSystem::writeSerialControl(uint32_t address, uint16_t value) {
                 normalSerialBusy_ = true;
                 const uint32_t bits = (control & 0x1000) ? 32 : 8;
                 const bool rfu32BitTransfer =
-                    hasEmeraldRfuProfile() &&
+                    hasPokemonRfuProfile() &&
                     (control & 0x1000) &&
                     (rfuLoginActive_ || rfuAdapterClockMaster_);
                 if (rfu32BitTransfer) {
@@ -2984,7 +3022,7 @@ void GbaSystem::tickNormalSerial(uint32_t cycles) {
     const uint16_t control = read16Impl(REG_SIOCNT);
     storeIo16(REG_SIOCNT, control & ~SIO_START);
     if ((control & 0x1000) && (control & 1) == 0 &&
-        rfuAdapterClockMaster_ && hasEmeraldRfuProfile()) {
+        rfuAdapterClockMaster_ && hasPokemonRfuProfile()) {
         // RFU adapter events use the clock-slave SIO path. A completed parent
         // radio cycle emits 0x28; a peer loss while the adapter owns the clock
         // emits 0x29 and its packed slot/reason word. ACK completion returns
@@ -3088,7 +3126,7 @@ void GbaSystem::tickNormalSerial(uint32_t cycles) {
         return;
     }
     if ((control & 0x1000) && rfuLoginActive_ &&
-        hasEmeraldRfuProfile() && !rfuLogin_.complete()) {
+        hasPokemonRfuProfile() && !rfuLogin_.complete()) {
         // Emerald's adapter login is an RFU-specific 32-bit SIO
         // exchange. This clean-room endpoint reproduces the public NINTENDO
         // challenge sequence; command service begins only after login.
@@ -3111,7 +3149,7 @@ void GbaSystem::tickNormalSerial(uint32_t cycles) {
             rfuSiLineHigh_ = true;
         }
     } else if ((control & 0x1000) && rfuCommandSessionActive_ &&
-               hasEmeraldRfuProfile()) {
+               hasPokemonRfuProfile()) {
         const uint32_t guestWord = static_cast<uint32_t>(
             read16Impl(REG_SIOMULTI0)) |
             (static_cast<uint32_t>(read16Impl(REG_SIOMULTI0 + 2)) << 16);

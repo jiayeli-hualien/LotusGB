@@ -146,7 +146,7 @@ void registerCoreOptions() {
             {BIOS_MODE_OPTION, "GBA BIOS startup (restart content to apply)", nullptr,
              {{"Automatic", nullptr}, {"Use BIOS", nullptr}, {"Skip BIOS", nullptr}}, "Automatic"},
             {LINK_DEVICE_OPTION, "Link device (restart content to apply)",
-             "Both players must use the same device. Choose Wireless Adapter Only for the Union Room.",
+             "Both players must use the same device. Choose Wireless Adapter Only for wireless play.",
              {{"Link Cable", nullptr}, {"Wireless Adapter", "Wireless Adapter Only"}}, "Link Cable"},
             {},
         };
@@ -516,40 +516,10 @@ void logRemoteGuestFrameRate() {
     net.guestFpsWindowFrameStart = gbaSystem->remoteGuestFrameCount();
 }
 
-uint64_t romFingerprint() {
-    uint64_t hash = 14695981039346656037ull;
-    for (uint8_t byte : loadedRom)
-        hash = (hash ^ byte) * 1099511628211ull;
-    return hash;
-}
-
-// English FireRed/LeafGreen Rev 1 is recognized by cartridge header (game
-// code, revision byte and header complement) at the expected 16 MiB size,
-// and mapped to a canonical identity. This admits Rev 1 to the Cable
-// allowlist without claiming a whole-ROM fingerprint match; game-level
-// Rev 1 validation is still pending.
-constexpr uint64_t FIRERED_US_REV1 = 0x246db3b71f7cd2b5ull;
-constexpr uint64_t LEAFGREEN_US_REV1 = 0xfe856e8bdb61becaull;
+using namespace LOTUSGBA::PokemonLink;
 
 uint64_t cartridgeIdentity() {
-    constexpr size_t GAME_CODE_OFFSET = 0xAC;
-    constexpr size_t VERSION_OFFSET = 0xBC;
-    constexpr size_t COMPLEMENT_OFFSET = 0xBD;
-    if (loadedRom.size() == 16u * 1024u * 1024u &&
-        loadedRom[VERSION_OFFSET] == 1) {
-        uint8_t complement = 0x19;
-        for (size_t i = 0xA0; i <= VERSION_OFFSET; ++i)
-            complement = static_cast<uint8_t>(complement + loadedRom[i]);
-        if (static_cast<uint8_t>(-complement) == loadedRom[COMPLEMENT_OFFSET]) {
-            if (std::equal(loadedRom.begin() + GAME_CODE_OFFSET,
-                           loadedRom.begin() + GAME_CODE_OFFSET + 4, "BPRE"))
-                return FIRERED_US_REV1;
-            if (std::equal(loadedRom.begin() + GAME_CODE_OFFSET,
-                           loadedRom.begin() + GAME_CODE_OFFSET + 4, "BPGE"))
-                return LEAFGREEN_US_REV1;
-        }
-    }
-    return romFingerprint();
+    return LOTUSGBA::PokemonLink::cartridgeIdentity(loadedRom);
 }
 
 void logEmeraldLinkErrorTrace() {
@@ -558,7 +528,7 @@ void logEmeraldLinkErrorTrace() {
         return;
     if (!net.emeraldTraceEligibilityKnown) {
         net.emeraldTraceEligible =
-            romFingerprint() == POKEMON_EMERALD_US_ROM_FINGERPRINT;
+            romFingerprint(loadedRom) == POKEMON_EMERALD_US_ROM_FINGERPRINT;
         net.emeraldTraceEligibilityKnown = true;
         if (net.emeraldTraceEligible)
             logMessage(RETRO_LOG_INFO,
@@ -830,7 +800,7 @@ void sendStartup() {
 }
 
 // Allow mixed cartridges only for supported English Link Cable pairs.
-// Keep the original startup packet and require exact equality for RFU.
+// Mixed wireless sessions use a narrower set of cartridges.
 constexpr uint64_t RUBY_US_REV0 = 0xcff61b38c824bd22ull;
 constexpr uint64_t SAPPHIRE_US_REV0 = 0xfc62ecce9a06f5d8ull;
 
@@ -844,35 +814,34 @@ constexpr bool isEnglishRubySapphire(uint64_t id) {
         id == SAPPHIRE_US_REV0 || id == SAPPHIRE_EN_REV1 || id == SAPPHIRE_EN_REV2;
 }
 
-constexpr uint64_t FIRERED_US_REV0 = 0x7bdb97b2a82343d0ull;
-constexpr uint64_t LEAFGREEN_US_REV0 = 0x952bcbce7525b2e7ull;
-
-constexpr bool isKantoCableRom(uint64_t id) {
-    return id == FIRERED_US_REV0 || id == LEAFGREEN_US_REV0 ||
-        id == FIRERED_US_REV1 || id == LEAFGREEN_US_REV1;
-}
-
 constexpr bool isHoennCableRom(uint64_t id) {
     return isEnglishRubySapphire(id) || id == POKEMON_EMERALD_US_ROM_FINGERPRINT;
 }
 
 constexpr bool isGen3CableRom(uint64_t id) {
-    return isHoennCableRom(id) || isKantoCableRom(id);
+    return isHoennCableRom(id) || isKantoRom(id);
+}
+
+constexpr bool isEnglishRfuRom(uint64_t id) {
+    return isKantoRom(id) || id == POKEMON_EMERALD_US_ROM_FINGERPRINT;
 }
 
 constexpr bool compatibleCartridges(LinkDevice device, uint64_t local, uint64_t peer) {
-    return local == peer || (device == LinkDevice::LinkCable &&
-                             isGen3CableRom(local) && isGen3CableRom(peer));
+    if (local == peer) return true;
+    if (device == LinkDevice::WirelessAdapter)
+        return isEnglishRfuRom(local) && isEnglishRfuRom(peer);
+    return device == LinkDevice::LinkCable && isGen3CableRom(local) && isGen3CableRom(peer);
 }
 
 // Each peer owns its own RTC. Kanto cartridges have none, unlike Hoenn.
 constexpr size_t expectedRtcSize(uint64_t id) {
-    return isKantoCableRom(id) ? 0 : LOTUSGBA::GbaCartridgeRtc::STORAGE_SIZE;
+    return isKantoRom(id) ? 0 : LOTUSGBA::GbaCartridgeRtc::STORAGE_SIZE;
 }
 
 constexpr bool compatibleRtc(LinkDevice device, uint64_t local, uint64_t peer,
                              size_t localSize, size_t peerSize) {
-    if (device == LinkDevice::LinkCable && isGen3CableRom(local) && isGen3CableRom(peer))
+    if ((device == LinkDevice::LinkCable && isGen3CableRom(local) && isGen3CableRom(peer)) ||
+        (device == LinkDevice::WirelessAdapter && isEnglishRfuRom(local) && isEnglishRfuRom(peer)))
         return localSize == expectedRtcSize(local) && peerSize == expectedRtcSize(peer);
     return localSize == peerSize;
 }
@@ -885,14 +854,14 @@ static_assert(!compatibleRtc(LinkDevice::WirelessAdapter, RUBY_US_REV0, LEAFGREE
 static_assert(!compatibleCartridges(LinkDevice::WirelessAdapter, RUBY_US_REV0, LEAFGREEN_US_REV0));
 static_assert(compatibleCartridges(LinkDevice::LinkCable, FIRERED_US_REV0, LEAFGREEN_US_REV0));
 static_assert(compatibleCartridges(LinkDevice::LinkCable, LEAFGREEN_US_REV0, FIRERED_US_REV0));
-static_assert(!compatibleCartridges(LinkDevice::WirelessAdapter, FIRERED_US_REV0, LEAFGREEN_US_REV0));
+static_assert(compatibleCartridges(LinkDevice::WirelessAdapter, FIRERED_US_REV0, LEAFGREEN_US_REV0));
 static_assert(compatibleCartridges(LinkDevice::LinkCable, FIRERED_US_REV0, RUBY_US_REV0));
 static_assert(!compatibleCartridges(LinkDevice::LinkCable, LEAFGREEN_US_REV0, 0));
 static_assert(compatibleCartridges(LinkDevice::LinkCable, FIRERED_US_REV1, LEAFGREEN_US_REV1));
 static_assert(compatibleCartridges(LinkDevice::LinkCable, FIRERED_US_REV1, LEAFGREEN_US_REV0));
 static_assert(compatibleCartridges(LinkDevice::LinkCable, LEAFGREEN_US_REV1, POKEMON_EMERALD_US_ROM_FINGERPRINT));
 static_assert(compatibleCartridges(LinkDevice::LinkCable, RUBY_US_REV0, FIRERED_US_REV1));
-static_assert(!compatibleCartridges(LinkDevice::WirelessAdapter, FIRERED_US_REV1, LEAFGREEN_US_REV0));
+static_assert(compatibleCartridges(LinkDevice::WirelessAdapter, FIRERED_US_REV1, LEAFGREEN_US_REV0));
 static_assert(compatibleRtc(LinkDevice::LinkCable, FIRERED_US_REV1, POKEMON_EMERALD_US_ROM_FINGERPRINT, 0, 24));
 
 static_assert(compatibleCartridges(LinkDevice::LinkCable, RUBY_US_REV0, SAPPHIRE_US_REV0));
@@ -910,13 +879,17 @@ static_assert(compatibleCartridges(LinkDevice::LinkCable, RUBY_EN_REV2, SAPPHIRE
 static_assert(compatibleCartridges(LinkDevice::LinkCable, SAPPHIRE_EN_REV2, POKEMON_EMERALD_US_ROM_FINGERPRINT));
 static_assert(!compatibleCartridges(LinkDevice::WirelessAdapter, RUBY_EN_REV2, SAPPHIRE_EN_REV1));
 
+static_assert(compatibleCartridges(LinkDevice::WirelessAdapter, LEAFGREEN_US_REV1, POKEMON_EMERALD_US_ROM_FINGERPRINT));
+static_assert(compatibleRtc(LinkDevice::WirelessAdapter, FIRERED_US_REV0, POKEMON_EMERALD_US_ROM_FINGERPRINT, 0, 24));
+static_assert(!compatibleRtc(LinkDevice::WirelessAdapter, POKEMON_EMERALD_US_ROM_FINGERPRINT, LEAFGREEN_US_REV1, 24, 24));
+
 void receiveStartup(const uint8_t *data, size_t size) {
     if (size != 22 || net.receivedStartup)
         throw std::runtime_error("Invalid GBA Netplay startup");
     const auto local = cartridgeIdentity();
     const auto peer = readInteger(data, 8);
     if (!compatibleCartridges(loadedLinkDevice, local, peer))
-        throw std::runtime_error("GBA Netplay requires identical ROMs or a supported Link Cable pair");
+        throw std::runtime_error("GBA Netplay requires identical ROMs or a supported cartridge pair");
     if (data[21] != static_cast<uint8_t>(loadedLinkDevice))
         throw std::runtime_error("GBA Netplay link device mismatch; select the same device on both peers");
     const uint64_t epoch = readInteger(data + 8, 8);
@@ -1151,25 +1124,19 @@ void receiveRfuDataAccepted(const uint8_t *data, size_t size) {
 
 }
 
-bool hasEmeraldRfuGameCode() {
-    constexpr size_t GAME_CODE_OFFSET = 0xAC;
-    constexpr char GAME_CODE[] = {'B', 'P', 'E'};
-    return loadedRom.size() > GAME_CODE_OFFSET + sizeof(GAME_CODE) &&
-        (loadedRom[GAME_CODE_OFFSET + 3] == 'J' ||
-         loadedRom[GAME_CODE_OFFSET + 3] == 'E') &&
-        std::equal(std::begin(GAME_CODE), std::end(GAME_CODE),
-                   loadedRom.begin() + GAME_CODE_OFFSET);
+bool hasPokemonRfuProfile() {
+    return gbaSystem && gbaSystem->hasPokemonRfuProfile();
 }
 
 void startRemoteEmulation() {
     const bool cable = loadedLinkDevice == LinkDevice::LinkCable;
     const bool englishEmerald = loadedRom.size() > 0xAF &&
         std::equal(loadedRom.begin() + 0xAC, loadedRom.begin() + 0xB0, "BPEE");
-    const auto id = cable ? cartridgeIdentity() : 0;
-    if ((cable && !englishEmerald && !isEnglishRubySapphire(id) && !isKantoCableRom(id)) ||
-        (!cable && !hasEmeraldRfuGameCode())) {
+    const auto id = cartridgeIdentity();
+    if ((cable && !englishEmerald && !isEnglishRubySapphire(id) && !isKantoRom(id)) ||
+        (!cable && !hasPokemonRfuProfile())) {
         failNetplay(cable ? "Unsupported Pokemon Link Cable cartridge"
-                         : "Wireless Adapter requires a supported Emerald RFU profile");
+                         : "Wireless Adapter requires a supported Pokemon RFU profile");
         return;
     }
     auto local = std::make_unique<GbaSystem>(
@@ -1229,11 +1196,12 @@ void startRemoteEmulation() {
         net.guestFrameMeasurementStarted = true;
         logMessage(RETRO_LOG_INFO, englishEmerald
             ? "GBA Netplay started buffered Pokemon cable (English Emerald)"
-            : isKantoCableRom(id)
+            : isKantoRom(id)
                 ? "GBA Netplay started buffered Pokemon cable (English FireRed/LeafGreen)"
                 : "GBA Netplay started buffered Pokemon cable (English Ruby/Sapphire)");
         return;
     }
+    const bool kanto = isKantoRom(id);
     const auto rfuId = [](uint16_t clientId) {
         return clientId == 0xFFFF ? uint16_t{1}
                                   : static_cast<uint16_t>(clientId + 1);
@@ -1255,7 +1223,8 @@ void startRemoteEmulation() {
         ? "GBA Netplay startup uses HLE BIOS"
         : "GBA Netplay startup uses the loaded external BIOS");
     logMessage(RETRO_LOG_INFO,
-               "GBA Netplay started independent-clock Emerald RFU link");
+               kanto ? "GBA Netplay started experimental FireRed/LeafGreen RFU link"
+                     : "GBA Netplay started independent-clock Emerald RFU link");
 }
 
 void receiveReady(const uint8_t *data, size_t size) {
@@ -1419,7 +1388,7 @@ void drainDeferredDataBlocks() {
 void receiveRfuAdvertisement(const uint8_t *data, size_t size) {
     constexpr size_t EXPECTED_SIZE = 4 + 2 + 6 * 4;
     if (size != EXPECTED_SIZE || !net.linkConfigured ||
-        !hasEmeraldRfuGameCode())
+        !hasPokemonRfuProfile())
         throw std::runtime_error("Invalid GBA RFU advertisement");
     const uint32_t sequence = static_cast<uint32_t>(readInteger(data, 4));
     const uint16_t id = static_cast<uint16_t>(readInteger(data + 4, 2));
@@ -1434,7 +1403,7 @@ void receiveRfuAdvertisement(const uint8_t *data, size_t size) {
 }
 
 void receiveRfuConnectionRequest(const uint8_t *data, size_t size) {
-    if (size != 8 || !net.linkConfigured || !hasEmeraldRfuGameCode())
+    if (size != 8 || !net.linkConfigured || !hasPokemonRfuProfile())
         throw std::runtime_error("Invalid GBA RFU connection request");
     const uint32_t sequence = static_cast<uint32_t>(readInteger(data, 4));
     const uint16_t sourceId = static_cast<uint16_t>(readInteger(data + 4, 2));
@@ -1447,7 +1416,7 @@ void receiveRfuConnectionRequest(const uint8_t *data, size_t size) {
 
 void receiveRfuConnectionResult(const uint8_t *data, size_t size) {
     if (size != 8 || data[7] > 1 || data[6] > 3 || !net.linkConfigured ||
-        !hasEmeraldRfuGameCode())
+        !hasPokemonRfuProfile())
         throw std::runtime_error("Invalid GBA RFU connection result");
     const uint32_t sequence = static_cast<uint32_t>(readInteger(data, 4));
     const uint16_t targetId = static_cast<uint16_t>(readInteger(data + 4, 2));
@@ -1458,7 +1427,7 @@ void receiveRfuConnectionResult(const uint8_t *data, size_t size) {
 }
 
 void receiveRfuData(const uint8_t *data, size_t size) {
-    if (size < 6 || !net.linkConfigured || !hasEmeraldRfuGameCode())
+    if (size < 6 || !net.linkConfigured || !hasPokemonRfuProfile())
         throw std::runtime_error("Invalid GBA RFU data message");
     const uint32_t sequence = static_cast<uint32_t>(readInteger(data, 4));
     const uint8_t payloadBytes = data[4];
@@ -1548,7 +1517,7 @@ void receiveRfuDisconnect(const uint8_t *, size_t size) {
     net.deferredRfuData.clear();
     ++net.rfuMessagesReceived;
     logMessage(RETRO_LOG_INFO,
-               "GBA Netplay peer reset the Emerald RFU adapter link");
+               "GBA Netplay peer reset the RFU adapter link");
 }
 
 void netpacketStart(uint16_t clientId, retro_netpacket_send_t send,

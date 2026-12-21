@@ -1199,7 +1199,17 @@ void runUnconnectedNormalSioCheck() {
     assert((externalClock.read16(control) & 0x80) == 0);
 }
 
-void runEmeraldRfuBootstrapCheck(char region) {
+void setRev1Header(std::vector<uint8_t>& rom, const char *code) {
+    rom.resize(16u * 1024u * 1024u, 0);
+    std::copy_n(code, 4, rom.begin() + 0xAC);
+    rom[0xBC] = 1; // revision byte
+    uint8_t complement = 0x19;
+    for (size_t i = 0xA0; i <= 0xBC; ++i)
+        complement = static_cast<uint8_t>(complement + rom[i]);
+    rom[0xBD] = static_cast<uint8_t>(-complement);
+}
+
+void runRfuBootstrapCheck(char region, const char *kanto = nullptr) {
     using LOTUSGBA::GbaSystem;
     using LOTUSGBA::GbaRfuLogin;
     constexpr uint32_t serialData = 0x04000120;
@@ -1207,21 +1217,22 @@ void runEmeraldRfuBootstrapCheck(char region) {
     constexpr uint32_t remoteControl = 0x04000134;
     constexpr uint32_t frameCycles = GbaSystem::CYCLES_PER_FRAME;
 
-    auto emeraldRom = makeGbaMode3BootRom();
-    emeraldRom.resize(0xC4, 0);
-    emeraldRom[0xAC] = 'B';
-    emeraldRom[0xAD] = 'P';
-    emeraldRom[0xAE] = 'E';
-    emeraldRom[0xAF] = static_cast<uint8_t>(region);
-    GbaSystem emerald(std::move(emeraldRom));
-    assert(emerald.hasEmeraldRfuProfile());
+    auto probeRom = makeGbaMode3BootRom();
+    probeRom.resize(0xC4, 0);
+    probeRom[0xAC] = 'B';
+    probeRom[0xAD] = 'P';
+    probeRom[0xAE] = 'E';
+    probeRom[0xAF] = static_cast<uint8_t>(region);
+    if (kanto) setRev1Header(probeRom, kanto);
+    GbaSystem system(std::move(probeRom));
+    assert(system.hasPokemonRfuProfile());
 
-    emerald.write16(remoteControl, 0x8000);
-    emerald.write16(remoteControl, 0x80A0);
-    emerald.write16(remoteControl, 0x80A2); // RFU reset pulse.
-    emerald.write16(remoteControl, 0x80A0);
-    emerald.write16(serialControl, 0x5003);
-    emerald.write16(remoteControl, 0);
+    system.write16(remoteControl, 0x8000);
+    system.write16(remoteControl, 0x80A0);
+    system.write16(remoteControl, 0x80A2); // RFU reset pulse.
+    system.write16(remoteControl, 0x80A0);
+    system.write16(serialControl, 0x5003);
+    system.write16(remoteControl, 0);
 
     constexpr uint32_t guestWords[] = {
         0x7FFF494E, 0xFFFF494E, 0xB6B1494E, 0xB6B1544E,
@@ -1232,32 +1243,32 @@ void runEmeraldRfuBootstrapCheck(char region) {
         0x544EABB1, 0x4E45ABB1, 0x4E45B1BA, 0x4F44B1BA,
         0x4F44B0BB, 0x8001B0BB};
     for (unsigned index = 0; index < GbaRfuLogin::TRANSFER_COUNT; ++index) {
-        emerald.write32(serialData, guestWords[index]);
-        emerald.write16(serialControl, 0x5083);
-        const auto frame = emerald.runFrame();
+        system.write32(serialData, guestWords[index]);
+        system.write16(serialControl, 0x5083);
+        const auto frame = system.runFrame();
         assert(frame.success && frame.cycles >= frameCycles);
-        assert(emerald.read32(serialData) == adapterWords[index]);
+        assert(system.read32(serialData) == adapterWords[index]);
     }
-    assert(emerald.hasEmeraldRfuProfile());
-    assert((emerald.read16(serialControl) & 0x04) != 0);
+    assert(system.hasPokemonRfuProfile());
+    assert((system.read16(serialControl) & 0x04) != 0);
 
-    emerald.write32(serialData,
+    system.write32(serialData,
                     LOTUSGBA::makeGbaRfuCommandHeader(0x10, 0));
-    emerald.write16(serialControl, 0x5083);
-    assert(emerald.runFrame().success);
-    assert(emerald.read32(serialData) == 0x80000000);
-    emerald.write32(serialData, 0x80000000);
-    emerald.write16(serialControl, 0x5083);
-    assert(emerald.runFrame().success);
-    assert(emerald.read32(serialData) == 0x99660090);
+    system.write16(serialControl, 0x5083);
+    assert(system.runFrame().success);
+    assert(system.read32(serialData) == 0x80000000);
+    system.write32(serialData, 0x80000000);
+    system.write16(serialControl, 0x5083);
+    assert(system.runFrame().success);
+    assert(system.read32(serialData) == 0x99660090);
 
     // SIOCNT bit 2 is the adapter's ready input and follows the guest's SO
     // output in the opposite phase between RFU word transfers.
-    emerald.write16(serialControl, 0x500B);
-    assert((emerald.read16(serialControl) & 0x04) == 0);
+    system.write16(serialControl, 0x500B);
+    assert((system.read16(serialControl) & 0x04) == 0);
 
     GbaSystem otherGame(makeGbaMode3BootRom());
-    assert(!otherGame.hasEmeraldRfuProfile());
+    assert(!otherGame.hasPokemonRfuProfile());
     otherGame.write16(remoteControl, 0x80A2);
     otherGame.write16(remoteControl, 0);
     otherGame.write16(serialControl, 0x5003);
@@ -2168,18 +2179,19 @@ void runPokemonCableSelectionCheck() {
 }
 
 void runFrlgRev1CableCheck() {
+    for (const char *code : {"BPRJ", "BPGJ", "AXVE", "AXPE"}) {
+        std::vector<uint8_t> rom;
+        setRev1Header(rom, code);
+        assert(!LOTUSGBA::GbaSystem(std::move(rom)).hasPokemonRfuProfile());
+    }
     // Original synthetic 16 MiB header ROM: English FireRed Rev 1 identity
     // must enter the Cable allowlist; a bad header complement must not.
     for (bool validHeader : {true, false}) {
         std::vector<uint8_t> rom(16u * 1024u * 1024u, 0);
         rom[0] = 0x2E; rom[3] = 0xEA; // b .
-        std::copy_n("BPRE", 4, rom.begin() + 0xAC);
-        rom[0xBC] = 1; // revision byte
-        uint8_t complement = 0x19;
-        for (size_t i = 0xA0; i <= 0xBC; ++i)
-            complement = static_cast<uint8_t>(complement + rom[i]);
-        rom[0xBD] = static_cast<uint8_t>(-complement);
+        setRev1Header(rom, "BPRE");
         if (!validHeader) rom[0xBD] ^= 0xFF;
+        assert(LOTUSGBA::GbaSystem(rom).hasPokemonRfuProfile() == validHeader);
         constexpr char saveMarker[] = "FLASH1M_V103";
         std::copy(std::begin(saveMarker), std::end(saveMarker), rom.begin() + 0x1000);
         linkDeviceOption = "Link Cable";
@@ -2210,10 +2222,15 @@ void runFrlgRev1CableCheck() {
     linkDeviceOption = "Wireless Adapter"; biosStartupMode = "Automatic";
 }
 
-void runRemoteEmeraldRfuNetpacketCheck(char region) {
+void runRemoteRfuNetpacketCheck(char region, const char *kanto = nullptr) {
     assert(netpacket);
     auto rom = makeJapaneseEmeraldProfileProbeRom();
     rom[0xAF] = static_cast<uint8_t>(region);
+    if (kanto) {
+        setRev1Header(rom, kanto);
+        constexpr char flash[] = "FLASH1M_V103";
+        std::copy(std::begin(flash), std::end(flash), rom.begin() + 0x1000);
+    }
     const retro_game_info game{"emerald-rfu-probe.gba", rom.data(), rom.size(), nullptr};
     biosStartupMode = "Skip BIOS";
     assert(retro_load_game(&game));
@@ -2228,12 +2245,19 @@ void runRemoteEmeraldRfuNetpacketCheck(char region) {
     assert(netpacket->connected(1));
     retro_run();
     assert(sentNetpackets.size() == 1);
-    const auto startup = sentNetpackets.front();
+    auto startup = sentNetpackets.front();
     assert(startup.size() == 27 && startup[4] == 0 && startup.back() == 0);
+    if (kanto) {
+        // Model the peer's English Emerald startup, including its own RTC.
+        constexpr uint64_t peer = 0xf2380811e03f0662ull;
+        for (unsigned i = 0; i < 8; ++i)
+            startup[5 + i] = static_cast<uint8_t>(peer >> (8 * i));
+        startup[25] = 24;
+    }
     netpacket->receive(startup.data(), startup.size(), 1);
     retro_run();
-    assert(std::any_of(logMessages.begin(), logMessages.end(), [](const auto &message) {
-        return message.find("independent-clock Emerald RFU link") != std::string::npos;
+    assert(std::any_of(logMessages.begin(), logMessages.end(), [kanto](const auto &message) {
+        return message.find(kanto ? "FireRed/LeafGreen RFU link" : "independent-clock Emerald RFU link") != std::string::npos;
     }));
 
     const auto makeRfuPacket = [](uint8_t type, uint32_t sequence,
@@ -2291,7 +2315,7 @@ void runRemoteEmeraldRfuNetpacketCheck(char region) {
     const std::vector<uint8_t> resetPacket{'L', 'G', 'B', 'A', 11};
     netpacket->receive(resetPacket.data(), resetPacket.size(), 1);
     assert(std::any_of(logMessages.begin(), logMessages.end(), [](const auto &message) {
-        return message.find("peer reset the Emerald RFU adapter link") !=
+        return message.find("peer reset the RFU adapter link") !=
                std::string::npos;
     }));
     assert(std::none_of(logMessages.begin(), logMessages.end(), [](const auto &message) {
@@ -2987,8 +3011,10 @@ int main() {
     runRemoteSioQueuedWordCheck();
     runRemoteMultiplayerQueuedStartsCheck();
     runUnconnectedNormalSioCheck();
-    runEmeraldRfuBootstrapCheck('J');
-    runEmeraldRfuBootstrapCheck('E');
+    runRfuBootstrapCheck('J');
+    runRfuBootstrapCheck('E');
+    runRfuBootstrapCheck('E', "BPRE");
+    runRfuBootstrapCheck('E', "BPGE");
     runEmeraldRfuAdapterClockAckCheck();
     runEmeraldRfuRadioProgressCheck();
     runEmeraldRfuChildSnapshotCheck();
@@ -3002,8 +3028,10 @@ int main() {
     runNetplayCompletedVideoCheck();
     runPokemonCableSelectionCheck();
     runFrlgRev1CableCheck();
-    runRemoteEmeraldRfuNetpacketCheck('J');
-    runRemoteEmeraldRfuNetpacketCheck('E');
+    runRemoteRfuNetpacketCheck('J');
+    runRemoteRfuNetpacketCheck('E');
+    runRemoteRfuNetpacketCheck('E', "BPRE");
+    runRemoteRfuNetpacketCheck('E', "BPGE");
 
     retro_deinit();
 
