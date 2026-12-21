@@ -20,6 +20,8 @@ players have the same device selected.
 
 Trades send the required Pokémon data. Each game updates its own save.
 
+If the client disconnects and the host keeps the room open, the client can rejoin. **Rejoining restarts both games.** Load each player’s own save and start the activity again. An interrupted trade or battle cannot resume.
+
 ## Wireless Adapter
 
 Both players select **Quick Menu → Core Options → Link device → Wireless
