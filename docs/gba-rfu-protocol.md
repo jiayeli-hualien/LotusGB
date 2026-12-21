@@ -4,7 +4,7 @@
 
 ## Key points
 
-RFU is the data-exchange protocol Pokémon Emerald uses with the Game Boy Advance Wireless Adapter. LotusGBA's experimental link support currently targets English Emerald only; it is not general GBA wireless multiplayer support.
+This document covers the Wireless Adapter (RFU) protocol and Pokémon Emerald results. See the [link play guide](gba-link-play.md) for the separate FireRed and LeafGreen Direct Corner tests.
 
 One English Emerald trade completed over LAN, and both players reopened their saves offline to confirm the result. One current-version relay trade was also reported successful. Colosseum single battles have completed over LAN and relay. The user also confirmed that both players reopened their saves offline and retained the relay trade result.
 

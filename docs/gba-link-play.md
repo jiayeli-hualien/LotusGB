@@ -20,12 +20,19 @@ players have the same device selected.
 
 Trades send the required Pokémon data. Each game updates its own save.
 
-## Union Room
+## Wireless Adapter
 
-With identical English Emerald ROMs, both players can open **Quick Menu →
-Options → Link device** and select **Wireless Adapter Only** (**Wireless
-Adapter** on some frontends). Both must switch back to **Link Cable** for
-the Cable Club. Close and reload the game after each change.
+Both players select **Quick Menu → Core Options → Link device → Wireless
+Adapter Only** (**Wireless Adapter** on some frontends), then close and reload
+the game. Switch both players back to **Link Cable** and reload for the Cable Club.
+
+For Emerald wireless play, use identical English Emerald games.
+
+For English FireRed and LeafGreen, go to **Wireless Club Direct Corner →
+Trade Center**. One player chooses **Become Leader** and the other chooses
+**Join Group**. See the Rev 0 result below. Rev 1 is recognized but untested
+in game. Wireless trades with Emerald, wireless battles and Union Room play
+involving FireRed or LeafGreen remain unverified.
 
 One side has reportedly frozen when connecting in wireless mode through the
 RetroArch GUI. The cause is unconfirmed.
@@ -42,14 +49,18 @@ These results cover English games in the roles shown. Emerald is Rev 0.
 | Sapphire Rev 1 or 2 | Emerald | Link Cable | Local automated trade and save reload for each revision. |
 | Ruby Rev 0, 1 or 2 | Emerald | Link Cable | Local automated trade and save reload for each revision. |
 | Ruby Rev 0, 1 or 2 | Sapphire Rev 0, 1 or 2 | Link Cable | Local automated trade and save reload for all nine pairs. |
+| FireRed Rev 0 | LeafGreen Rev 0 | Wireless Adapter | Local two-process Direct Corner trade. Both parties checked after restart. LAN and relay unverified. |
 | FireRed Rev 0 | LeafGreen Rev 0 | Link Cable | Local automated trade and cold reload on both sides. LAN and relay unverified. |
 | FireRed or LeafGreen Rev 0 | Emerald | Link Cable | Local trade and cold reload on both sides for both pairs. |
 | Ruby or Sapphire Rev 0 | FireRed or LeafGreen Rev 0 | Link Cable | Local trade and cold reload on both sides for all four pairs. |
 
 English FireRed/LeafGreen Rev 1 is supported over Link Cable. Local automated trades with save reload passed for FireRed Rev 1 ↔ LeafGreen Rev 1 and FireRed Rev 1 ↔ Emerald; LAN and relay with Rev 1 are unverified.
 
-FireRed ↔ LeafGreen requires core-v0.1.9 or later. The last two rows require
-a newer build with cross-region support on both devices. Use saves with
+FireRed ↔ LeafGreen via Link Cable requires core-v0.1.9 or later. The last
+two Cable rows require core-v0.1.10 or later. FireRed/LeafGreen wireless
+play requires a build newer than core-v0.1.11 with RFU support for these games.
+
+For cross-region trades, use saves with
 the National Pokédex and Celio’s Network Machine restored in FireRed or
 LeafGreen. In Emerald, enter the Hall of Fame and obtain the National Pokédex.
 

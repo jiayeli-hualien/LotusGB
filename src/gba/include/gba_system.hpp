@@ -20,6 +20,20 @@
 
 namespace LOTUSGBA {
 
+namespace PokemonLink {
+constexpr uint64_t FIRERED_US_REV1 = 0x246db3b71f7cd2b5ull;
+constexpr uint64_t LEAFGREEN_US_REV1 = 0xfe856e8bdb61becaull;
+constexpr uint64_t FIRERED_US_REV0 = 0x7bdb97b2a82343d0ull;
+constexpr uint64_t LEAFGREEN_US_REV0 = 0x952bcbce7525b2e7ull;
+constexpr bool isKantoRom(uint64_t id) {
+    return id == FIRERED_US_REV0 || id == LEAFGREEN_US_REV0 ||
+        id == FIRERED_US_REV1 || id == LEAFGREEN_US_REV1;
+}
+
+uint64_t romFingerprint(const std::vector<uint8_t>& rom);
+uint64_t cartridgeIdentity(const std::vector<uint8_t>& rom);
+} // namespace PokemonLink
+
 class GbaSystem final : public GbaBus {
 public:
     static constexpr unsigned SCREEN_WIDTH = 240;
@@ -207,10 +221,10 @@ public:
     void registerRamReset(uint8_t flags) override;
     bool hasBios() const override { return !bios_.empty(); }
     uint64_t emulatedCycles() const { return emulatedCycles_; }
-    bool hasEmeraldRfuProfile() const {
-        return rfuAdapterEnabled_ && rom_.size() > 0xAF && rom_[0xAC] == 'B' &&
+    bool hasPokemonRfuProfile() const {
+        return rfuAdapterEnabled_ && (kantoRfu_ || (rom_.size() > 0xAF && rom_[0xAC] == 'B' &&
             rom_[0xAD] == 'P' && rom_[0xAE] == 'E' &&
-            (rom_[0xAF] == 'J' || rom_[0xAF] == 'E');
+            (rom_[0xAF] == 'J' || rom_[0xAF] == 'E')));
     }
     void setRfuAdapterEnabled(bool enabled) { rfuAdapterEnabled_ = enabled; }
     void beginCpuStep() override;
@@ -464,6 +478,7 @@ private:
     std::optional<uint32_t> rfuPendingConsumedSequence_;
     std::function<void(const std::string &)> rfuDiagnosticLogger_;
     bool rfuDetailedDiagnostics_ = false;
+    bool kantoRfu_ = false;
     bool rfuAdapterEnabled_ = true;
     std::function<void()> rfuNetworkPump_;
     uint32_t rfuTransferCount_ = 0;
