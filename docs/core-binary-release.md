@@ -1,12 +1,13 @@
 # Core binary builds
 
 `Core Binary Release` builds two libretro cores for macOS arm64, Linux x86-64
-and arm64, Windows x86-64, and Steam Deck (Linux x86-64). Choose a
+and arm64, Android arm64, Windows x86-64, and Steam Deck (Linux x86-64). Choose a
 `LotusGB-*.zip` for Game Boy or Game Boy Color, or a `LotusGBA-*.zip` for the
-experimental Game Boy Advance core. PRs and manual runs upload build artifacts
-to GitHub Actions.
+experimental Game Boy Advance core. PRs matching the [platform filters](ci-validation.md)
+upload artifacts for five platforms. Check macOS locally with `make verify-macos`.
+Manual release workflow runs upload artifacts for all six platforms.
 Pushing a `core-v*` tag also runs the CI suite on the tagged commit. After the
-suite and all five platform jobs pass, the workflow publishes a GitHub Release
+suite and all six platform jobs pass, the workflow publishes a GitHub Release
 with generated notes and one ZIP per core and platform. Visitors can download
 the release assets without signing in when the repository is public.
 
@@ -123,10 +124,9 @@ extensions. Every release ZIP contains the corresponding core,
 the matching `.info`, `LICENSE`, `THIRD_PARTY_NOTICES.txt`, `manifest.json`
 and `SHA256SUMS` at the archive root. After extracting any ZIP, run
 `sha256sum -c SHA256SUMS` (or `shasum -a 256 -c SHA256SUMS` on macOS) from its
-extracted directory to verify the core and info files. The `CI` workflow runs
-`make test`, the pinned GBIT
-fork's tests and the GBIT instruction integration tests on PRs and as a
-required check for tagged releases. These checks cover the tested
+extracted directory to verify the core and info files. PRs run the [selected regression suites](ci-validation.md).
+Main and release tags run both suites, including pinned GBIT integration.
+These checks cover the tested
 regressions and basic dynamic-load/frame delivery behavior. Broad game
 compatibility and full device acceptance require additional testing.
 

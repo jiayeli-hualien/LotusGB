@@ -1,9 +1,20 @@
 import unittest
 
-from ci_matrix import suites
+from ci_matrix import needs_platform, suites
 
 
 class Scope(unittest.TestCase):
+    def test_platforms(self):
+        for path in ("Makefile", "src/lib/Makefile", "src/core_version.mk",
+                     ".github/workflows/ci.yml", "tools/generate_decode_tables.py",
+                     "src/libretro/include/libretro.h", "src/gba/gba_cartridge_rtc.cpp",
+                     "src/gba_libretro/libretro_gba_core.cpp", "tools/verify_core_binary.py",
+                     "tests/roms/gb-pong/gb-pong.gb", "src/platform/windows.cpp"):
+            self.assertTrue(needs_platform(path), path)
+        for path in ("docs/testing.md", "src/gba/gba_system.cpp", "src/lib/GBCPU.cpp",
+                     "src/gba_libretro/gba_video_test.cpp", "src/libretro/libretro_core_test.cpp"):
+            self.assertFalse(needs_platform(path), path)
+
     def test_paths(self):
         for path, expected in [
             ("docs/design.md", ["docs"]),

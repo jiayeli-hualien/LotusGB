@@ -1,7 +1,8 @@
 # CI and release validation
 
 Require the stable **build-and-test** check. It fails if selection or any
-selected suite fails. A PR tests the merge against its first parent, counting
+selected suite fails. Selected platform builds must also succeed. The aggregate check accepts a skipped
+platform workflow only when the selector explicitly excludes it. A PR tests the merge against its first parent, counting
 both sides of renames. Documentation-only PRs check whitespace. GBA and GB
 unit changes select their corresponding suites. Shared sources, workflows,
 tools and unknown paths select both. See tools/ci_matrix.py for the rules.
@@ -11,8 +12,21 @@ Main, manual CI and release tags run both suites independently. Reproduce
 with `make -j4 test-gb`, `make -j4 test-gba` and `make test-gbit` with the
 pinned sibling checkout. CI also tests GBIT itself. The compiler cache stores
 individual translation units per suite. Look at each job summary for hit
-rates. Core Binary Release builds six platform targets on manual dispatch or
-core-v tags. Only tags publish, after the platform jobs and full CI succeed.
+rates. PRs run five platform builds for changes to build rules, workflows,
+libretro adapters, platform paths, GBA RTC, decoder generation, packaging
+tools or smoke ROMs. Adapter test files ending in `_test.cpp` still run
+regressions without platform builds. Maintain the rules in
+`tools/ci_matrix.py` when adding platform code elsewhere.
+
+PRs cover Linux x86-64 and arm64, Windows x86-64, Steam Deck and Android
+arm64. For trusted LotusGB changes on an Apple Silicon Mac, run
+`make verify-macos` from the repository root. It rebuilds both cores, runs
+120 frames of licensed Pong per core and verifies the binaries and metadata
+under `build/verify-macos/`. This local check is manual and does not report
+a required status to GitHub. No self-hosted runner is needed.
+
+Manual Core Binary Release runs and core-v tags always use the same six
+build jobs. Only tags publish, after platform builds and full CI succeed.
 Android checks the binary without a runtime smoke test. Public fixtures bound
 the compatibility claims. Keep private gameplay evidence outside Actions.
 
