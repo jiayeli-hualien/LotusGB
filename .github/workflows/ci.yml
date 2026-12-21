@@ -19,6 +19,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       suites: ${{ steps.select.outputs.suites }}
+      platforms: ${{ steps.select.outputs.platforms }}
     steps:
       - uses: actions/checkout@v7
         if: github.event_name == 'pull_request'
@@ -26,12 +27,18 @@ jobs:
           fetch-depth: 2
       - id: select
         run: |
-          suites='["gb","gba"]'
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
             python3 tools/test_ci_matrix.py
-            suites=$(python3 tools/ci_matrix.py)
+            python3 tools/ci_matrix.py >> "$GITHUB_OUTPUT"
+          else
+            echo 'suites=["gb","gba"]' >> "$GITHUB_OUTPUT"
+            echo 'platforms=false' >> "$GITHUB_OUTPUT"
           fi
-          echo "suites=$suites" >> "$GITHUB_OUTPUT"
+
+  platforms:
+    needs: scope
+    if: github.event_name == 'pull_request' && needs.scope.outputs.platforms == 'true'
+    uses: ./.github/workflows/core-platforms.yml
 
   regression:
     needs: scope
@@ -86,8 +93,20 @@ jobs:
         run: ccache -s >> "$GITHUB_STEP_SUMMARY"
 
   build-and-test:
-    needs: [scope, regression]
+    needs: [scope, regression, platforms]
     if: always()
     runs-on: ubuntu-latest
     steps:
-      - run: test "${{ needs.scope.result }}" = success && test "${{ needs.regression.result }}" = success
+      - name: Require all selected jobs
+        env:
+          SCOPE: ${{ needs.scope.result }}
+          REGRESSION: ${{ needs.regression.result }}
+          REQUIRED: ${{ needs.scope.outputs.platforms }}
+          PLATFORMS: ${{ needs.platforms.result }}
+        run: |
+          test "$SCOPE" = success
+          test "$REGRESSION" = success
+          case "$REQUIRED:$PLATFORMS" in
+            true:success|false:skipped) exit 0 ;;
+            *) echo "Unexpected platform result ($REQUIRED, $PLATFORMS)" >&2; exit 1 ;;
+          esac

@@ -1,7 +1,8 @@
 # CI and release validation
 
 Require the stable **build-and-test** check. It fails if selection or any
-selected suite fails. A PR tests the merge against its first parent, counting
+selected suite fails. Selected platform builds must also succeed. A skipped
+platform build is accepted only when the selector explicitly excludes it. A PR tests the merge against its first parent, counting
 both sides of renames. Documentation-only PRs check whitespace. GBA and GB
 unit changes select their corresponding suites. Shared sources, workflows,
 tools and unknown paths select both. See tools/ci_matrix.py for the rules.
@@ -11,10 +12,14 @@ Main, manual CI and release tags run both suites independently. Reproduce
 with `make -j4 test-gb`, `make -j4 test-gba` and `make test-gbit` with the
 pinned sibling checkout. CI also tests GBIT itself. The compiler cache stores
 individual translation units per suite. Look at each job summary for hit
-rates. Core Binary Release builds six platform targets on manual dispatch,
-core-v tags and PRs touching build rules, workflows, libretro adapters,
-platform paths, GBA RTC, packaging tools or smoke ROMs. Update the paths
-in core-binary-release.yml when adding platform code elsewhere. Only tags publish, after the platform jobs and full CI succeed.
+rates. PRs run six platform builds for changes to build rules, workflows,
+libretro adapters, platform paths, GBA RTC, decoder generation, packaging
+tools or smoke ROMs. Adapter test files ending in `_test.cpp` still run
+regressions without platform builds. Maintain the rules in
+`tools/ci_matrix.py` when adding platform code elsewhere.
+
+Manual Core Binary Release runs and core-v tags always use the same six
+build jobs. Only tags publish, after platform builds and full CI succeed.
 Android checks the binary without a runtime smoke test. Public fixtures bound
 the compatibility claims. Keep private gameplay evidence outside Actions.
 

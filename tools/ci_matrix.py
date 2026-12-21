@@ -1,4 +1,5 @@
 """Select suites from a PR merge diff. Unknown paths require both suites."""
+from pathlib import PurePosixPath
 import json
 import subprocess
 
@@ -17,6 +18,24 @@ def suites(paths):
     return sorted(selected) or ["docs"]
 
 
+def needs_platform(path):
+    file = PurePosixPath(path)
+    if file.name == "Makefile" or file.suffix == ".mk":
+        return True
+    if path.startswith((".github/workflows/", "tests/roms/gb-pong/", "tests/roms/gba-pong/")):
+        return True
+    if path.startswith(("src/libretro/", "src/gba_libretro/")):
+        return not path.endswith(("_test.cpp", ".md"))
+    if path.startswith("src/"):
+        return "platform" in path or path == "src/gba/gba_cartridge_rtc.cpp"
+    return path in ("tools/ci_matrix.py", "tools/generate_decode_tables.py") or (
+        path.startswith("tools/") and
+        ("retroarch" in file.name or ("core" in file.name and file.suffix == ".py"))
+    )
+
+
 if __name__ == "__main__":
     diff = subprocess.check_output(["git", "diff", "--no-renames", "--name-only", "-z", "HEAD^1", "HEAD"])
-    print(json.dumps(suites(diff.decode(errors="replace").split("\0")[:-1])))
+    paths = diff.decode(errors="replace").split("\0")[:-1]
+    print("suites=" + json.dumps(suites(paths)))
+    print("platforms=" + json.dumps(any(map(needs_platform, paths))))
