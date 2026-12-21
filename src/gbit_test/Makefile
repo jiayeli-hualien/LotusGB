@@ -8,7 +8,7 @@ gbit_path = $(abspath $(GBIT_DIR))
 libgbit_path = $(gbit_path)/libgbit.so
 gbit_include_path = $(gbit_path)/lib # Warning: both .c and .h here, just include .h
 
-repo_folder = $(realpath $(build_dir)/../)
+repo_folder = $(realpath $(CURDIR)/../..)
 lotus_gb_lib_path =  $(build_dir)/liblotusgb.so
 lotus_gb_include_path = $(repo_folder)/src/lib/include
 

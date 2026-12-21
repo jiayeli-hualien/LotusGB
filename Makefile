@@ -108,14 +108,23 @@ test-unit: $(build_dir)
 ifeq ($(TARGET),windows-x86_64)
 test_core_suffix := dll
 test_exe_suffix := .exe
-test: build
+test-gb: build
 else
 test_core_suffix := $(if $(filter Darwin,$(HOST_OS)),dylib,so)
 endif
 
-test: $(build_dir)
+.PHONY: test-gb test-gba
+test: test-gb
+	$(MAKE) test-gba
+
+test-gba: $(build_dir)
+	@test "$(TARGET)" = "$(HOST_TARGET)" || { echo "Tests require a native build." >&2; exit 1; }
+	$(MAKE) -C $(src_dir)/gba_libretro build test build_dir=$(build_dir)
+
+test-gb: $(build_dir)
 	@test "$(TARGET)" = "$(HOST_TARGET)" || { printf '%s\n' 'Tests run on the local host; cross-target builds are compile/package only.' >&2; exit 1; }
-	$(MAKE) -C $(src_dir) test build_dir=$(build_dir)
+	$(MAKE) -C $(src_dir) libretro build_dir=$(build_dir)
+	$(MAKE) -C $(src_dir) unit_test libretro_test build_dir=$(build_dir)
 	$(MAKE) -C $(src_dir)/libretro rom-test-runner build_dir=$(build_dir)
 	python3 tools/test_netpacket_probe_roms.py \
 		--generator tools/generate_netpacket_probe_roms.py \
