@@ -2097,6 +2097,37 @@ void runNetplayCompletedVideoCheck() {
     biosStartupMode = "Automatic";
 }
 
+void checkHostReconnect(std::vector<uint8_t> peerStartup, const char *expectedLink) {
+    auto *save = static_cast<uint8_t *>(retro_get_memory_data(RETRO_MEMORY_SAVE_RAM));
+    if (save)
+        save[0] = 0x5A;
+    netpacket->disconnected(2); // Unrelated clients cannot evict player 2.
+    assert(!netpacket->connected(2));
+    netpacket->disconnected(1);
+    sentNetpackets.clear();
+    logMessages.clear();
+    netpacket->receive(peerStartup.data(), peerStartup.size(), 1);
+    retro_run();
+    assert(sentNetpackets.empty());
+
+    // The frontend keeps the room open and reuses the client ID without
+    // calling stop/start. A fresh handshake must precede any game traffic.
+    assert(netpacket->connected(1));
+    assert(!netpacket->connected(2));
+    retro_run();
+    assert(sentNetpackets.size() == 1);
+    const auto &startup = sentNetpackets.front();
+    assert(startup.size() == 27 && startup[4] == 0);
+    std::copy_n(startup.begin() + 13, 8, peerStartup.begin() + 13);
+    netpacket->receive(peerStartup.data(), peerStartup.size(), 1);
+    retro_run();
+    assert(std::any_of(logMessages.begin(), logMessages.end(), [expectedLink](const auto &s) {
+        return s.find(expectedLink) != std::string::npos;
+    }));
+    assert(retro_get_memory_data(RETRO_MEMORY_SAVE_RAM) == save);
+    assert(!save || save[0] == 0x5A);
+}
+
 void runPokemonCableSelectionCheck() {
     assert(linkDeviceOptionRegistered);
     // Original ARM guest probes adapter presence through the public subsystem.
@@ -2173,6 +2204,8 @@ void runPokemonCableSelectionCheck() {
         assert(std::any_of(logMessages.begin(), logMessages.end(), [mismatch](const auto &s) {
             return s.find(mismatch ? "link device mismatch" : "buffered Pokemon cable") != std::string::npos;
         }));
+        startup.back() = 1;
+        checkHostReconnect(startup, "buffered Pokemon cable");
         netpacket->stop(); retro_unload_game();
     }
     linkDeviceOption = "Wireless Adapter"; biosStartupMode = "Automatic";
@@ -2323,6 +2356,8 @@ void runRemoteRfuNetpacketCheck(char region, const char *kanto = nullptr) {
                message.find("GBA rejected remote RFU") != std::string::npos;
     }));
 
+    checkHostReconnect(startup, kanto ? "FireRed/LeafGreen RFU link"
+                                      : "independent-clock Emerald RFU link");
     netpacket->stop();
     retro_unload_game();
     biosStartupMode = "Automatic";

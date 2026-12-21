@@ -362,7 +362,7 @@ constexpr size_t DATA_BLOCK_WINDOW = 32;
 constexpr uint64_t POKEMON_EMERALD_US_ROM_FINGERPRINT = 0xf2380811e03f0662ull;
 constexpr size_t EMERALD_LINK_TRACE_CAPACITY = 48;
 
-void netpacketPoll();
+void pollActiveLink();
 void clearRfuSendWindow();
 
 struct RemoteNetplay {
@@ -491,7 +491,7 @@ void logRemoteSioState() {
 }
 
 void logRemoteGuestFrameRate() {
-    if (!net.linkConfigured || !gbaSystem)
+    if (!net.linkConfigured || net.failed || !gbaSystem)
         return;
     const auto now = std::chrono::steady_clock::now();
     if (!net.guestFpsWindowStarted) {
@@ -1154,7 +1154,7 @@ void startRemoteEmulation() {
             sendRemoteTransferStart, sendRemoteTransferWord, sendRemoteReady,
             sendRemoteFrameProgress, {}, sendRemoteDataBlock);
         gbaSystem->setRemoteMultiplayerBufferedProtocol(true);
-        gbaSystem->setRemoteMultiplayerEventPump(netpacketPoll);
+        gbaSystem->setRemoteMultiplayerEventPump(pollActiveLink);
         if (id == POKEMON_EMERALD_US_ROM_FINGERPRINT) {
             // The game's child can need another local handshake callback
             // after the real peer pair, before it accepts the player count.
@@ -1210,7 +1210,7 @@ void startRemoteEmulation() {
         rfuId(net.localId), rfuId(net.peerId), sendRfuAdvertisement,
         sendRfuConnectionRequest, sendRfuData, sendRfuDataAccepted,
         sendRfuDisconnect, GbaSystem::RfuCompletionMode::AsyncAdapter);
-    gbaSystem->setRemoteRfuEventPump(netpacketPoll);
+    gbaSystem->setRemoteRfuEventPump(pollActiveLink);
     const char *detailedTrace = std::getenv("LOTUSGBA_RFU_TRACE");
     gbaSystem->setRfuDiagnosticLogger([](const std::string &message) {
         logMessage(RETRO_LOG_INFO, message.c_str());
@@ -1541,13 +1541,17 @@ void netpacketStart(uint16_t clientId, retro_netpacket_send_t send,
     failNetplay("Could not start GBA Netplay");
 }
 
-void netpacketStop() {
-    logNetplayStatistics("stopped");
+void clearPeerSession(const char *event) {
+    logNetplayStatistics(event);
     if (net.rfuConfigured && gbaSystem)
         gbaSystem->disconnectRemoteRfuLink();
     else if (net.linkConfigured && gbaSystem)
         gbaSystem->disconnectRemoteMultiplayerLink();
     net = {};
+}
+
+void netpacketStop() {
+    clearPeerSession("stopped");
 }
 
 void netpacketReceive(const void *data, size_t size, uint16_t clientId) try {
@@ -1620,11 +1624,19 @@ void netpacketReceive(const void *data, size_t size, uint16_t clientId) try {
     failNetplay("Could not process GBA Netplay packet");
 }
 
-void netpacketPoll() try {
+void pollActiveLink() try {
     if (net.send && net.pollReceive && net.connected && !net.failed)
         net.pollReceive();
     drainDeferredRfuData();
     drainDeferredDataBlocks();
+} catch (...) {
+    failNetplay("Could not poll GBA Netplay");
+}
+
+void netpacketPoll() try {
+    // The in-frame event pumps only service the active link. A new
+    // handshake can replace gbaSystem, so run it outside GbaSystem::runFrame.
+    pollActiveLink();
     if (net.send && net.connected && !net.failed) {
         if (!net.sentStartup && (net.host() || net.receivedStartup))
             sendStartup();
@@ -1645,14 +1657,24 @@ bool netpacketConnected(uint16_t clientId) {
     return true;
 }
 
-void netpacketDisconnected(uint16_t clientId) {
-    if (net.connected && clientId == net.peerId) {
+void netpacketDisconnected(uint16_t clientId) try {
+    if (!net.connected || clientId != net.peerId)
+        return;
+    if (!net.host()) {
         failNetplay("GBA Netplay peer disconnected");
-        if (net.rfuConfigured && gbaSystem)
-            gbaSystem->disconnectRemoteRfuLink();
-        else if (net.linkConfigured && gbaSystem)
-            gbaSystem->setRemoteMultiplayerConnected(false);
+        return;
     }
+
+    // RetroArch keeps the host transport open between clients. Drop the
+    // handshake, queues and timing windows even if the same peer ID returns.
+    const auto send = net.send;
+    const auto pollReceive = net.pollReceive;
+    clearPeerSession("disconnected");
+    net.send = send;
+    net.pollReceive = pollReceive;
+    logMessage(RETRO_LOG_INFO, "GBA Netplay peer disconnected; waiting for a new peer");
+} catch (...) {
+    failNetplay("Could not clear GBA Netplay peer session");
 }
 
 const retro_netpacket_callback NETPACKET_CALLBACKS = {
