@@ -1,6 +1,21 @@
 name: Core Binary Release
 
 on:
+  pull_request:
+    paths:
+      - '**/Makefile'
+      - '**/*.mk'
+      - '.github/workflows/**'
+      - 'src/libretro/**'
+      - 'src/gba_libretro/**'
+      - 'src/gba/gba_cartridge_rtc.cpp'
+      - 'src/**/platform/**'
+      - 'src/**/*platform*'
+      - 'tools/*core*.py'
+      - 'tools/*retroarch*'
+      - 'tools/ci_matrix.py'
+      - 'tests/roms/gb-pong/**'
+      - 'tests/roms/gba-pong/**'
   workflow_dispatch:
   push:
     tags:

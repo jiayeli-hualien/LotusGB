@@ -11,8 +11,10 @@ Main, manual CI and release tags run both suites independently. Reproduce
 with `make -j4 test-gb`, `make -j4 test-gba` and `make test-gbit` with the
 pinned sibling checkout. CI also tests GBIT itself. The compiler cache stores
 individual translation units per suite. Look at each job summary for hit
-rates. Core Binary Release builds six platform targets on manual dispatch or
-core-v tags. Only tags publish, after the platform jobs and full CI succeed.
+rates. Core Binary Release builds six platform targets on manual dispatch,
+core-v tags and PRs touching build rules, workflows, libretro adapters,
+platform paths, GBA RTC, packaging tools or smoke ROMs. Update the paths
+in core-binary-release.yml when adding platform code elsewhere. Only tags publish, after the platform jobs and full CI succeed.
 Android checks the binary without a runtime smoke test. Public fixtures bound
 the compatibility claims. Keep private gameplay evidence outside Actions.
 
