@@ -33,6 +33,8 @@ Wireless Adapter 連線而設計，例如朋友住得很遠、一般連線容易
    雙方先選 Wireless Adapter 並重新載入遊戲，詳見
    [GBA 連線指南](docs/gba-link-play.zh-TW.md)。
 
+**LotusGB/LotusGBA 特別說明：**不同於一般 RetroArch Netplay 的相同遊戲內容要求，本專案支援**已驗證的跨版本寶可夢配對**，雙方可使用不同 ROM 與各自的存檔。RetroArch 官方教學僅用於建立房間與加入連線；實際支援配對及限制請以 [GB 指南](docs/gb-link-play.zh-TW.md) 與 [GBA 指南](docs/gba-link-play.zh-TW.md) 為準。
+
 目前提供 Windows、macOS、Linux、Steam Deck 與 Android
 （arm64-v8a preview）的預編譯 core。Android 請使用
 [RetroArch 官方網站](https://www.retroarch.com/?page=platforms) 的 APK；
