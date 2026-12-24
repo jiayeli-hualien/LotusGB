@@ -31,8 +31,8 @@ instances on the same computer, start with the
    connecting; Netplay restarts both games.
 3. **Connect** through RetroArch Netplay — LAN, a VPN-based virtual LAN
    such as Tailscale, or the RetroArch relay. For RetroArch hosting and joining
-   steps, see the [official Netplay getting-started guide](https://docs.libretro.com/guides/netplay-getting-started/). Load your own ROM, enter the
-   in-game Cable Club or Wireless Club, and choose the same activity on
+   steps, see the [official Netplay getting-started guide](https://docs.libretro.com/guides/netplay-getting-started/). **For LotusGB/LotusGBA, both players should first load their own ROM and save in-game, then host or join Netplay.** The game restarts when the connection is established. Starting Netplay before loading a ROM has not been verified for these cores. After connecting, enter the
+   in-game Cable Club or Wireless Club and choose the same activity on
    both sides. For GBA Wireless Adapter play, both players must select the
    Wireless Adapter link device and reload the game first; see the
    [GBA link play guide](docs/gba-link-play.md).
