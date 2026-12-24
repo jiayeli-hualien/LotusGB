@@ -20,7 +20,11 @@ players have the same device selected.
 
 Trades send the required Pokémon data. Each game updates its own save.
 
-If the client disconnects and the host keeps the room open, the client can rejoin. **Rejoining restarts both games.** Load each player’s own save and start the activity again. An interrupted trade or battle cannot resume.
+## Rejoining with Link Cable or Wireless Adapter
+
+**core-v0.1.12 does not include the rejoin fix.** On that release, the host should close and reopen the room after a client disconnects.
+
+When both players use a development build that includes [PR #29](https://github.com/jiayeli-hualien/LotusGB/pull/29), the client can rejoin while the host keeps the room open. **Rejoining restarts both games.** Unsaved progress is lost. Each player must load their own save and start the trade or battle again.
 
 ## Wireless Adapter
 
@@ -28,20 +32,46 @@ Both players select **Quick Menu → Core Options → Link device → Wireless
 Adapter Only** (**Wireless Adapter** on some frontends), then close and reload
 the game. Switch both players back to **Link Cable** and reload for the Cable Club.
 
-For Emerald wireless play, use identical English Emerald games.
+If both players are playing Emerald, use the same English version (Rev 0).
 
-For English FireRed and LeafGreen, go to **Wireless Club Direct Corner →
+For wireless trades involving English FireRed or LeafGreen, go to **Wireless Club Direct Corner →
 Trade Center**. One player chooses **Become Leader** and the other chooses
-**Join Group**. See the Rev 0 result below. Rev 1 is recognized but untested
-in game. Wireless trades with Emerald, wireless battles and Union Room play
-involving FireRed or LeafGreen remain unverified.
+**Join Group**. When joining from Emerald, select the leader in the list
+and press **A** again.
+
+Local tests with the **core-v0.1.12** Linux release confirmed wireless trades
+for all four Rev 0 and Rev 1 combinations of English FireRed and LeafGreen.
+Both players reopened their saves and verified their parties.
+
+On a Mac development build, we tested each of those four pairs twice,
+once with FireRed hosting and once with LeafGreen hosting. All eight
+trades passed, and both players verified their parties after reloading.
+
+With both games on Rev 0, two players also completed Single and Double
+Battles on the Mac build and exited normally. In a **Double Battle**, each
+player controls two Pokémon. LotusGBA supports two players only, so the
+four-player **Multi Battle** mode is unavailable. Union Room remains unverified.
+
+**For trades with FireRed or LeafGreen, have Emerald host the network
+session.** Either player can lead the trade in-game. We haven't tested
+FireRed or LeafGreen as the network host for trades with Emerald.
+
+Local Mac tests used a core built from the core-v0.1.12 source.
+FireRed and LeafGreen each led in-game trades on both
+Rev 0 and Rev 1. Emerald also led a trade with FireRed Rev 1. All five
+setups passed at both 0 and 100 ms of simulated one-way delay. Both saves
+were reopened and checked after each of the ten trades. The test saves
+already met the trade requirements below. LAN and relay trades with these
+pairs remain unverified.
 
 One side has reportedly frozen when connecting in wireless mode through the
 RetroArch GUI. The cause is unconfirmed.
 
 ## Which games can connect?
 
-These results cover English games in the roles shown. Emerald is Rev 0.
+The table covers English games. **Host** and **Guest** refer to the network
+connection. **Rev** is the game revision, not the LotusGBA version.
+Emerald is Rev 0 throughout the table.
 
 | Host | Guest | Link device | What worked |
 | --- | --- | --- | --- |
@@ -51,20 +81,24 @@ These results cover English games in the roles shown. Emerald is Rev 0.
 | Sapphire Rev 1 or 2 | Emerald | Link Cable | Local automated trade and save reload for each revision. |
 | Ruby Rev 0, 1 or 2 | Emerald | Link Cable | Local automated trade and save reload for each revision. |
 | Ruby Rev 0, 1 or 2 | Sapphire Rev 0, 1 or 2 | Link Cable | Local automated trade and save reload for all nine pairs. |
-| FireRed Rev 0 | LeafGreen Rev 0 | Wireless Adapter | Local two-process Direct Corner trade. Both parties checked after restart. LAN and relay unverified. |
+| FireRed or LeafGreen Rev 0 or 1 | The other title, Rev 0 or 1 | Wireless Adapter | Both games were tested as host. All four revision pairs passed local trades and save reloads. |
+| Emerald | FireRed or LeafGreen Rev 0 or 1 | Wireless Adapter | Local trades and save reloads for all four pairs. Either player can lead the trade in-game. |
 | FireRed Rev 0 | LeafGreen Rev 0 | Link Cable | Local automated trade and cold reload on both sides. LAN and relay unverified. |
 | FireRed or LeafGreen Rev 0 | Emerald | Link Cable | Local trade and cold reload on both sides for both pairs. |
 | Ruby or Sapphire Rev 0 | FireRed or LeafGreen Rev 0 | Link Cable | Local trade and cold reload on both sides for all four pairs. |
 
-English FireRed/LeafGreen Rev 1 is supported over Link Cable. Local automated trades with save reload passed for FireRed Rev 1 ↔ LeafGreen Rev 1 and FireRed Rev 1 ↔ Emerald; LAN and relay with Rev 1 are unverified.
+Link Cable also supports English FireRed and LeafGreen Rev 1. Local trade
+and save reload tests passed for FireRed Rev 1 with LeafGreen Rev 1 and
+for FireRed Rev 1 with Emerald. LAN and relay trades with Rev 1 remain unverified.
 
 FireRed ↔ LeafGreen via Link Cable requires core-v0.1.9 or later. The last
 two Cable rows require core-v0.1.10 or later. FireRed/LeafGreen wireless
-play requires a build newer than core-v0.1.11 with RFU support for these games.
+play requires core-v0.1.12 or later.
 
-For cross-region trades, use saves with
-the National Pokédex and Celio’s Network Machine restored in FireRed or
-LeafGreen. In Emerald, enter the Hall of Fame and obtain the National Pokédex.
+Before trading between Kanto and Hoenn, obtain the National Pokédex and
+repair [Celio](https://bulbapedia.bulbagarden.net/wiki/Celio)’s Network Machine
+in FireRed or LeafGreen. In Emerald, enter the Hall of Fame and obtain the
+National Pokédex.
 
 The automated tests used two local processes. They do not establish LAN
 or relay reliability. Mixed pairs have no confirmed relay results.
@@ -75,6 +109,6 @@ gameplay remains unverified and Link Cable support is pending.
 When reporting issues, include core and RetroArch versions, device, LAN or
 relay, the step that failed and both logs. Do not attach ROMs or saves.
 
-**Details:** [Wireless Adapter (RFU)](gba-rfu-protocol.md#scope-and-evidence) ·
+**Details:** [Wireless Adapter (RFU)](gba-rfu-protocol.md#current-validation-results) ·
 [Link Cable](gba-pokemon-cable.md) ·
 [RetroArch Netplay guide](https://docs.libretro.com/guides/netplay-getting-started/)
