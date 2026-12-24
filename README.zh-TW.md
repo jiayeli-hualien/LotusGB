@@ -27,7 +27,8 @@ Wireless Adapter 連線而設計，例如朋友住得很遠、一般連線容易
    選取 zip。連線前先備份存檔並在遊戲內存檔；Netplay 會讓雙方遊戲
    重新啟動。
 3. **連線：** 透過 RetroArch Netplay 連線（LAN、Tailscale 等 VPN
-   虛擬區域網路，或 RetroArch relay），載入各自的 ROM，進入遊戲內的
+   虛擬區域網路，或 RetroArch relay）。建立房間與加入連線的操作請參考
+   [RetroArch 官方 Netplay 入門教學](https://docs.libretro.com/guides/netplay-getting-started/)。載入各自的 ROM，進入遊戲內的
    連線俱樂部 / 無線俱樂部，雙方選相同活動。GBA 無線適配器模式需
    雙方先選 Wireless Adapter 並重新載入遊戲，詳見
    [GBA 連線指南](docs/gba-link-play.zh-TW.md)。
