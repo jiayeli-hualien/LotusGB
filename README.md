@@ -34,10 +34,10 @@ instances on the same computer, start with the
    steps, see the [official Netplay getting-started guide](https://docs.libretro.com/guides/netplay-getting-started/). **For LotusGB/LotusGBA, both players should first load their own ROM and save in-game, then host or join Netplay.** The game restarts when the connection is established. Starting Netplay before loading a ROM has not been verified for these cores. After connecting, enter the
    in-game Cable Club or Wireless Club and choose the same activity on
    both sides. For GBA Wireless Adapter play, both players must select the
-   Wireless Adapter link device and reload the game first; see the
-   [GBA link play guide](docs/gba-link-play.md).
+   Wireless Adapter link device and reload the game before hosting or
+   joining Netplay; see the [GBA link play guide](docs/gba-link-play.md).
 
-**LotusGB/LotusGBA exception:** Unlike ordinary RetroArch Netplay, supported Pokémon cross-version pairs can connect using different ROMs and separate saves. The official guide explains RetroArch's hosting/joining controls; use the [GB](docs/gb-link-play.md) and [GBA](docs/gba-link-play.md) guides for supported pairs and limitations.
+**LotusGB/LotusGBA exception:** Unlike ordinary RetroArch Netplay, verified supported Pokémon cross-version pairs can connect using different ROMs and separate saves. The official guide explains RetroArch's hosting/joining controls; use the [GB](docs/gb-link-play.md) and [GBA](docs/gba-link-play.md) guides for supported pairs and limitations.
 
 Prebuilt cores are available for Windows, macOS, Linux, Steam Deck, and
 Android (arm64-v8a preview). On Android, use the RetroArch APK from the
