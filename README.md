@@ -1,108 +1,183 @@
 # LotusGB
 
-Play Game Boy and Game Boy Color games in RetroArch with **LotusGB**. It also
-supports link play between two systems over a network. The project includes
-**LotusGBA**, a Game Boy Advance core.
+English | [繁體中文](README.zh-TW.md)
 
-The project prioritizes game compatibility and a smooth play experience.
-Hardware behavior guides the implementation, but a tested, documented
-compatibility behavior may intentionally differ from the original hardware.
-See the [development roadmap](docs/roadmap.md#project-objective-and-fidelity-policy)
-for this policy and the evidence behind current support claims.
+**LotusGB and LotusGBA are RetroArch cores for remote Pokémon link play**.
+Open, connect, trade — no save-file swapping, no dual instances, and no
+rollback. Two players can trade or battle over a network using their own
+ROMs and saves, including supported cross-version pairs across Gen 1,
+Gen 2, and Gen 3.
 
-Neither core is a RetroAchievements-supported core. Both explicitly opt out
-of achievement support (`RETRO_ENVIRONMENT_SET_SUPPORT_ACHIEVEMENTS` with
-`false`), so RetroArch will not unlock RetroAchievements while either core
-is loaded.
+The cores are designed for Link Cable and Wireless Adapter sessions that
+are difficult to keep connected over higher-latency network links — for
+example, when your friend lives far away and ordinary link play freezes or
+drops. This is a design goal, not a guarantee for every game pairing or
+network; the guides below list the verified scope and known limits.
 
-## Status
+If you are looking for online Game Boy or Game Boy Advance Pokémon trading,
+remote Link Cable play, Wireless Adapter trades, or a way for two players
+to use different game versions and separate saves without running two
+instances on the same computer, start with the
+[GB link play guide](docs/gb-link-play.md) and the
+[GBA link play guide](docs/gba-link-play.md).
 
-The bounded single-player target for Pokémon Crystal on CGB-E has passed user
-acceptance, including gameplay, in-game saving, and save persistence after
-reopening RetroArch. This is a specific playability checkpoint, not a claim of
-complete compatibility with every GB/GBC game or full hardware accuracy.
-DMG/CGB implementation and evidence are in the
+## Quick start
+
+1. **Download** the LotusGB / LotusGBA zip for your platform from
+   [GitHub Releases](https://github.com/jiayeli-hualien/LotusGB/releases).
+   Both players should use the same core version.
+2. **Install** it in RetroArch with `Load Core > Install or Restore a Core`
+   and select the zip. Back up your save, then save in-game before
+   connecting; Netplay restarts both games.
+3. **Connect** through RetroArch Netplay — LAN, a VPN-based virtual LAN
+   such as Tailscale, or the RetroArch relay. Load your own ROM, enter the
+   in-game Cable Club or Wireless Club, and choose the same activity on
+   both sides. For GBA Wireless Adapter play, both players must select the
+   Wireless Adapter link device and reload the game first; see the
+   [GBA link play guide](docs/gba-link-play.md).
+
+Prebuilt cores are available for Windows, macOS, Linux, Steam Deck, and
+Android (arm64-v8a preview). On Android, use the RetroArch APK from the
+[official RetroArch website](https://www.retroarch.com/?page=platforms);
+the Google Play build restricts core installation. The Android cores use
+16 KiB page alignment. Manual Android Netplay checks have succeeded for
+Pokémon Red/Blue between two Android devices and for Pokémon Emerald
+between Android and Mac, but the core version and network path were not
+recorded, and the Android install flow has not yet been verified end to
+end. Treat Android Netplay as a preview, not a broad compatibility claim.
+
+## What works now
+
+The tables in the [GB guide](docs/gb-link-play.md) and
+[GBA guide](docs/gba-link-play.md) are the detailed compatibility record.
+The summary below covers English games unless stated otherwise.
+“Representative pairs verified” means the listed combinations were
+tested; it does not mean every possible same-version and cross-version
+pair was individually verified.
+
+| Generation | Link mode | Games | Support / verification summary |
+| --- | --- | --- | --- |
+| Gen 1 | Cable Club (Link Cable) | Red, Blue, Yellow | Red ↔ Blue LAN trade and battle, plus relay trade observed at around 100 ms ping through a Southeast Asia relay. Red ↔ Yellow, Blue ↔ Yellow, and Yellow ↔ Yellow local trades verified; selected pairs passed local tests at up to 75 ms simulated one-way delay. Relay battle unverified. |
+| Gen 2 | Cable Club (Link Cable) | Gold, Silver, Crystal | Gold ↔ Silver LAN trade and battle, plus relay trade. Gold/Silver ↔ Crystal, Crystal ↔ Crystal, Gold ↔ Gold, and Silver ↔ Silver local trades verified; selected pairs passed local tests at up to 75 ms simulated one-way delay. |
+| Gen 1 ↔ Gen 2 | Time Capsule | Red / Blue / Yellow ↔ Gold / Silver / Crystal | Not yet verified. |
+| Gen 3 (Hoenn) | Link Cable | Ruby / Sapphire (Rev 0 / Rev 1 / Rev 2), Emerald (Rev 0) | Sapphire Rev 0 ↔ Emerald LAN trade verified. Sapphire Rev 1/2 and Ruby Rev 0/1/2 ↔ Emerald passed local automated trades with save reload checks for each revision; all nine Ruby × Sapphire revision pairs passed the same local checks. Representative Emerald ↔ Ruby/Sapphire local trades passed at 100 ms simulated one-way delay. Mixed-pair relay play remains unverified. |
+| Gen 3 (Hoenn) | Wireless Adapter | Emerald ↔ Emerald | LAN and relay trades and single battles verified, with saves reopened offline after trades. Local trade also passed at 100 ms simulated one-way delay. |
+| Gen 3 (Kanto) | Wireless Adapter | FireRed, LeafGreen (Rev 0 / Rev 1) | All four revision combinations passed local trades with save reload checks. Rev 0 two-player Single and Double Battles completed on a Mac development build. Four-player Multi Battle is unsupported; Union Room remains unverified. |
+| Gen 3 (Kanto ↔ Hoenn) | Wireless Adapter, Direct Corner | FireRed / LeafGreen (Rev 0 / Rev 1) ↔ Emerald | Local trades verified with Emerald hosting the network session and either player leading in-game; five setups passed at 0 ms and 100 ms simulated one-way delay. LAN, relay, and FireRed/LeafGreen as network host remain unverified. |
+| Gen 3 (Kanto ↔ Hoenn) | Link Cable | FireRed / LeafGreen ↔ Ruby / Sapphire / Emerald | Selected English Rev 0 pairs, plus FireRed Rev 1 ↔ Emerald, passed local trades with save reload checks. LAN and relay play remain unverified. |
+
+Simulated one-way delay is a local test condition. It is not a ping or
+round-trip-time guarantee for real Netplay. Relay ping values above are
+observed session conditions, not a guaranteed supported range or limit;
+relay sessions without a ping value did not record one.
+
+## FAQ
+
+### My friend lives far away. Is this for remote play?
+
+Yes — that is the main design goal. Connect through LAN, a VPN-based
+virtual LAN such as Tailscale, or the RetroArch relay. Actual results
+depend on latency, jitter, packet loss, and the game pairing; check the verified
+scope in the guides before assuming a particular combination works over
+the internet.
+
+### Do both players need the same ROM?
+
+No. Supported cross-version pairs let each player use their own game
+version and save — for example Red ↔ Blue, Gold ↔ Silver,
+FireRed ↔ LeafGreen, and FireRed/LeafGreen ↔ Emerald within the verified
+scope above. Check the pairing tables and in-game unlock requirements in
+the guides.
+
+### Why does ordinary link play freeze at higher ping?
+
+The original games expect a short, low-latency cable or wireless link and
+give up quickly when responses arrive late. LotusGB and LotusGBA add
+network-aware tolerance so the in-game link session can survive network
+delay that would otherwise freeze or drop the connection.
+
+### What has actually been verified?
+
+See **What works now** above and the guide tables. The strongest current
+delay result is FireRed/LeafGreen ↔ Emerald Direct Corner trade passing
+local tests at up to 100 ms of simulated one-way delay with Emerald as
+the network host. LAN, relay, and Union Room are not yet verified for
+that wireless pairing.
+
+## Status and limits
+
+The bounded single-player target for Pokémon Crystal on CGB-E has passed
+user acceptance, including gameplay, in-game saving, and save persistence
+after reopening RetroArch. This is a specific playability checkpoint, not
+a claim of complete compatibility with every GB/GBC game or full hardware
+accuracy. DMG/CGB implementation and evidence are in the
 [DMG validation matrix](docs/dmg-validation.md) and
 [CGB development record](docs/cgb-development.md).
 
 LotusGBA has automated homebrew gameplay coverage and a bounded Pokémon
-Emerald early-game compatibility checkpoint: movement, in-game save/reload,
-and RTC advancement have been observed. Its video, audio, save, BIOS startup and timing
-coverage remain bounded; these results do not establish broad GBA compatibility
-or hardware-level fidelity. See the [GBA implementation status](docs/gba-status.md).
+Emerald early-game compatibility checkpoint: movement, in-game
+save/reload, and RTC advancement have been observed. Its video, audio,
+save, BIOS startup, and timing coverage remain bounded; these results do
+not establish broad GBA compatibility or hardware-level fidelity. See the
+[GBA implementation status](docs/gba-status.md).
 
-LotusGBA supports network play in English Pokémon Emerald with the Wireless
-Adapter or Link Cable. Link Cable also supports selected pairings with English
-Pokémon Ruby and Sapphire. A local two-process test also verified a Link Cable
-trade between English FireRed and LeafGreen (both Rev 0) and confirmed both
-saves after restarting. See the
-[LotusGBA link play guide](docs/gba-link-play.md) for device selection,
-compatibility, save precautions and connection steps.
+The project prioritizes game compatibility and a smooth play experience.
+Hardware behavior guides the implementation, but a tested, documented
+compatibility behavior may intentionally differ from the original
+hardware. See the
+[development roadmap](docs/roadmap.md#project-objective-and-fidelity-policy)
+for this policy and the evidence behind current support claims.
 
-The LotusGB libretro core sends ordered link data through RetroArch Netpacket. Pokémon
-Red/Blue LAN trade and battle checks have completed in reported setups, though
-these bounded results do not guarantee every game, session, or network will
-stay in sync. Synthetic tests also check shared battle RNG and long ordered
-data streams with synthetic fixtures. See the
-[serial-link design and evidence](docs/serial-link-overview.md) for results and limits.
-Public checks use licensed homebrew and original fixtures. No proprietary
-game ROMs, game-derived saves, or captures are included.
-The [headless ROM runner](docs/homebrew-check.md#interactive-rom-runner) supports automated libretro integration
-testing through frame stepping, joypad input, memory reads, and framebuffer
-capture. Public headless integration cases use MIT-licensed test ROMs.
+Neither core is a RetroAchievements-supported core. Both explicitly opt
+out of achievement support
+(`RETRO_ENVIRONMENT_SET_SUPPORT_ACHIEVEMENTS` with `false`), so RetroArch
+will not unlock RetroAchievements while either core is loaded.
 
-## Download and install
-
-Prebuilt cores for Windows, macOS, Linux, Steam Deck and Android (arm64-v8a
-preview) are on the
-[GitHub Releases page](https://github.com/jiayeli-hualien/LotusGB/releases).
-Download the zip for your platform. On desktop, in RetroArch use
-**Load Core > Install or Restore a Core** and select the zip.
-
-On Android, use the RetroArch APK from the
-[official RetroArch website](https://www.retroarch.com/?page=platforms);
-the Google Play build restricts core installation. The Android cores are a
-preview for arm64-v8a devices with 16 KiB page alignment. The install flow
-above has not yet been verified end to end on Android, and on-device Netplay
-verification is still in progress.
+The [headless ROM runner](docs/homebrew-check.md#interactive-rom-runner)
+supports automated libretro integration testing through frame stepping,
+joypad input, memory reads, and framebuffer capture. Headless integration
+cases use MIT-licensed test ROMs.
 
 ## Build and checks
 
-Requirements: GNU Make, a C++17 compiler (GCC or Clang), Python 3, and the
-pinned GBIT checkout in the sibling `../gbit` directory. From the repository
-root:
+Supported native build hosts are macOS arm64, Linux x86-64, and Windows
+x86-64 through MSYS2. Requirements are GNU Make, a C++17 compiler (GCC or
+Clang), and Python 3. From the repository root:
 
 ```sh
 make build
 make test
 ```
 
-`make test` runs the repository's CPU, hardware, system, libretro, framebuffer,
-homebrew and GBA checks. The CI-equivalent commands, optional ROM checks and
-their limits are described in the [testing workflow](docs/testing.md). Build
-outputs include `build/lotusgb_libretro.so` and `build/lotusgba_libretro.so`;
-macOS builds also produce `.dylib` variants. See the
+`make test` runs the repository's GB and GBA unit, system, libretro,
+framebuffer, and runner-protocol checks. The full required local gate
+(including the pinned GBIT instruction comparison), optional ROM checks,
+and their limits are described in the
+[testing workflow](docs/testing.md). Build outputs include
+`build/lotusgb_libretro.so` and `build/lotusgba_libretro.so`; macOS
+builds also produce `.dylib` variants. See the
 [macOS setup](docs/macos-development.md) for host-specific details.
 
-For Windows x86-64, run `make build TARGET=windows-x86_64` from the repo root
-in an MSYS2 UCRT64 shell with GNU Make and the UCRT64 GCC package installed.
-The DLLs are `build/windows-x86_64/lotusgb_libretro.dll` and
-`build/windows-x86_64/lotusgba_libretro.dll`.
-Use `make test TARGET=windows-x86_64` for the full local suite, including
-the GB libretro adapter, two-process Netpacket tests and ROM runner checks.
-Install UCRT64 Python 3 for the runner checks. For just the GB unit and GBA
-core suites, use `make test-unit TARGET=windows-x86_64`. To run just the GB
-libretro integration tests:
+For Windows x86-64, run `make build TARGET=windows-x86_64` from the repo
+root in an MSYS2 UCRT64 shell with GNU Make and the UCRT64 GCC package
+installed. The DLLs are `build/windows-x86_64/lotusgb_libretro.dll` and
+`build/windows-x86_64/lotusgba_libretro.dll`. Use
+`make test TARGET=windows-x86_64` for the full local suite, including the
+GB libretro adapter, two-process Netpacket tests, and ROM runner checks.
+Install UCRT64 Python 3 for the runner checks. For just the GB unit and
+GBA core suites, use `make test-unit TARGET=windows-x86_64`. To run just
+the GB libretro adapter tests (VBlank presentation and fixed-step):
 
 ```sh
 make -C src/libretro test build_dir="$PWD/build/windows-x86_64"
 ```
 
-For Android arm64-v8a, install the Android NDK and point `ANDROID_NDK_HOME`
-at it (defaults to `~/Library/Android/sdk/ndk/30.0.16248370`), then run
+For Android arm64-v8a on macOS or Linux, install the Android NDK and point
+`ANDROID_NDK_HOME` at it (defaults to
+`~/Library/Android/sdk/ndk/30.0.16248370`), then run
 `make android-arm64`. The cores are written to
-`build/android/arm64-v8a/api-24/` and are linked with 16 KiB page alignment
-for 16 KiB-page devices.
+`build/android/arm64-v8a/api-24/` and are linked with 16 KiB page
+alignment for 16 KiB-page devices.
 
 ## Documentation
 
@@ -122,7 +197,7 @@ for 16 KiB-page devices.
 - [macOS RetroArch packaging](docs/macos-package.md)
 
 This project is licensed under the [MIT License](LICENSE). ROMs and other
-third-party test assets retain their own terms; see each asset's README and
-license. LotusGB is an unofficial, independently developed project; game
-titles are referenced only to describe compatibility testing. No commercial
+third-party test assets retain their own terms; see each asset's README
+and license. LotusGB is an unofficial, independently developed project;
+game titles are referenced only to describe compatibility. No commercial
 game files are included.
