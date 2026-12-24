@@ -30,7 +30,8 @@ instances on the same computer, start with the
    and select the zip. Back up your save, then save in-game before
    connecting; Netplay restarts both games.
 3. **Connect** through RetroArch Netplay — LAN, a VPN-based virtual LAN
-   such as Tailscale, or the RetroArch relay. Load your own ROM, enter the
+   such as Tailscale, or the RetroArch relay. For RetroArch hosting and joining
+   steps, see the [official Netplay getting-started guide](https://docs.libretro.com/guides/netplay-getting-started/). Load your own ROM, enter the
    in-game Cable Club or Wireless Club, and choose the same activity on
    both sides. For GBA Wireless Adapter play, both players must select the
    Wireless Adapter link device and reload the game first; see the
