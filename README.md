@@ -37,6 +37,8 @@ instances on the same computer, start with the
    Wireless Adapter link device and reload the game first; see the
    [GBA link play guide](docs/gba-link-play.md).
 
+**LotusGB/LotusGBA exception:** Unlike ordinary RetroArch Netplay, supported Pokémon cross-version pairs can connect using different ROMs and separate saves. The official guide explains RetroArch's hosting/joining controls; use the [GB](docs/gb-link-play.md) and [GBA](docs/gba-link-play.md) guides for supported pairs and limitations.
+
 Prebuilt cores are available for Windows, macOS, Linux, Steam Deck, and
 Android (arm64-v8a preview). On Android, use the RetroArch APK from the
 [official RetroArch website](https://www.retroarch.com/?page=platforms);
