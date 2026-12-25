@@ -1,5 +1,5 @@
 CXX ?= g++
-CPPFLAGS := -Wall -Wextra -Wconversion -std=c++17 -O2 -fPIC \
+CPPFLAGS := -Wall -Wextra -Wconversion -std=c++17 -O3 -flto -fPIC \
 	-Iinclude -I../libretro/include -I../gba/include -I../lib/include -I../../tests/include
 build_dir ?= build
 build_dir_stamp := $(build_dir)/.directory-ready
