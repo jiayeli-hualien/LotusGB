@@ -49,24 +49,44 @@ dirty 傳播只走被點亮的子圖，不退化成全檢查。
 
 鄰接關係：
 
-| 來源 | 目標 | Trigger 條件 | 即時/延遲 |
-|---|---|---|---|
-| Display | DMA | HBlank 且 timing=2、VBlank 且 timing=1 | 即時（0 邊） |
-| Display | IRQ | HBlank/VBlank/VCount 且對應 enable | 即時（0 邊） |
-| Timers | Audio | overflow 且為 sound timer，FIFO pop | 即時（0 邊） |
-| Timers | IRQ | overflow 且 IRQ bit 設定 | 即時（0 邊） |
-| Timer n | Timer n+1 | overflow 且 cascade/enable | 即時（0 邊） |
-| Audio | DMA | FIFO ≤16，refill 請求 | 即時（0 邊） |
-| Serial | IRQ | 傳輸完成且 SIO_IRQ_ENABLE | 即時（0 邊） |
-| DMA | Display | 寫 VRAM/palette/OAM/IO≤0x56，flush | 即時（同步寫入鏈） |
-| DMA | Serial/Audio/Timers | 寫 IO 走一般寫入路徑 | 即時（同步寫入鏈） |
-| CPU write | Display | flush 條件成立 | 即時（0 邊） |
-| CPU write | DMA | control 高 byte 寫入且 timing=0 | 即時（0 邊） |
-| CPU write | Timers | enable 上升緣 reload；prescaler 變更清累積 | 即時（0 邊） |
-| CPU write | Serial | SIOCNT/RCNT 啟動、中止、模式切換 | 即時（0 邊） |
-| CPU write | Audio | FIFO/register 寫入、reset | 即時（0 邊） |
-| IRQ | CPU | IF & IE 成立 | 延遲（1 邊，下一指令邊界） |
-| Link peer/remote | Serial | 外部封包到達 | Checkpoint（第 8 節） |
+| 來源 | 目標 | Trigger 條件 | 即時/延遲 | 邊類型 |
+|---|---|---|---|---|
+| Display | DMA | HBlank 且 timing=2、VBlank 且 timing=1 | 即時（0 邊） | 瞬態型 |
+| Display | IRQ | HBlank/VBlank/VCount 且對應 enable | 即時（0 邊） | 狀態型 |
+| Timers | Audio | overflow 且為 sound timer，FIFO pop | 即時（0 邊） | 瞬態型（計數） |
+| Timers | IRQ | overflow 且 IRQ bit 設定 | 即時（0 邊） | 狀態型 |
+| Timer n | Timer n+1 | overflow 且 cascade/enable | 即時（0 邊） | 瞬態型（計數） |
+| Audio | DMA | FIFO ≤16，refill 請求 | 即時（0 邊） | 狀態型 |
+| Serial | IRQ | 傳輸完成且 SIO_IRQ_ENABLE | 即時（0 邊） | 狀態型 |
+| DMA | Display | 寫 VRAM/palette/OAM/IO≤0x56，flush | 即時（同步寫入鏈） | 瞬態型 |
+| DMA | Serial/Audio/Timers | 寫 IO 走一般寫入路徑 | 即時（同步寫入鏈） | 瞬態型 |
+| CPU write | Display | flush 條件成立 | 即時（0 邊） | 瞬態型 |
+| CPU write | DMA | control 高 byte 寫入且 timing=0 | 即時（0 邊） | 瞬態型 |
+| CPU write | Timers | enable 上升緣 reload；prescaler 變更清累積 | 即時（0 邊） | 瞬態型 |
+| CPU write | Serial | SIOCNT/RCNT 啟動、中止、模式切換 | 即時（0 邊） | 瞬態型 |
+| CPU write | Audio | FIFO/register 寫入、reset | 即時（0 邊） | 瞬態型 |
+| IRQ | CPU | IF & IE 成立 | 延遲（1 邊，下一指令邊界） | 狀態型 |
+| Link peer/remote | Serial | 外部封包到達 | Checkpoint（第 8 節） | 狀態型 |
+
+每條邊在定義時就分類為**即時觸發**（0 邊，同一個 cycle 的
+pipeline 內處理）或**延遲觸發**（1 邊，下一個 pipeline，
+以 deadline 登記），上表「即時/延遲」欄即此分類。
+分類是定義時靜態決定的，runtime 不臨場決定即時或延遲，
+只判斷守衛條件成立與否：條件成立就照既定分類走，
+不成立就什麼都不發生。Checkpoint 邊（第 8 節）是第三類，
+不進即時/延遲分類。
+
+邊類型決定這條邊能不能走 dirty 合併（合併語意見第 9 節）：
+
+- **狀態型**：目標只看目前狀態重算（IF bit、FIFO 水位、IF & IE），
+  中間值被合併掉不影響語意，走 dirty 點亮不會漏觸發；
+  守衛條件在 update 當下以最新狀態判斷。
+- **瞬態型**：條件短暫成立又消失、且硬體真的會對那個瞬間反應
+  （HBlank 觸發 DMA、enable 上升緣 reload、flush 必須在寫入生效前、
+  FIFO 寫入的資料本身），或次數本身有意義（overflow 計數、FIFO pop）。
+  這類邊走 dirty 合併會被吃掉，必須走同步即時鏈：
+  寫入或事件當下就處理完（第 7 節 DMA 鏈是代表），
+  或由 deadline callback 在內部把次數算完，不靠通知次數。
 
 ### neighbors mask
 
@@ -108,6 +128,21 @@ Mask 是「可能通知」的上限，不是精確觸發：邊上的守衛條件
 dirty mask 加固定順序掃描就完成一輪求值，
 成本是一次 9-bit 掃描。直覺上 0 邊像「現在」、1 邊像「之後」，
 如此而已。
+
+抽象概念上這是一條 event queue，為了效能壓成兩個機制：
+**current dirty mask**（現在要處理的）+ **future deadline slots**
+（未來才到期的）。Deadline 到期時不走另一條路，
+就是把該節點標 dirty，跟即時通知走同一條掃描路徑。
+
+概念上 dirty 即時通知就是「deadline = 現在」的特例，
+規格語言因此只用一種機制描述；實作仍保留 mask 與 slot 分開，
+兩個理由：mask 的 OR 天然合併重複通知（第 9 節），
+且掃描順序就是固定 tick 拓撲序；全 deadline 化後，
+同時間事件的先後要另外用 priority 欄位表達，多一個出錯面，
+每次覆寫 slot 也都要比大小、更新快取最小值。
+
+即時或延遲在邊定義時就靜態分類（第 2 節鄰接表），
+runtime 只判斷守衛條件成立與否，不臨場決定分類。
 
 ## 4. 邊界守門員切環
 
@@ -258,6 +293,35 @@ TX 與 RX 是獨立 stream：本機傳輸進入有界 transport 後即本地完�
 - 掃描依 tick 順序（第 6 節）固定進行，只 update 被點亮者；
   update 回傳它點亮的集合，OR 進 `dirty`；
   掃描中順序較後的目標本段處理，較前的目標留待下一段（1 邊語意）。
+
+**合併語意**：同一時間被點亮多次，收集起來只處理一次——
+OR 是冪等的，標五次跟標一次一樣。成立的前提是 update 是
+「看目前狀態重算」，不數事件次數：event queue 保留次數與順序，
+dirty 把次數丟掉，狀態型子系統丟得起。真的需要計數的地方
+（FIFO pop 次數、cascade 進位）由 deadline callback 自己在內部算完，
+不靠通知次數。瞬態型邊不適用合併，分類與處理方式見第 2 節。
+
+**兩階段輪次**：點亮（收集）與處理分開，不遞迴呼叫。
+通知只是把 bit OR 進 mask，不做事；處理階段依 tick 順序掃 mask，
+亮的節點 update，update 產生的新通知再 OR 進 mask；
+掃完看有沒有新亮點，有就再掃一輪，直到穩定——
+這就是 delta cycle 的輪次。鏈狀傳播（A 點亮 B、B 點亮 C）
+在掃描過程中依順序一個一個做，每個節點看到最新狀態，
+不是全部收集完才一起做。保證終止的原因：段內只有往前
+（順序後面）的邊能在同段傳播；反向邊（點亮排在自己前面的節點）
+一律等下一段，不在同段重掃，不會繞圈。
+
+**菱形傳播**（A→B、A→C、B→C）依掃描順序分兩種，
+兩種都與現行 tick 行為等價，順序決定語意：
+
+- 順序 A→B→C：A 點亮 B 與 C，B update 又點亮 C，
+  C 的 bit 本來就亮著，合併成一次；掃到 C 時它同時看到
+  A 與 B 的效果，只做一遍。
+- 順序 A→C→B：A 點亮 C，掃到 C 先處理（只看到 A 的效果），
+  之後 B 才點亮 C，但 C 已掃過，這次點亮等下一段；
+  C 總共做兩遍，第二次看到 B 的效果。
+  這正是現行 tick 裡 C 排在 B 前面的行為：
+  先看到 A、下一 cycle 才看到 B。
 - 分派用 enum 代號 + `switch`，不用 function pointer：
   節點固定 9 個，function pointer 的彈性用不到，
   還擋 inlining、讓除錯時看不見呼叫關係。
