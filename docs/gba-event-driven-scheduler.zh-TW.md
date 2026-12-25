@@ -1,7 +1,8 @@
 # LotusGBA Event-Driven Scheduler 規格書
 
-狀態：2026-12-25 設計定案，實作細節待盤點。實作未授權；本文件只定設計與驗收標準，
-deadline batching 實作另案進行。
+狀態：2026-12-25 設計定案；deadline batching 子集已實作並 merge 進 dev
+（PR #48，2026-12-26），完整 dirty-mask 分派未實作（見下方對照表）。
+本文件保留完整設計作為目標形狀，實作進度以對照表為準。
 盤點來源：2026-12-25 對 `gba_system.cpp` tick/write 路徑的盤點；
 RFU 一節依 PR #41 merge 後（dev，AsyncAdapter 為唯一 completion mode）
 的 code 現況撰寫。
@@ -9,7 +10,48 @@ RFU 一節依 PR #41 merge 後（dev，AsyncAdapter 為唯一 completion mode）
 目標：在能滿足 ROM 執行需求（可觀察行為與既有 tick 等價）的限制下，
 改善效能。等價是限制、效能是目標，順序不顛倒。
 
-**結論先行**：子系統只在 deadline 到期
+> **決策框（2026-12-26）**
+>
+> - **量測發現**：event counters（PR #45/#46）顯示 segment dirty
+>   popcount 0 佔 99.935%、frame union 全亮上限僅 0.05%
+>   （segment 是一次 CPU step＋tick 的量測單位，popcount 是
+>   當下亮的 node 數；frame union 是一幀內亮過的 node 聯集，
+>   RTC／Input 無入邊，全亮上限 7/9）。分布（Emerald
+>   站立＋移動量測）：
+>
+>   | 量測 | 分布 |
+>   | --- | --- |
+>   | segment dirty popcount | 0 個 99.935%、1 個 0.052%、2 個 0.013%（3 個僅 3 次、4 個以上 0） |
+>   | frame union popcount | 4 個 97.0%、5 個 0.5%、6 個 2.4%、7 個 0.05% |
+>
+>   deadline batching 子集實作後 VM2 Emerald 省約 44% 時間，
+>   Galaxy A15 人工驗證 40–60 FPS。後續 perf 顯示 tick 檢查
+>   已非大頭（tick inclusive 約 33%，舊約 57%），瓶頸轉到
+>   CPU interpreter、render 與 bus 記錄。
+> - **最終決策**：只實作 deadline batching 子集（deadline slots
+>   決定何時呼叫未改動的 `tick()`）；完整 dirty-mask 分派
+>   不實作，理論保留於本文第 2、3、5 節，降格為未實作的
+>   未來模型。只寫不讀的 `dirtyMask_` 佔位已移除（Issue #42）。
+> - **觸發條件**：未來 perf 若顯示 tick 內檢查佔比重新成為
+>   大頭（例如 link batching 或新場景使 tick inclusive 回到
+>   約一半以上），再依第 2、3、5 節模型評估 dirty 分派；
+>   在此之前不投入拆 tick 的重構與整輪正確性驗收成本。
+
+已實作／未實作對照（2026-12-26）：
+
+| 項目 | 狀態 |
+| --- | --- |
+| Deadline slots（8 格：display 邊界、timer 0–3 overflow、serial 完成 ×2、audio frame-sequencer edge）決定何時呼叫未改動的 `tick()` | 已實作（PR #48） |
+| 可觀察 bus access（IO／palette／VRAM／OAM／EEPROM／save／RTC GPIO）前 flush | 已實作 |
+| Flush 後才標 scheduler dirty（deadline cache 失效順序）＋ timer 啟用回歸測試 | 已實作 |
+| Kill switch `LOTUSGBA_DISABLE_EVENT_SCHEDULER=1` | 已實作 |
+| Link／remote 啟用時退回逐指令 cadence（比規格嚴格，link 尚無 scheduler 收益） | 已實作 |
+| Per-node dirty mask 掃描分派、delta 輪次、neighbors 傳播 | 未實作；量測顯示 tick 檢查已非大頭，收益上限低，待 perf 證據再議 |
+| Audio sample slot | 未實作；audio 只有 frame-sequencer edge 一格 |
+| Halt fast-forward 吸收進 scheduler | 未實作；仍為獨立路徑 |
+| 定向時序測試五項 | 已做 timer 啟用一項，其餘未做 |
+
+**完整模型結論（未實作的未來模型，見決策框）**：子系統只在 deadline 到期
 或被點亮（dirty）時醒來，CPU 一次跑到最近的 deadline；
 段內即時影響傳播到穩定（delta cycle），延遲影響登記 deadline
 進下一段；但 delta cycle 只適用於同時間可重算的純狀態邊，
@@ -41,11 +83,12 @@ link checkpoint 語意，只跳過等待，不改行為。
   halt 佔比 0%（busy-wait polling），即全套檢查約 114k 次／幀；
   Display 邊界 228 次／幀；Galaxy A15 約 23–29 FPS，
   同機 mGBA 60 FPS。真事件頻率比檢查頻率低約兩個數量級。
-- **預期落點（推估，未量測）**：deadline batching 推估省 15–30%
-  時間。A15 由 23–29 FPS 到 60 FPS 需 frame time 降約 52–62%，
-  單靠這一改造到不了滿速；目標是消除逐指令檢查浪費，
-  是否達滿速待量測，不預先宣稱，後續仍可能需要
-  renderer／audio／CPU 路徑的改造。
+- **實測落點（2026-12-26）**：deadline batching 子集在 VM2
+  Emerald 站立＋移動場景省約 44% 時間（比例，非絕對 FPS）；
+  Galaxy A15 人工驗證 40–60 FPS（戰鬥約 55 FPS、不觸控約 42 FPS，
+  間歇掉幀／破音仍在，疑似省電降頻、未量測證實）。
+  尚未穩定滿速 60 FPS，後續仍需 renderer／CPU／bus 路徑的改造；
+  連線場景尚無 scheduler 收益（link 退回逐指令 cadence）。
 
 能省的例子（點亮數為推估，未量測）：
 
@@ -65,7 +108,7 @@ link checkpoint 語意，只跳過等待，不改行為。
 
 上述推估的驗證列入第 9 節效能驗收量測項。
 
-## 首選解決方案：event-driven 取代 tick loop，跳過沒事的檢查，正確性靠等價驗收守
+## 首選解決方案（完整模型，未實作部分見決策框）：event-driven 取代 tick loop，跳過沒事的檢查，正確性靠等價驗收守
 
 - **What（手段）**：以 event-driven scheduler 取代逐指令 tick loop：
   子系統登記下一個 deadline，CPU 一次跑到最近的 deadline；
@@ -95,7 +138,7 @@ link checkpoint 語意，只跳過等待，不改行為。
 | 2. Event queue | 同樣跳過等待，次數與順序保留 | 每事件付配置、排序、取消成本；取消語意易出錯 | 不選：來源固定可枚舉，queue 的通用性全是成本 |
 | 3. 只做 early-out／微優化，不改架構 | 風險低，不改順序與語意 | 單次檢查變便宜，頻率不變 | 不選為主案：貴的是頻率不是檢查，僅治標；可作輔助 |
 
-## 2. 選 event-driven 取代 tick loop——9 個節點、邊與兩種分類
+## 2.（未來模型，未實作）選 event-driven 取代 tick loop——9 個節點、邊與兩種分類
 
 9 個節點，約 18 條有向邊，平均出邊約 2。Graph 稀疏，
 dirty 傳播只走被點亮的子圖，預期不退化成全檢查，待量測（第 9 節）。
@@ -252,7 +295,7 @@ flowchart LR
 圖中 9 個節點全列：Serial 的外部路徑走 checkpoint（見第 7 節）；RTC 讀取時推導、Input 每 frame 外部取樣，兩者不走一般傳播，所以無邊。實線是即時邊：同段標 dirty 處理。虛線是延遲邊：
 先登記 deadline，時間跳到那裡才標 dirty，進下一段。
 
-## 3. Delta Cycle 求值——同段即時傳播到穩定，延遲邊進下一段
+## 3.（未來模型，未實作）Delta Cycle 求值——同段即時傳播到穩定，延遲邊進下一段
 
 時間停在一個段（segment），段內即時影響一輪輪傳播到穩定，
 才推進到下一段。運作方式類似 layered BFS：一層收集通知、
@@ -425,7 +468,7 @@ dirty 掃描時呼叫的 node update，兩者是同一機制（到期先標 dirt
   （現行 halt fast-forward 已是此形狀，通用 scheduler 吸收它，
   事件距離計算沿用。）
 
-## 5. How：Dirty mask 掃描——通知合併、兩階段輪次、依 tick 順序分派
+## 5.（未來模型，未實作）How：Dirty mask 掃描——通知合併、兩階段輪次、依 tick 順序分派
 
 `dirty` 是 `NodeMask`（9 個有效 bit），點亮 = OR。
 完整掃描序固定為：RTC → Serial → Audio → Timers → Display →

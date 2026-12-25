@@ -361,12 +361,6 @@ private:
     // access that can observe subsystem state. The accumulated span never
     // crosses a deadline, so no event fires inside it and the bulk advance
     // is chunk-invariant per subsystem (same argument as halt fast-forward).
-    enum class SchedNode : uint32_t {
-        Rtc, Serial, Audio, Timers, Display, Dma, Irq, Cpu, Input
-    };
-    static constexpr uint32_t schedBit(SchedNode node) {
-        return 1u << static_cast<uint32_t>(node);
-    }
     // One slot per event source: display boundary, timer 0-3 overflow,
     // multiplayer completion, normal serial completion, audio
     // frame-sequencer edge.
@@ -587,7 +581,6 @@ private:
     mutable uint32_t cachedDeadline_ = SCHED_NO_DEADLINE;
     mutable int cachedDeadlineSlot_ = -1;
     mutable bool deadlineCacheValid_ = false;
-    mutable uint32_t dirtyMask_ = 0;
     mutable bool schedulerDirty_ = true;
     mutable bool flushingTick_ = false;
     bool renderedOamInitialized_ = false;
