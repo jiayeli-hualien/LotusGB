@@ -295,6 +295,9 @@ private:
 
     static uint32_t videoRamOffset(uint32_t address);
     uint16_t readOamForRendering(uint32_t address) const;
+    uint8_t readVideoRamForRendering(uint32_t offset) const;
+    uint16_t readVideoRam16ForRendering(uint32_t offset) const;
+    uint16_t readPaletteForRendering(uint32_t offset) const;
     static SaveType detectSaveType(const std::vector<uint8_t> &rom);
     static bool hasRtcMarker(const std::vector<uint8_t> &rom);
     static bool isEepromAddress(uint32_t address);

@@ -432,6 +432,26 @@ uint16_t GbaSystem::readOamForRendering(uint32_t address) const {
         (static_cast<uint16_t>(renderedOam_[offset + 1]) << 8));
 }
 
+// Renderer reads VRAM/palette directly instead of via the CPU bus
+// path, which re-ran bookkeeping and decoding per pixel. Results are
+// identical: same 0x18000 mirror fold, halfword alignment, and 1 KiB
+// palette mask as read8/read16. CPU and DMA still use the bus.
+uint8_t GbaSystem::readVideoRamForRendering(uint32_t offset) const {
+    return videoRam_[videoRamOffset(VRAM_BASE + offset)];
+}
+
+uint16_t GbaSystem::readVideoRam16ForRendering(uint32_t offset) const {
+    const uint32_t folded = videoRamOffset(VRAM_BASE + (offset & ~1u));
+    return static_cast<uint16_t>(videoRam_[folded] |
+        (static_cast<uint16_t>(videoRam_[folded + 1]) << 8));
+}
+
+uint16_t GbaSystem::readPaletteForRendering(uint32_t offset) const {
+    const uint32_t masked = offset & 0x3FE;
+    return static_cast<uint16_t>(paletteRam_[masked] |
+        (static_cast<uint16_t>(paletteRam_[masked + 1]) << 8));
+}
+
 uint8_t GbaSystem::readFlash(uint32_t address) const {
     if (!saveData_)
         return 0xFF;
@@ -3545,7 +3565,7 @@ void GbaSystem::renderTextBackground(unsigned background, unsigned y,
         const uint32_t blockOffset = (blockX + blockY * blocksWide) * 0x800;
         const uint32_t mapOffset = screenBase + blockOffset +
             ((tileY & 31) * 32 + (tileX & 31)) * 2;
-        const uint16_t entry = read16(VRAM_BASE + mapOffset);
+        const uint16_t entry = readVideoRam16ForRendering(mapOffset);
         const unsigned tile = entry & 0x03FF;
         unsigned localX = sourceX & 7;
         unsigned sampleTileY = localY;
@@ -3558,10 +3578,11 @@ void GbaSystem::renderTextBackground(unsigned background, unsigned y,
             tile * (eightBit ? 64u : 32u);
         unsigned colorIndex = 0;
         if (eightBit) {
-            colorIndex = read8(VRAM_BASE + tileOffset + sampleTileY * 8 + localX);
+            colorIndex = readVideoRamForRendering(
+                tileOffset + sampleTileY * 8 + localX);
         } else {
-            const uint8_t packed = read8(VRAM_BASE + tileOffset +
-                                          sampleTileY * 4 + localX / 2);
+            const uint8_t packed = readVideoRamForRendering(
+                tileOffset + sampleTileY * 4 + localX / 2);
             colorIndex = (packed >> ((localX & 1) * 4)) & 0x0F;
         }
         if (colorIndex == 0)
@@ -3570,7 +3591,7 @@ void GbaSystem::renderTextBackground(unsigned background, unsigned y,
         const unsigned paletteIndex = eightBit
             ? colorIndex
             : (((entry >> 12) & 0x0F) * 16 + colorIndex);
-        const uint16_t color = read16(PALETTE_BASE + paletteIndex * 2);
+        const uint16_t color = readPaletteForRendering(paletteIndex * 2);
         offerPixel(pixels, x, color, priority, background + 1);
     }
 }
@@ -3623,13 +3644,14 @@ void GbaSystem::renderAffineBackground(unsigned background, unsigned y,
         const unsigned pixelY = static_cast<unsigned>(sourceY);
         const unsigned tileX = pixelX >> 3;
         const unsigned tileY = pixelY >> 3;
-        const uint8_t tile = read8(VRAM_BASE + screenBase +
-                                   tileY * sizeTiles + tileX);
-        const unsigned colorIndex = read8(VRAM_BASE + characterBase +
-            static_cast<uint32_t>(tile) * 64 + (pixelY & 7) * 8 + (pixelX & 7));
+        const uint8_t tile = readVideoRamForRendering(
+            screenBase + tileY * sizeTiles + tileX);
+        const unsigned colorIndex = readVideoRamForRendering(
+            characterBase + static_cast<uint32_t>(tile) * 64 +
+            (pixelY & 7) * 8 + (pixelX & 7));
         if (colorIndex == 0)
             continue;
-        const uint16_t color = read16(PALETTE_BASE + colorIndex * 2);
+        const uint16_t color = readPaletteForRendering(colorIndex * 2);
         offerPixel(pixels, x, color, priority, background + 1);
     }
 }
@@ -3680,12 +3702,13 @@ void GbaSystem::renderBitmapBackground(unsigned mode, unsigned y,
                                      static_cast<uint32_t>(sourceX);
         uint16_t color = 0;
         if (mode == 4) {
-            const unsigned paletteIndex = read8(VRAM_BASE + page + sourceIndex);
+            const unsigned paletteIndex =
+                readVideoRamForRendering(page + sourceIndex);
             if (paletteIndex == 0)
                 continue;
-            color = read16(PALETTE_BASE + paletteIndex * 2);
+            color = readPaletteForRendering(paletteIndex * 2);
         } else {
-            color = read16(VRAM_BASE + page + sourceIndex * 2);
+            color = readVideoRam16ForRendering(page + sourceIndex * 2);
         }
         offerPixel(pixels, x, color, priority, 3);
     }
@@ -3759,7 +3782,7 @@ void GbaSystem::renderObjectWindow(unsigned scanline, bool oneDimensional,
                                    ObjectWindowBuffer &objectWindow,
                                    unsigned firstPixel,
                                    unsigned endPixel) const {
-    const uint32_t characterBase = VRAM_BASE + (bitmapMode ? 0x14000 : 0x10000);
+    const uint32_t characterBase = bitmapMode ? 0x14000 : 0x10000;
     const uint16_t mosaic = read16(0x0400004C);
     const unsigned mosaicWidth = ((mosaic >> 8) & 0x0F) + 1;
     const unsigned mosaicHeight = ((mosaic >> 12) & 0x0F) + 1;
@@ -3863,14 +3886,14 @@ void GbaSystem::renderObjectWindow(unsigned scanline, bool oneDimensional,
             const unsigned tileNumber = oneDimensional
                 ? baseTile + (tileY * tilesAcross + tileX) * (eightBit ? 2 : 1)
                 : baseTile + tileY * 32 + tileX * (eightBit ? 2 : 1);
-            const uint32_t tileAddress = characterBase + tileNumber * 32;
+            const uint32_t tileOffset = characterBase + tileNumber * 32;
             unsigned colorIndex = 0;
             if (eightBit) {
-                colorIndex = read8(tileAddress + (sourceY & 7) * 8 +
-                                   (sourceX & 7));
+                colorIndex = readVideoRamForRendering(
+                    tileOffset + (sourceY & 7) * 8 + (sourceX & 7));
             } else {
-                const uint8_t packed = read8(tileAddress + (sourceY & 7) * 4 +
-                                             (sourceX & 7) / 2);
+                const uint8_t packed = readVideoRamForRendering(
+                    tileOffset + (sourceY & 7) * 4 + (sourceX & 7) / 2);
                 colorIndex = (packed >> ((sourceX & 1) * 4)) & 0x0F;
             }
             if (colorIndex != 0)
@@ -3885,7 +3908,7 @@ void GbaSystem::renderObjects(unsigned scanline, bool oneDimensional,
                               ObjectBuffer &objects,
                               unsigned firstPixel,
                               unsigned endPixel) const {
-    const uint32_t characterBase = VRAM_BASE + (bitmapMode ? 0x14000 : 0x10000);
+    const uint32_t characterBase = bitmapMode ? 0x14000 : 0x10000;
     const uint16_t mosaic = read16(0x0400004C);
     const unsigned mosaicWidth = ((mosaic >> 8) & 0x0F) + 1;
     const unsigned mosaicHeight = ((mosaic >> 12) & 0x0F) + 1;
@@ -3990,13 +4013,14 @@ void GbaSystem::renderObjects(unsigned scanline, bool oneDimensional,
             const unsigned tileNumber = oneDimensional
                 ? baseTile + (tileY * tilesAcross + tileX) * (eightBit ? 2 : 1)
                 : baseTile + tileY * 32 + tileX * (eightBit ? 2 : 1);
-            const uint32_t tileAddress = characterBase + tileNumber * 32;
+            const uint32_t tileOffset = characterBase + tileNumber * 32;
             unsigned colorIndex = 0;
             if (eightBit) {
-                colorIndex = read8(tileAddress + (sourceY & 7) * 8 + (sourceX & 7));
+                colorIndex = readVideoRamForRendering(
+                    tileOffset + (sourceY & 7) * 8 + (sourceX & 7));
             } else {
-                const uint8_t packed = read8(tileAddress + (sourceY & 7) * 4 +
-                                             (sourceX & 7) / 2);
+                const uint8_t packed = readVideoRamForRendering(
+                    tileOffset + (sourceY & 7) * 4 + (sourceX & 7) / 2);
                 colorIndex = (packed >> ((sourceX & 1) * 4)) & 0x0F;
             }
             LayerPixel &currentObjectPixel = objects[pixelIndex];
@@ -4022,7 +4046,8 @@ void GbaSystem::renderObjects(unsigned scanline, bool oneDimensional,
             const unsigned paletteIndex = eightBit
                 ? colorIndex
                 : paletteBank * 16 + colorIndex;
-            const uint16_t color = read16(OBJ_PALETTE_BASE + paletteIndex * 2);
+            const uint16_t color = readPaletteForRendering(
+                (OBJ_PALETTE_BASE - PALETTE_BASE) + paletteIndex * 2);
         offerObjectPixel(objects[pixelIndex], color, priority, object,
                              objectMode == 1);
         }
@@ -4115,7 +4140,7 @@ void GbaSystem::renderScanline(unsigned y, unsigned firstPixel,
     }
 
     const unsigned mode = display & 7;
-    const uint16_t backdrop = read16(PALETTE_BASE) & 0x7FFF;
+    const uint16_t backdrop = readPaletteForRendering(0) & 0x7FFF;
     LayerBuffer pixels{};
     ObjectBuffer objects{};
     for (PixelLayers &layers : pixels)
