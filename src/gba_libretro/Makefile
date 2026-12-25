@@ -1,6 +1,11 @@
 CXX ?= g++
 CPPFLAGS := -Wall -Wextra -Wconversion -std=c++17 -O2 -fPIC \
 	-Iinclude -I../libretro/include -I../gba/include -I../lib/include -I../../tests/include
+# UBSan+ASan spot check (CI and pre-release): make test-gba SANITIZE=1
+SANITIZE ?= 0
+ifeq ($(SANITIZE),1)
+CPPFLAGS += -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all
+endif
 build_dir ?= build
 build_dir_stamp := $(build_dir)/.directory-ready
 # core_version.mk defines a stamp target; keep `all` as the default goal.
