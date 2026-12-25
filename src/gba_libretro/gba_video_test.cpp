@@ -1230,6 +1230,81 @@ void testLz77AllowsIrqBeforeCompletion() {
     assert(system.read8(destination + outputSize - 1) == 0x42);
 }
 
+// Regression: enabling a timer through a CPU IO write while scheduler
+// cycles are pending must invalidate the deadline cache. The flush before
+// the write recomputes deadlines from pre-write state; if it also cleared
+// the dirty flag set for the write, the new timer deadline was lost and
+// overflow IRQ delivery waited for the next unrelated deadline (display
+// boundary, ~900 cycles here instead of ~46 with per-instruction tick).
+void testSchedulerTimerEnableDeadline() {
+    std::vector<uint8_t> rom(0x140, 0);
+    const auto storeWord = [&rom](size_t offset, uint32_t value) {
+        for (unsigned byte = 0; byte < 4; ++byte)
+            rom[offset + byte] = static_cast<uint8_t>(value >> (byte * 8));
+    };
+    storeWord(0x00, 0xEA00002E); // Branch from the header to 0x080000C0.
+    const uint32_t mainCode[] = {
+        0xE321F05F, // msr cpsr_c, #0x5F: System mode, IRQ enabled
+        0xE59F0028, // ldr r0, [pc, #0x28]: timer 0 reload (0xF4)
+        0xE59F1028, // ldr r1, [pc, #0x28]: 0xFFF0 (0xF8)
+        0xE1C010B0, // strh r1, [r0]: overflow 16 cycles after enable
+        0xE2800002, // add r0, r0, #2: timer 0 control
+        0xE3A010C0, // mov r1, #0xC0: enable + IRQ, prescaler 1
+        0xE1A00000, // nop: accumulate pending scheduler cycles
+        0xE1A00000, // nop
+        0xE1A00000, // nop
+        0xE1A00000, // nop
+        0xE1C010B0, // strh r1, [r0]: enable timer with cycles pending
+        0xEAFFFFFE, // b .
+        0xE1A00000, // nop (padding)
+        0x04000100, // timer 0 reload address
+        0x0000FFF0, // reload value
+    };
+    for (size_t index = 0; index < sizeof(mainCode) / sizeof(mainCode[0]);
+         ++index)
+        storeWord(0xC0 + index * 4, mainCode[index]);
+    const uint32_t handler[] = {
+        0xE59F0020, // ldr r0, [pc, #0x20]: marker (0x128)
+        0xE3A01001, // mov r1, #1
+        0xE5801000, // str r1, [r0]
+        0xE59F0018, // ldr r0, [pc, #0x18]: timer 0 control (0x12C)
+        0xE3A01000, // mov r1, #0
+        0xE1C010B0, // strh r1, [r0]: stop the timer
+        0xE59F0010, // ldr r0, [pc, #0x10]: IF (0x130)
+        0xE3A01008, // mov r1, #8
+        0xE1C010B0, // strh r1, [r0]: acknowledge timer 0 IRQ
+        0xE12FFF1E, // bx lr
+        0x02000000, // marker address
+        0x04000102, // timer 0 control address
+        0x04000202, // IF address
+    };
+    for (size_t index = 0; index < sizeof(handler) / sizeof(handler[0]);
+         ++index)
+        storeWord(0x100 + index * 4, handler[index]);
+
+    GbaSystem system(std::move(rom));
+    uint64_t enableCycle = UINT64_MAX;
+    uint64_t markerCycle = UINT64_MAX;
+    system.setMemoryWriteObserver(
+        [&system, &enableCycle, &markerCycle](uint32_t address,
+                                               uint32_t value, uint8_t) {
+            if (address == 0x04000102 && (value & 0x80) != 0 &&
+                enableCycle == UINT64_MAX)
+                enableCycle = system.emulatedCycles();
+            if (address == 0x02000000 && markerCycle == UINT64_MAX)
+                markerCycle = system.emulatedCycles();
+        });
+    system.write32(0x03007FFC, 0x08000100);
+    system.write16(0x04000200, 8); // Timer 0 IRQ.
+    system.write16(0x04000208, 1);
+    assert(system.runFrame().success);
+    assert(system.read32(0x02000000) == 1);
+    assert(enableCycle != UINT64_MAX && markerCycle != UINT64_MAX);
+    // Overflow is 16 cycles after enable; handler entry plus prologue is
+    // a few dozen cycles. The lost-deadline bug delayed this to ~900.
+    assert(markerCycle - enableCycle < 200);
+}
+
 void testAffineSetSoftwareInterrupts() {
     {
         GbaSystem system(affineSetRom(0x0F));
@@ -2190,6 +2265,7 @@ int main() {
     testHBlankDmaUpdatesFollowingScanlines();
     testLz77SoftwareInterrupts();
     testLz77AllowsIrqBeforeCompletion();
+    testSchedulerTimerEnableDeadline();
     testAffineSetSoftwareInterrupts();
     testMode0TextBackgroundPixelsAndScroll();
     testBackgroundMosaic();

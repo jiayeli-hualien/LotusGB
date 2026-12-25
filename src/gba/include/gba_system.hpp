@@ -354,6 +354,29 @@ private:
                                  unsigned object, bool semiTransparent);
     void tick(uint32_t cycles);
     uint32_t haltFastForwardCycles() const;
+    // Event-driven scheduler prototype (docs/gba-event-driven-scheduler.zh-TW.md):
+    // tick() itself is unchanged; the scheduler only decides when to call it.
+    // Instructions accumulate into pendingTickCycles_ and tick() runs in one
+    // bulk advance when the nearest deadline slot expires or before a bus
+    // access that can observe subsystem state. The accumulated span never
+    // crosses a deadline, so no event fires inside it and the bulk advance
+    // is chunk-invariant per subsystem (same argument as halt fast-forward).
+    enum class SchedNode : uint32_t {
+        Rtc, Serial, Audio, Timers, Display, Dma, Irq, Cpu, Input
+    };
+    static constexpr uint32_t schedBit(SchedNode node) {
+        return 1u << static_cast<uint32_t>(node);
+    }
+    // One slot per event source: display boundary, timer 0-3 overflow,
+    // multiplayer completion, normal serial completion, audio
+    // frame-sequencer edge.
+    static constexpr size_t SCHED_SLOT_COUNT = 8;
+    static constexpr uint32_t SCHED_NO_DEADLINE = 0xFFFFFFFFu;
+    void setDeadlineSlot(size_t slot, uint32_t distance) const;
+    void recomputeDeadlines(uint32_t elapsedPending) const;
+    void flushPendingTick() const;
+    void maybeFlushBeforeBusAccess(uint32_t address, bool isWrite) const;
+    void schedulerFrameBoundaryCheck() const;
     void tickTimers(uint32_t cycles);
     void incrementTimer(unsigned timer, uint32_t ticks);
     void updateDisplayStatus();
@@ -558,6 +581,15 @@ private:
     uint16_t remoteInputLatch_ = 0;
     bool remoteFrameStalled_ = false;
     uint32_t frameCycle_ = 0;
+    mutable uint32_t pendingTickCycles_ = 0;
+    mutable uint32_t cyclesUntilEvent_ = 0;
+    mutable std::array<uint32_t, SCHED_SLOT_COUNT> deadlineSlots_{};
+    mutable uint32_t cachedDeadline_ = SCHED_NO_DEADLINE;
+    mutable int cachedDeadlineSlot_ = -1;
+    mutable bool deadlineCacheValid_ = false;
+    mutable uint32_t dirtyMask_ = 0;
+    mutable bool schedulerDirty_ = true;
+    mutable bool flushingTick_ = false;
     bool renderedOamInitialized_ = false;
     uint16_t renderedScanline_ = 0xFFFF;
     unsigned renderedPixel_ = 0;

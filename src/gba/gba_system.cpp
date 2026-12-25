@@ -2,7 +2,9 @@
 #include "gba_event_counters.hpp"
 
 #include <algorithm>
+#include <cassert>
 #include <cstdio>
+#include <cstdlib>
 #include <limits>
 #include <stdexcept>
 #include <utility>
@@ -218,6 +220,7 @@ std::shared_ptr<std::vector<uint8_t>> GbaSystem::getRtcStorage() const {
 }
 
 std::vector<int16_t> GbaSystem::takeAudioSamples() {
+    flushPendingTick();
     return audio_.takeSamples();
 }
 
@@ -306,6 +309,10 @@ void GbaSystem::recordCpuBusAccess(uint32_t address, unsigned width) const {
 }
 
 void GbaSystem::reset() {
+    pendingTickCycles_ = 0;
+    dirtyMask_ = 0;
+    deadlineCacheValid_ = false;
+    schedulerDirty_ = true;
     const bool wasMultiplayer = inMultiplayerMode();
     abortMultiplayerTransfer();
     multiplayerError_ = false;
@@ -629,6 +636,7 @@ void GbaSystem::finishEepromDma(uint32_t transferCount) {
 }
 
 uint8_t GbaSystem::read8(uint32_t address) const {
+    maybeFlushBeforeBusAccess(address, false);
     EventCounters::ioRead(address);
     recordCpuBusAccess(address, 1);
     return read8Impl(address);
@@ -733,6 +741,7 @@ const uint8_t *GbaSystem::directReadData(uint32_t address, unsigned width) const
 }
 
 uint16_t GbaSystem::read16(uint32_t address) const {
+    maybeFlushBeforeBusAccess(address, false);
     EventCounters::ioRead(address);
     address &= ~uint32_t{1};
     recordCpuBusAccess(address, 2);
@@ -749,6 +758,7 @@ uint16_t GbaSystem::read16Impl(uint32_t address) const {
 }
 
 uint32_t GbaSystem::read32(uint32_t address) const {
+    maybeFlushBeforeBusAccess(address, false);
     EventCounters::ioRead(address);
     address &= ~uint32_t{3};
     recordCpuBusAccess(address, 4);
@@ -760,6 +770,7 @@ uint32_t GbaSystem::read32(uint32_t address) const {
 }
 
 void GbaSystem::write8(uint32_t address, uint8_t value) {
+    maybeFlushBeforeBusAccess(address, true);
     EventCounters::ioWrite(address, dmaActive_);
     recordCpuBusAccess(address, 1);
     if (memoryWriteObserver_)
@@ -937,6 +948,7 @@ void GbaSystem::write8Impl(uint32_t address, uint8_t value) {
 }
 
 void GbaSystem::write16(uint32_t address, uint16_t value) {
+    maybeFlushBeforeBusAccess(address, true);
     EventCounters::ioWrite(address, dmaActive_);
     address &= ~uint32_t{1};
     recordCpuBusAccess(address, 2);
@@ -985,6 +997,7 @@ void GbaSystem::write16Impl(uint32_t address, uint16_t value) {
 }
 
 void GbaSystem::write32(uint32_t address, uint32_t value) {
+    maybeFlushBeforeBusAccess(address, true);
     EventCounters::ioWrite(address, dmaActive_);
     address &= ~uint32_t{3};
     recordCpuBusAccess(address, 4);
@@ -4135,6 +4148,146 @@ uint32_t GbaSystem::haltFastForwardCycles() const {
     return jump;
 }
 
+
+// --- Event-driven scheduler prototype -------------------------------------
+// Deadline slots + dirty mask decide when tick() runs; tick() order and all
+// synchronous side effects (timer->audio FIFO pop->DMA refill, display
+// boundary DMA, bus-write effects) stay exactly where they were. A deferred
+// span contains no deadline event, so bulk tick(N) equals the per-instruction
+// tick sequence: timers only count, serial only counts down, audio advances
+// with a constant Direct Sound sample and no frame-sequencer edge, display
+// status derives from frameCycle_. Bus accesses that can observe subsystem
+// state flush first, so reads never see stale state and writes keep their
+// original position relative to tick().
+
+void GbaSystem::setDeadlineSlot(size_t slot, uint32_t distance) const {
+    // Cache invalidation (spec section 4): overwriting the cached nearest
+    // slot with a later deadline or cancelling it invalidates the cache;
+    // it is recomputed by linear scan before the next query. A nearer
+    // deadline updates the cache directly.
+    deadlineSlots_[slot] = distance;
+    if (!deadlineCacheValid_)
+        return;
+    if (static_cast<int>(slot) == cachedDeadlineSlot_) {
+        if (distance < cachedDeadline_) {
+            cachedDeadline_ = distance;
+        } else if (distance > cachedDeadline_) {
+            deadlineCacheValid_ = false;
+        }
+    } else if (distance < cachedDeadline_) {
+        cachedDeadline_ = distance;
+        cachedDeadlineSlot_ = static_cast<int>(slot);
+    }
+}
+
+void GbaSystem::recomputeDeadlines(uint32_t elapsedPending) const {
+    const auto slotDistance = [elapsedPending](uint32_t distance) {
+        return distance > elapsedPending ? distance - elapsedPending : 0;
+    };
+    const uint32_t lineCycle = frameCycle_ % CYCLES_PER_SCANLINE;
+    setDeadlineSlot(0, slotDistance(lineCycle < HDRAW_CYCLES
+        ? HDRAW_CYCLES - lineCycle
+        : CYCLES_PER_SCANLINE - lineCycle));
+    constexpr uint32_t PRESCALERS[] = {1, 64, 256, 1024};
+    for (unsigned timer = 0; timer < 4; ++timer) {
+        const uint16_t control = loadIo16(TIMER_BASE + timer * 4 + 2);
+        if ((control & 0x0080) == 0 ||
+            (timer != 0 && (control & 0x0004) != 0)) {
+            setDeadlineSlot(1 + timer, SCHED_NO_DEADLINE);
+            continue;
+        }
+        const uint64_t cycles =
+            static_cast<uint64_t>(0x10000u - timerCounter_[timer]) *
+                PRESCALERS[control & 3] -
+            timerPrescalerCycles_[timer];
+        setDeadlineSlot(1 + timer, slotDistance(
+            cycles > SCHED_NO_DEADLINE ? SCHED_NO_DEADLINE
+                                       : static_cast<uint32_t>(cycles)));
+    }
+    setDeadlineSlot(5, multiplayerBusy_ && multiplayerCycles_ != 0
+        ? slotDistance(multiplayerCycles_) : SCHED_NO_DEADLINE);
+    setDeadlineSlot(6, normalSerialBusy_ && normalSerialCycles_ != 0
+        ? slotDistance(normalSerialCycles_) : SCHED_NO_DEADLINE);
+    setDeadlineSlot(7, slotDistance(audio_.cyclesUntilFrameSequencerEdge()));
+
+    if (!deadlineCacheValid_) {
+        cachedDeadline_ = SCHED_NO_DEADLINE;
+        cachedDeadlineSlot_ = -1;
+        for (size_t slot = 0; slot < SCHED_SLOT_COUNT; ++slot) {
+            if (deadlineSlots_[slot] < cachedDeadline_) {
+                cachedDeadline_ = deadlineSlots_[slot];
+                cachedDeadlineSlot_ = static_cast<int>(slot);
+            }
+        }
+        deadlineCacheValid_ = true;
+    }
+#ifndef NDEBUG
+    // Invariant: a valid cache equals min(slot).
+    for (size_t slot = 0; slot < SCHED_SLOT_COUNT; ++slot)
+        assert(cachedDeadline_ <= deadlineSlots_[slot]);
+    assert(cachedDeadlineSlot_ < 0 ||
+           deadlineSlots_[static_cast<size_t>(cachedDeadlineSlot_)] ==
+               cachedDeadline_);
+#endif
+    // Threshold in pending-cycle units: flush once the accumulated span
+    // reaches the nearest deadline.
+    cyclesUntilEvent_ = cachedDeadline_ == SCHED_NO_DEADLINE
+        ? SCHED_NO_DEADLINE
+        : elapsedPending + cachedDeadline_;
+    schedulerDirty_ = false;
+}
+
+void GbaSystem::flushPendingTick() const {
+    if (pendingTickCycles_ == 0 || flushingTick_)
+        return;
+    const uint32_t cycles = pendingTickCycles_;
+    pendingTickCycles_ = 0;
+    flushingTick_ = true;
+    const_cast<GbaSystem *>(this)->tick(cycles);
+    flushingTick_ = false;
+    dirtyMask_ = 0;
+    recomputeDeadlines(0);
+}
+
+void GbaSystem::maybeFlushBeforeBusAccess(uint32_t address,
+                                          bool isWrite) const {
+    // Observable regions: IO, palette/VRAM/OAM (scanline flush), EEPROM and
+    // save RAM, RTC GPIO. BIOS/RAM/ROM accesses cannot observe subsystem
+    // timing state and do not cut the segment.
+    const bool gpio = address >= 0x080000C4 && address <= 0x080000C9;
+    const bool observable = gpio ||
+        (address >= 0x04000000 &&
+         (address < 0x08000000 || address >= 0x0D000000));
+    if (!observable)
+        return;
+    if (!flushingTick_ && !dmaActive_)
+        flushPendingTick();
+    // Mark dirty after flushing: flushPendingTick() recomputes deadlines
+    // from pre-write state and clears schedulerDirty_, so marking before
+    // the flush would lose the invalidation for the write that follows
+    // (e.g. enabling a timer would keep its old no-deadline slot until
+    // the next unrelated deadline). Writes inside tick()/DMA skip the
+    // flush and stay dirty; the recompute after that tick() then reads
+    // post-write state.
+    if (isWrite)
+        schedulerDirty_ = true;
+}
+
+void GbaSystem::schedulerFrameBoundaryCheck() const {
+    // Development full check at the frame boundary: nothing may still be
+    // deferred, no node may remain dirty, and the deadline cache must
+    // match a fresh linear scan of the slots.
+    flushPendingTick();
+#ifndef NDEBUG
+    assert(pendingTickCycles_ == 0);
+    assert(dirtyMask_ == 0);
+    uint32_t nearest = SCHED_NO_DEADLINE;
+    for (size_t slot = 0; slot < SCHED_SLOT_COUNT; ++slot)
+        nearest = std::min(nearest, deadlineSlots_[slot]);
+    assert(!deadlineCacheValid_ || cachedDeadline_ == nearest);
+#endif
+}
+
 Arm7Tdmi::StepResult GbaSystem::stepCpu() {
     // These internal checks read the stored registers without a CPU bus access.
     const uint16_t flags = loadIo16(REG_IF) & 0x3FFF;
@@ -4157,16 +4310,42 @@ Arm7Tdmi::StepResult GbaSystem::stepCpu() {
     // exact one-cycle cadence.
     if (cpu_.halted() && cpu_.fault().empty() && !linkPeer_ &&
         !remoteLinkEnabled_ && !remoteRfuEnabled_) {
+        flushPendingTick();
         const uint32_t cycles = haltFastForwardCycles();
         tick(cycles);
+        recomputeDeadlines(0);
         emulatedCycles_ += cycles;
         EventCounters::segmentEnd(cycles);
         return {true, cycles};
     }
     const Arm7Tdmi::StepResult result = cpu_.step(*this);
     if (result.success) {
-        tick(result.cycles);
         emulatedCycles_ += result.cycles;
+        static const bool schedulerDisabled =
+            std::getenv("LOTUSGBA_DISABLE_EVENT_SCHEDULER") != nullptr;
+        if (schedulerDisabled || linkPeer_ || remoteLinkEnabled_ ||
+            remoteRfuEnabled_) {
+            // Link checkpoints keep the exact per-instruction cadence.
+            flushPendingTick();
+            tick(result.cycles);
+            recomputeDeadlines(0);
+        } else {
+            pendingTickCycles_ += result.cycles;
+            if (schedulerDirty_)
+                recomputeDeadlines(pendingTickCycles_);
+            if (pendingTickCycles_ >= cyclesUntilEvent_) {
+                // Nearest deadline reached: light its node and run tick()
+                // in the original order before the next instruction.
+                static constexpr SchedNode SLOT_NODES[SCHED_SLOT_COUNT] = {
+                    SchedNode::Display, SchedNode::Timers, SchedNode::Timers,
+                    SchedNode::Timers, SchedNode::Timers, SchedNode::Serial,
+                    SchedNode::Serial, SchedNode::Audio};
+                if (cachedDeadlineSlot_ >= 0)
+                    dirtyMask_ |= schedBit(
+                        SLOT_NODES[static_cast<size_t>(cachedDeadlineSlot_)]);
+                flushPendingTick();
+            }
+        }
         EventCounters::segmentEnd(result.cycles);
     }
     return result;
@@ -4255,6 +4434,7 @@ GbaSystem::FrameResult GbaSystem::runFrame() {
         remoteFrameCycles_ += result.cycles;
         elapsed += result.cycles;
     }
+    schedulerFrameBoundaryCheck();
     EventCounters::frameEnd();
     remoteFrameCycles_ = 0;
     remoteFrameStalled_ = false;
@@ -4286,6 +4466,8 @@ GbaSystem::FrameResult GbaSystem::runLinkedFrame() {
             return {false, std::min(parentTime, childTime)};
         (runParent ? parentTime : childTime) += result.cycles;
     }
+    schedulerFrameBoundaryCheck();
+    linkPeer_->schedulerFrameBoundaryCheck();
     const uint32_t elapsed = parentTime - linkedFrameCarry_;
     linkedFrameCarry_ = parentTime - CYCLES_PER_FRAME;
     linkPeer_->linkedFrameCarry_ = childTime - CYCLES_PER_FRAME;
