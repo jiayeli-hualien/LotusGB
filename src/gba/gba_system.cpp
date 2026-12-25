@@ -1,4 +1,5 @@
 #include "gba_system.hpp"
+#include "gba_event_counters.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -628,6 +629,7 @@ void GbaSystem::finishEepromDma(uint32_t transferCount) {
 }
 
 uint8_t GbaSystem::read8(uint32_t address) const {
+    EventCounters::ioRead(address);
     recordCpuBusAccess(address, 1);
     return read8Impl(address);
 }
@@ -731,6 +733,7 @@ const uint8_t *GbaSystem::directReadData(uint32_t address, unsigned width) const
 }
 
 uint16_t GbaSystem::read16(uint32_t address) const {
+    EventCounters::ioRead(address);
     address &= ~uint32_t{1};
     recordCpuBusAccess(address, 2);
     if (const auto *data = directReadData(address, 2))
@@ -746,6 +749,7 @@ uint16_t GbaSystem::read16Impl(uint32_t address) const {
 }
 
 uint32_t GbaSystem::read32(uint32_t address) const {
+    EventCounters::ioRead(address);
     address &= ~uint32_t{3};
     recordCpuBusAccess(address, 4);
     if (const auto *data = directReadData(address, 4))
@@ -756,6 +760,7 @@ uint32_t GbaSystem::read32(uint32_t address) const {
 }
 
 void GbaSystem::write8(uint32_t address, uint8_t value) {
+    EventCounters::ioWrite(address, dmaActive_);
     recordCpuBusAccess(address, 1);
     if (memoryWriteObserver_)
         memoryWriteObserver_(address, value, 1);
@@ -771,9 +776,14 @@ void GbaSystem::write8Impl(uint32_t address, uint8_t value) {
         internalWorkRam_[(address - 0x03000000) & 0x7FFF] = value;
         return;
     }
-    if (audio_.writeFifo(address, value))
+    if (audio_.writeFifo(address, value)) {
+        EventCounters::guard(EventCounters::EdgeCpuWriteToAudio, true,
+                             EventCounters::NodeAudio);
         return;
+    }
     if (audio_.writeRegister(address, value)) {
+        EventCounters::guard(EventCounters::EdgeCpuWriteToAudio, true,
+                             EventCounters::NodeAudio);
         io_[address - 0x04000000] = value;
         return;
     }
@@ -789,6 +799,8 @@ void GbaSystem::write8Impl(uint32_t address, uint8_t value) {
                 (static_cast<unsigned>(io_[offset + 1]) << 8);
             const auto merged = static_cast<uint16_t>(
                 (stored & ~(0xFFu << shift)) | (static_cast<unsigned>(value) << shift));
+            EventCounters::guard(EventCounters::EdgeCpuWriteToSerial, true,
+                                 EventCounters::NodeSerial);
             writeSerialControl(aligned, merged);
             return;
         }
@@ -851,6 +863,11 @@ void GbaSystem::write8Impl(uint32_t address, uint8_t value) {
                 io_[address - 0x04000000] = control;
                 const bool wasEnabled = (oldControl & 0x0080) != 0;
                 const bool enabled = (control & 0x80) != 0;
+                EventCounters::guard(
+                    EventCounters::EdgeCpuWriteToTimers,
+                    (!wasEnabled && enabled) ||
+                        (oldControl & 3) != (control & 3),
+                    EventCounters::NodeTimers);
                 if (!wasEnabled && enabled) {
                     timerCounter_[timer] = timerReload_[timer];
                     timerPrescalerCycles_[timer] = 0;
@@ -863,11 +880,19 @@ void GbaSystem::write8Impl(uint32_t address, uint8_t value) {
             return;
         }
         io_[address - 0x04000000] = value;
+        if (dmaActive_)
+            EventCounters::guard(EventCounters::EdgeDmaWriteToIo, true,
+                                 EventCounters::NodeSerial);
         if (!dmaActive_) {
             for (unsigned channel = 0; channel < 4; ++channel) {
                 const uint32_t controlHighByte =
                     0x040000BB + channel * 12;
                 if (address == controlHighByte) {
+                    EventCounters::guard(
+                        EventCounters::EdgeCpuWriteToDma,
+                        (value & 0x80) != 0 &&
+                            ((read16(0x040000B0 + channel * 12 + 10) >> 12) & 3) == 0,
+                        EventCounters::NodeDma);
                     dmaInitialized_[channel] = false;
                     triggerDma(channel, 0);
                     break;
@@ -909,6 +934,7 @@ void GbaSystem::write8Impl(uint32_t address, uint8_t value) {
 }
 
 void GbaSystem::write16(uint32_t address, uint16_t value) {
+    EventCounters::ioWrite(address, dmaActive_);
     address &= ~uint32_t{1};
     recordCpuBusAccess(address, 2);
     if (memoryWriteObserver_)
@@ -918,6 +944,8 @@ void GbaSystem::write16(uint32_t address, uint16_t value) {
 
 void GbaSystem::write16Impl(uint32_t address, uint16_t value) {
     if (address == REG_SIOCNT || address == REG_RCNT) {
+        EventCounters::guard(EventCounters::EdgeCpuWriteToSerial, true,
+                             EventCounters::NodeSerial);
         writeSerialControl(address, value);
         return;
     }
@@ -954,6 +982,7 @@ void GbaSystem::write16Impl(uint32_t address, uint16_t value) {
 }
 
 void GbaSystem::write32(uint32_t address, uint32_t value) {
+    EventCounters::ioWrite(address, dmaActive_);
     address &= ~uint32_t{3};
     recordCpuBusAccess(address, 4);
     if (memoryWriteObserver_)
@@ -1376,6 +1405,8 @@ void GbaSystem::beginRemoteBufferedChildTransfer() {
 
 bool GbaSystem::receiveRemoteMultiplayerWord(uint32_t sequence,
                                              uint16_t childWord) {
+    EventCounters::guard(EventCounters::EdgeLinkToSerial, true,
+                         EventCounters::NodeSerial);
     const auto reject = [&](const char *reason, int predictedWord = -1) {
         char detail[320];
         std::snprintf(detail, sizeof(detail),
@@ -1837,6 +1868,8 @@ bool GbaSystem::receiveRemoteRfuConnectionResult(
 GbaSystem::RfuDataReceiveResult GbaSystem::receiveRemoteRfuData(
     uint32_t sequence, uint8_t payloadBytes,
     const std::vector<uint32_t> &frameWords) {
+    EventCounters::guard(EventCounters::EdgeLinkToSerial, true,
+                         EventCounters::NodeSerial);
     // A child retains an immutable pending uplink. It cannot admit new RX
     // over unfinished TX or lose an event by admitting another packet during
     // its A8/0x26 cycle.
@@ -2322,6 +2355,9 @@ void GbaSystem::completeMultiplayerTransfer() {
             endpoint->storeIo16(REG_SIOMULTI0 + 2,
                                 multiplayerWords_[1]);
             endpoint->multiplayerBusy_ = false;
+            EventCounters::guard(EventCounters::EdgeSerialToIrq,
+                (endpoint->read16Impl(REG_SIOCNT) & SIO_IRQ_ENABLE) != 0,
+                EventCounters::NodeIrq);
             if (endpoint->read16Impl(REG_SIOCNT) & SIO_IRQ_ENABLE)
                 endpoint->storeIo16(REG_IF,
                     endpoint->read16Impl(REG_IF) | IRQ_SERIAL);
@@ -2331,6 +2367,9 @@ void GbaSystem::completeMultiplayerTransfer() {
             storeIo16(REG_SIOMULTI0 + 2 * slot,
                       slot < 2 ? multiplayerWords_[slot] : 0xFFFF);
         multiplayerBusy_ = false;
+        EventCounters::guard(EventCounters::EdgeSerialToIrq,
+            (read16Impl(REG_SIOCNT) & SIO_IRQ_ENABLE) != 0,
+            EventCounters::NodeIrq);
         if (read16Impl(REG_SIOCNT) & SIO_IRQ_ENABLE)
             storeIo16(REG_IF, read16Impl(REG_IF) | IRQ_SERIAL);
     }
@@ -2861,6 +2900,8 @@ void GbaSystem::tickNormalSerial(uint32_t cycles) {
         storeIo16(REG_SIOMULTI0, static_cast<uint16_t>(adapterWord));
         storeIo16(REG_SIOMULTI0 + 2,
                   static_cast<uint16_t>(adapterWord >> 16));
+        EventCounters::guard(EventCounters::EdgeSerialToIrq,
+            (control & SIO_IRQ_ENABLE) != 0, EventCounters::NodeIrq);
         if (control & SIO_IRQ_ENABLE)
             storeIo16(REG_IF, read16Impl(REG_IF) | IRQ_SERIAL);
         return;
@@ -2944,6 +2985,8 @@ void GbaSystem::tickNormalSerial(uint32_t cycles) {
                   static_cast<uint16_t>((read16Impl(REG_SIODATA8) & 0xFF00) |
                                         0x00FF));
     }
+    EventCounters::guard(EventCounters::EdgeSerialToIrq,
+        (control & SIO_IRQ_ENABLE) != 0, EventCounters::NodeIrq);
     if (control & SIO_IRQ_ENABLE)
         storeIo16(REG_IF, read16Impl(REG_IF) | IRQ_SERIAL);
 }
@@ -2997,8 +3040,18 @@ void GbaSystem::tick(uint32_t cycles) {
             renderedOamInitialized_ = true;
 
             if (line < SCREEN_HEIGHT) {
-                for (unsigned channel = 0; channel < 4; ++channel)
+                for (unsigned channel = 0; channel < 4; ++channel) {
+                    const uint16_t dmaControl =
+                        read16(0x040000B0 + channel * 12 + 10);
+                    EventCounters::guard(EventCounters::EdgeDisplayToDma,
+                        (dmaControl & 0x8000) != 0 &&
+                            ((dmaControl >> 12) & 3) == 2,
+                        EventCounters::NodeDma);
                     triggerDma(channel, 2);
+                }
+                EventCounters::guard(EventCounters::EdgeDisplayToIrq,
+                    (read16(REG_DISPSTAT) & (1u << 4)) != 0,
+                    EventCounters::NodeIrq);
                 if ((read16(REG_DISPSTAT) & (1u << 4)) != 0)
                     requestInterrupt(IRQ_HBLANK);
             }
@@ -3010,11 +3063,25 @@ void GbaSystem::tick(uint32_t cycles) {
         if (nextLine == SCREEN_HEIGHT) {
             // A frontend run can end mid-scanout while waiting for a link peer.
             completedFrameBuffer_ = frameBuffer_;
+            EventCounters::guard(EventCounters::EdgeDisplayToIrq,
+                (read16(REG_DISPSTAT) & (1u << 3)) != 0,
+                EventCounters::NodeIrq);
             if ((read16(REG_DISPSTAT) & (1u << 3)) != 0)
                 requestInterrupt(IRQ_VBLANK);
-            for (unsigned channel = 0; channel < 4; ++channel)
+            for (unsigned channel = 0; channel < 4; ++channel) {
+                const uint16_t dmaControl =
+                    read16(0x040000B0 + channel * 12 + 10);
+                EventCounters::guard(EventCounters::EdgeDisplayToDma,
+                    (dmaControl & 0x8000) != 0 &&
+                        ((dmaControl >> 12) & 3) == 1,
+                    EventCounters::NodeDma);
                 triggerDma(channel, 1);
+            }
         }
+        EventCounters::guard(EventCounters::EdgeDisplayToIrq,
+            nextLine == static_cast<uint8_t>(read16(REG_DISPSTAT) >> 8) &&
+                (read16(REG_DISPSTAT) & (1u << 5)) != 0,
+            EventCounters::NodeIrq);
         if (nextLine == static_cast<uint8_t>(read16(REG_DISPSTAT) >> 8) &&
             (read16(REG_DISPSTAT) & (1u << 5)) != 0)
             requestInterrupt(IRQ_VCOUNT);
@@ -3025,8 +3092,13 @@ void GbaSystem::flushCurrentScanline() {
     const uint16_t scanline = static_cast<uint16_t>(
         frameCycle_ / CYCLES_PER_SCANLINE);
     const uint32_t lineCycle = frameCycle_ % CYCLES_PER_SCANLINE;
-    if (scanline >= SCREEN_HEIGHT || lineCycle >= HDRAW_CYCLES)
+    if (scanline >= SCREEN_HEIGHT || lineCycle >= HDRAW_CYCLES) {
+        EventCounters::guard(
+            dmaActive_ ? EventCounters::EdgeDmaWriteToDisplay
+                       : EventCounters::EdgeCpuWriteToDisplay,
+            false, EventCounters::NodeDisplay);
         return;
+    }
 
     if (renderedScanline_ != scanline) {
         renderedScanline_ = scanline;
@@ -3035,9 +3107,18 @@ void GbaSystem::flushCurrentScanline() {
 
     const unsigned pixel = std::min<unsigned>(
         lineCycle / (HDRAW_CYCLES / SCREEN_WIDTH), SCREEN_WIDTH);
-    if (pixel <= renderedPixel_)
+    if (pixel <= renderedPixel_) {
+        EventCounters::guard(
+            dmaActive_ ? EventCounters::EdgeDmaWriteToDisplay
+                       : EventCounters::EdgeCpuWriteToDisplay,
+            false, EventCounters::NodeDisplay);
         return;
+    }
 
+    EventCounters::guard(
+        dmaActive_ ? EventCounters::EdgeDmaWriteToDisplay
+                   : EventCounters::EdgeCpuWriteToDisplay,
+        true, EventCounters::NodeDisplay);
     renderScanline(scanline, renderedPixel_, pixel);
     renderedPixel_ = pixel;
 }
@@ -3075,10 +3156,18 @@ void GbaSystem::incrementTimer(unsigned timer, uint32_t ticks) {
         ticks -= ticksUntilOverflow;
         timerCounter_[timer] = timerReload_[timer];
         const uint8_t refillMask = audio_.onTimerOverflow(timer);
+        EventCounters::guard(EventCounters::EdgeTimersToAudio,
+                             refillMask != 0, EventCounters::NodeAudio);
         for (unsigned fifo = 0; fifo < 2; ++fifo) {
+            EventCounters::guard(EventCounters::EdgeAudioToDma,
+                (refillMask & (1u << fifo)) != 0,
+                EventCounters::NodeDma);
             if ((refillMask & (1u << fifo)) != 0)
                 requestSoundDma(fifo);
         }
+        EventCounters::guard(EventCounters::EdgeTimersToIrq,
+                             (control & 0x0040) != 0,
+                             EventCounters::NodeIrq);
         if ((control & 0x0040) != 0) {
             const uint32_t interrupt = 1u << (3 + timer);
             const size_t offset = REG_IF - 0x04000000;
@@ -3092,6 +3181,9 @@ void GbaSystem::incrementTimer(unsigned timer, uint32_t ticks) {
         if (timer < 3) {
             const uint16_t nextControl =
                 loadIo16(TIMER_BASE + (timer + 1) * 4 + 2);
+            EventCounters::guard(EventCounters::EdgeTimerCascade,
+                (nextControl & 0x0084) == 0x0084,
+                EventCounters::NodeTimers);
             if ((nextControl & 0x0084) == 0x0084)
                 incrementTimer(timer + 1, 1);
         }
@@ -4044,6 +4136,8 @@ Arm7Tdmi::StepResult GbaSystem::stepCpu() {
     // These internal checks read the stored registers without a CPU bus access.
     const uint16_t flags = loadIo16(REG_IF) & 0x3FFF;
     const uint16_t enable = loadIo16(REG_IE) & 0x3FFF;
+    EventCounters::guard(EventCounters::EdgeIrqToCpu,
+                         (flags & enable) != 0, EventCounters::NodeCpu);
     cpu_.wakeFromInterrupts(flags, enable);
     if ((io_[REG_IME - 0x04000000] & 1) != 0 && (flags & enable) != 0 &&
         !cpu_.irqDisabled()) {
@@ -4063,12 +4157,14 @@ Arm7Tdmi::StepResult GbaSystem::stepCpu() {
         const uint32_t cycles = haltFastForwardCycles();
         tick(cycles);
         emulatedCycles_ += cycles;
+        EventCounters::segmentEnd(cycles);
         return {true, cycles};
     }
     const Arm7Tdmi::StepResult result = cpu_.step(*this);
     if (result.success) {
         tick(result.cycles);
         emulatedCycles_ += result.cycles;
+        EventCounters::segmentEnd(result.cycles);
     }
     return result;
 }
@@ -4156,6 +4252,7 @@ GbaSystem::FrameResult GbaSystem::runFrame() {
         remoteFrameCycles_ += result.cycles;
         elapsed += result.cycles;
     }
+    EventCounters::frameEnd();
     remoteFrameCycles_ = 0;
     remoteFrameStalled_ = false;
     remoteInputLatch_ = 0;

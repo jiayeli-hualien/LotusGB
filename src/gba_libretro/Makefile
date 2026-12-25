@@ -6,6 +6,12 @@ SANITIZE ?= 0
 ifeq ($(SANITIZE),1)
 CPPFLAGS += -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all
 endif
+# Transient event-distribution measurement (spec section 9):
+# make test-gba EVENT_COUNTERS=1 ; release builds never set this.
+EVENT_COUNTERS ?= 0
+ifeq ($(EVENT_COUNTERS),1)
+CPPFLAGS += -DLOTUSGBA_EVENT_COUNTERS
+endif
 build_dir ?= build
 build_dir_stamp := $(build_dir)/.directory-ready
 # core_version.mk defines a stamp target; keep `all` as the default goal.
@@ -13,6 +19,7 @@ build_dir_stamp := $(build_dir)/.directory-ready
 include ../core_version.mk
 
 gba_sources := ../gba/arm7tdmi.cpp ../gba/gba_system.cpp ../gba/gba_audio.cpp \
+	../gba/gba_event_counters.cpp \
 	../gba/gba_rfu_protocol.cpp \
 	../gba/gba_cartridge_rtc.cpp \
 	../lib/dmg_apu.cpp
