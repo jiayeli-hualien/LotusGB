@@ -47,7 +47,7 @@ dirty 傳播只走被點亮的子圖，不退化成全檢查。
 | RTC | elapsedCycles | 每 tick 累加 | 是，可消節點 |
 | Input | `pressedButtons_` | 外部設定 | KEYINPUT 讀取時計算 |
 
-鄰接關係：
+鄰接關係（0 邊／1 邊的定義見第 3 節）：
 
 | 來源 | 目標 | Trigger 條件 | 即時/延遲 | 邊類型 |
 |---|---|---|---|---|
@@ -55,7 +55,7 @@ dirty 傳播只走被點亮的子圖，不退化成全檢查。
 | Display | IRQ | HBlank/VBlank/VCount 且對應 enable | 即時（0 邊） | 狀態型 |
 | Timers | Audio | overflow 且為 sound timer，FIFO pop | 即時（0 邊） | 瞬態型（計數） |
 | Timers | IRQ | overflow 且 IRQ bit 設定 | 即時（0 邊） | 狀態型 |
-| Timer n | Timer n+1 | overflow 且 cascade/enable | 即時（0 邊） | 瞬態型（計數） |
+| Timer n | Timer n+1 | overflow 且 cascade/enable | node 內部 | 瞬態型（計數） |
 | Audio | DMA | FIFO ≤16，refill 請求 | 即時（0 邊） | 狀態型 |
 | Serial | IRQ | 傳輸完成且 SIO_IRQ_ENABLE | 即時（0 邊） | 狀態型 |
 | DMA | Display | 寫 VRAM/palette/OAM/IO≤0x56，flush | 即時（同步寫入鏈） | 瞬態型 |
@@ -74,7 +74,11 @@ pipeline 內處理）或**延遲觸發**（1 邊，下一個 pipeline，
 分類是定義時靜態決定的，runtime 不臨場決定即時或延遲，
 只判斷守衛條件成立與否：條件成立就照既定分類走，
 不成立就什麼都不發生。Checkpoint 邊（第 8 節）是第三類，
-不進即時/延遲分類。
+不進即時/延遲分類。**node 內部**是第四類：四個 timer 同屬
+Timers 一個 node，cascade 是 node 內部連鎖，不算 graph 的邊、
+不走 dirty 通知，overflow 的同一時刻在 Timers update 內遞迴
+把進位次數算完。不要把它廣義成 0 邊——0 邊的定義是標 dirty
+同段處理，cascade 標自己 dirty 會被合併吃掉次數，語意正好相反。
 
 邊類型決定這條邊能不能走 dirty 合併（合併語意見第 9 節）：
 
@@ -106,6 +110,23 @@ Mask 是「可能通知」的上限，不是精確觸發：邊上的守衛條件
 靜態 mask 的用途是讓傳播成本固定、且可用 assert 檢查
 「update 回傳的點亮集合必須是 neighbors[i] 的子集」，
 抓漏邊與多邊。
+
+節點依賴圖（節錄主要邊，完整清單以上表為準）：
+
+```mermaid
+flowchart LR
+    CPU[CPU write] -->|即時| Display
+    CPU -->|即時| DMA
+    CPU -->|即時| Timers
+    Display -.->|延遲| IRQ
+    Timers -.->|延遲| Audio
+    Display -->|即時| DMA
+    Audio -->|即時| DMA
+```
+
+實線是即時邊：同一個段內標 dirty 處理。虛線是延遲邊：
+不馬上處理，先登記 deadline，時間跳到那裡才標 dirty，
+進下一個段。
 
 ## 3. Delta Cycle 與分層求值：0 邊與 1 邊
 
@@ -144,6 +165,21 @@ dirty mask 加固定順序掃描就完成一輪求值，
 即時或延遲在邊定義時就靜態分類（第 2 節鄰接表），
 runtime 只判斷守衛條件成立與否，不臨場決定分類。
 
+Segment pipeline：
+
+```mermaid
+flowchart TD
+    A[收集：通知只 OR 進 dirty mask，不做事] --> B[處理：依 tick 順序掃描，亮的節點 update]
+    B --> C{有新的點亮？}
+    C -->|有，反向邊等下一段| B
+    C -->|無，段內穩定| D[跳到最近 deadline]
+    D -.->|到期標 dirty| A
+```
+
+虛線是延遲／跳躍：段內穩定後時間才往前跳，
+deadline 到期把節點標 dirty，回到收集階段進下一個段；
+實線是同段內的即時傳播。
+
 ## 4. 邊界守門員切環
 
 硬體本來有環：Display 觸發 DMA，DMA 寫入又 flush Display；
@@ -181,6 +217,13 @@ dirty 合併成一次 update。Node update 後重算自己擁有的所有 slot�
 再算下一個全域最近 deadline。寫入路徑若改變某 slot，
 用比較更新快取最小值，不全表重掃。
 
+找最近 deadline 不用 priority queue：slot 只有十幾格，
+直接線性掃描找最小值比 heap 的 log n 與配置便宜，
+覆寫 slot 即取消舊排程，不需 lazy deletion；
+再快取目前最近 deadline，CPU 跑到該時刻前不碰 scheduler，
+登記新 deadline 只與快取比一次、較近才更新，不全表重掃。
+掃描只發生在事件點（scanline／audio sample 頻率），不是 cycle 頻率。
+
 不需要 event queue：事件來源固定且可枚舉，slot 陣列就是全部。
 Queue 只在事件來源動態、數量不定且大量時才需要，
 那不是本 scheduler 的形狀。
@@ -203,7 +246,8 @@ Queue 只在事件來源動態、數量不定且大量時才需要，
 - Display：由 `frameCycle_` 推下一個 960（HBlank 起點）/1232（scanline）邊界，
   228 次/幀。
 - Timers：overflow 時刻 = prescaler × (0x10000 − counter) − 已累積餘數。
-  Cascade timer 無自有 deadline，由前一 timer 的 overflow 點亮。
+  Cascade timer 無自有 deadline，由前一 timer 的 overflow 在
+  Timers update 內部遞迴進位（node 內部，見第 2 節），不走 dirty。
 - Audio：sample 產生點與 frame sequencer（每 32768 cycles）。
   Direct Sound FIFO pop 由 timer overflow 驅動，不自設 deadline。
 - Serial：本地倒數完成時刻即 deadline；對端資料就緒不是 deadline，
@@ -294,7 +338,7 @@ TX 與 RX 是獨立 stream：本機傳輸進入有界 transport 後即本地完�
   但「對端資料到達」不是。完成時刻可登記，資料內容的就緒只能在
   checkpoint 上確認，兩者不可混為一談。
 
-驗收上，link 路徑的等價性由交換矩陣證明（第 10 節第 3 項），
+驗收上，link 路徑的等價性由交換矩陣證明（第 11 節第 3 項），
 不以 deadline 推導宣稱。
 
 ## 9. Dirty Mask 掃描與分派
@@ -343,7 +387,27 @@ dirty 把次數丟掉，狀態型子系統丟得起。真的需要計數的地�
 - Development build 加 assert：update 回傳集合 ⊆ `neighbors[i]`，
   且新登記 deadline 嚴格在未來（第 5 節規則 2）。
 
-## 10. 驗收方式
+## 10. 隱藏限制（必須句式）
+
+以下限制必須遵守，違反即規格違反：
+
+- 跳躍必須有 frame 邊界 cap：最近 deadline 再遠，
+  也最多跳到這一 frame 結束，`runFrame` 必須交出畫面與音訊，
+  不得 overshoot 到下一 frame。
+- 一個 slot 必須只對應一個事件來源；同一來源重新登記 deadline
+  等於取消舊排程（覆寫）。Deadline 只是叫醒時間，不帶工作 payload，
+  工作由 node 醒來時看自身狀態算出，因此不會後發先至；
+  兩個不同工作必須是兩個來源、兩個 slot，不得塞進同一 slot。
+- Savestate 載入與 reset 時，全部 deadline 與 dirty mask
+  必須清除並依載入後狀態重算，不得沿用舊排程。
+- 同一時間多個 deadline 到期，處理順序必須與 tick 順序（第 6 節）
+  一致，不得依 slot 陣列位置隨意決定。
+- 跳躍只能發生在 CPU 指令邊界，不得切進一條指令中間；
+  IRQ 檢查時機維持下一指令邊界（第 6 節）。
+- Input 取樣時機必須固定在既有時刻，不得隨跳躍長度漂移，
+  否則同一輸入序列的 replay 結果會不一致。
+
+## 11. 驗收方式
 
 等價性驗收，改造前後輸出必須一致：
 
