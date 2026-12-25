@@ -92,8 +92,19 @@ jobs:
         if: always() && matrix.suite != 'docs'
         run: ccache -s >> "$GITHUB_STEP_SUMMARY"
 
+  sanitizers:
+    needs: scope
+    if: contains(needs.scope.outputs.suites, 'gba')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build and test GBA core with UBSan and ASan
+        env:
+          ASAN_OPTIONS: detect_leaks=0:quarantine_size_mb=16
+        run: make -j"$(nproc)" test-gba SANITIZE=1
+
   build-and-test:
-    needs: [scope, regression, platforms]
+    needs: [scope, regression, platforms, sanitizers]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -103,9 +114,15 @@ jobs:
           REGRESSION: ${{ needs.regression.result }}
           REQUIRED: ${{ needs.scope.outputs.platforms }}
           PLATFORMS: ${{ needs.platforms.result }}
+          SANITIZERS: ${{ needs.sanitizers.result }}
+          SUITES: ${{ needs.scope.outputs.suites }}
         run: |
           test "$SCOPE" = success
           test "$REGRESSION" = success
+          case "$SUITES" in
+            *gba*) test "$SANITIZERS" = success ;;
+            *) test "$SANITIZERS" = skipped ;;
+          esac
           case "$REQUIRED:$PLATFORMS" in
             true:success|false:skipped) exit 0 ;;
             *) echo "Unexpected platform result ($REQUIRED, $PLATFORMS)" >&2; exit 1 ;;
