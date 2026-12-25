@@ -57,6 +57,8 @@ enum Edge : unsigned {
 
 #ifdef LOTUSGBA_EVENT_COUNTERS
 
+// targetNode == NodeCount records edge frequency only, lighting no node
+// (used when the actual target device varies per occurrence).
 void guard(Edge edge, bool held, unsigned targetNode);
 void ioRead(uint32_t address);
 void ioWrite(uint32_t address, bool byDma);
