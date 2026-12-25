@@ -10,6 +10,23 @@ RFU 一節依 PR #41 merge 後（dev，AsyncAdapter 為唯一 completion mode）
 目標：在能滿足 ROM 執行需求（可觀察行為與既有 tick 等價）的限制下，
 改善效能。等價是限制、效能是目標，順序不顛倒。
 
+> **決策框（2026-12-26）**
+>
+> - **量測發現**：event counters（PR #45/#46）顯示 segment dirty
+>   popcount 0 佔 99.935%、frame union 全亮上限僅 0.05%；
+>   deadline batching 子集實作後 VM2 Emerald 省約 44% 時間，
+>   Galaxy A15 人工驗證 40–60 FPS。後續 perf 顯示 tick 檢查
+>   已非大頭（tick inclusive 約 33%，舊約 57%），瓶頸轉到
+>   CPU interpreter、render 與 bus 記錄。
+> - **最終決策**：只實作 deadline batching 子集（deadline slots
+>   決定何時呼叫未改動的 `tick()`）；完整 dirty-mask 分派
+>   不實作，理論保留於本文第 2、3、5 節，降格為未實作的
+>   未來模型。只寫不讀的 `dirtyMask_` 佔位已移除（Issue #42）。
+> - **觸發條件**：未來 perf 若顯示 tick 內檢查佔比重新成為
+>   大頭（例如 link batching 或新場景使 tick inclusive 回到
+>   約一半以上），再依第 2、3、5 節模型評估 dirty 分派；
+>   在此之前不投入拆 tick 的重構與整輪正確性驗收成本。
+
 已實作／未實作對照（2026-12-26）：
 
 | 項目 | 狀態 |
@@ -24,7 +41,7 @@ RFU 一節依 PR #41 merge 後（dev，AsyncAdapter 為唯一 completion mode）
 | Halt fast-forward 吸收進 scheduler | 未實作；仍為獨立路徑 |
 | 定向時序測試五項 | 已做 timer 啟用一項，其餘未做 |
 
-**結論先行**：子系統只在 deadline 到期
+**完整模型結論（未實作的未來模型，見決策框）**：子系統只在 deadline 到期
 或被點亮（dirty）時醒來，CPU 一次跑到最近的 deadline；
 段內即時影響傳播到穩定（delta cycle），延遲影響登記 deadline
 進下一段；但 delta cycle 只適用於同時間可重算的純狀態邊，
@@ -81,7 +98,7 @@ link checkpoint 語意，只跳過等待，不改行為。
 
 上述推估的驗證列入第 9 節效能驗收量測項。
 
-## 首選解決方案：event-driven 取代 tick loop，跳過沒事的檢查，正確性靠等價驗收守
+## 首選解決方案（完整模型，未實作部分見決策框）：event-driven 取代 tick loop，跳過沒事的檢查，正確性靠等價驗收守
 
 - **What（手段）**：以 event-driven scheduler 取代逐指令 tick loop：
   子系統登記下一個 deadline，CPU 一次跑到最近的 deadline；
@@ -111,7 +128,7 @@ link checkpoint 語意，只跳過等待，不改行為。
 | 2. Event queue | 同樣跳過等待，次數與順序保留 | 每事件付配置、排序、取消成本；取消語意易出錯 | 不選：來源固定可枚舉，queue 的通用性全是成本 |
 | 3. 只做 early-out／微優化，不改架構 | 風險低，不改順序與語意 | 單次檢查變便宜，頻率不變 | 不選為主案：貴的是頻率不是檢查，僅治標；可作輔助 |
 
-## 2. 選 event-driven 取代 tick loop——9 個節點、邊與兩種分類
+## 2.（未來模型，未實作）選 event-driven 取代 tick loop——9 個節點、邊與兩種分類
 
 9 個節點，約 18 條有向邊，平均出邊約 2。Graph 稀疏，
 dirty 傳播只走被點亮的子圖，預期不退化成全檢查，待量測（第 9 節）。
@@ -268,7 +285,7 @@ flowchart LR
 圖中 9 個節點全列：Serial 的外部路徑走 checkpoint（見第 7 節）；RTC 讀取時推導、Input 每 frame 外部取樣，兩者不走一般傳播，所以無邊。實線是即時邊：同段標 dirty 處理。虛線是延遲邊：
 先登記 deadline，時間跳到那裡才標 dirty，進下一段。
 
-## 3. Delta Cycle 求值——同段即時傳播到穩定，延遲邊進下一段
+## 3.（未來模型，未實作）Delta Cycle 求值——同段即時傳播到穩定，延遲邊進下一段
 
 時間停在一個段（segment），段內即時影響一輪輪傳播到穩定，
 才推進到下一段。運作方式類似 layered BFS：一層收集通知、
@@ -441,7 +458,7 @@ dirty 掃描時呼叫的 node update，兩者是同一機制（到期先標 dirt
   （現行 halt fast-forward 已是此形狀，通用 scheduler 吸收它，
   事件距離計算沿用。）
 
-## 5. How：Dirty mask 掃描——通知合併、兩階段輪次、依 tick 順序分派
+## 5.（未來模型，未實作）How：Dirty mask 掃描——通知合併、兩階段輪次、依 tick 順序分派
 
 `dirty` 是 `NodeMask`（9 個有效 bit），點亮 = OR。
 完整掃描序固定為：RTC → Serial → Audio → Timers → Display →
