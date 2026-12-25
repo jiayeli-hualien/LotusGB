@@ -174,6 +174,10 @@ void GbaAudio::appendResampledSample(int16_t left, int16_t right) {
     previousSourceRight_ = right;
 }
 
+uint32_t GbaAudio::cyclesUntilFrameSequencerEdge() const {
+    return GBA_FRAME_SEQUENCER_PERIOD - frameSequencerRemainder_;
+}
+
 void GbaAudio::advanceCycles(uint32_t gbaCycles) {
     const uint64_t baseClockCycles =
         static_cast<uint64_t>(baseClockRemainder_) + gbaCycles;
