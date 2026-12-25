@@ -4260,10 +4260,17 @@ void GbaSystem::maybeFlushBeforeBusAccess(uint32_t address,
          (address < 0x08000000 || address >= 0x0D000000));
     if (!observable)
         return;
-    if (isWrite)
-        schedulerDirty_ = true;
     if (!flushingTick_ && !dmaActive_)
         flushPendingTick();
+    // Mark dirty after flushing: flushPendingTick() recomputes deadlines
+    // from pre-write state and clears schedulerDirty_, so marking before
+    // the flush would lose the invalidation for the write that follows
+    // (e.g. enabling a timer would keep its old no-deadline slot until
+    // the next unrelated deadline). Writes inside tick()/DMA skip the
+    // flush and stay dirty; the recompute after that tick() then reads
+    // post-write state.
+    if (isWrite)
+        schedulerDirty_ = true;
 }
 
 void GbaSystem::schedulerFrameBoundaryCheck() const {
