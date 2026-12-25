@@ -432,16 +432,10 @@ uint16_t GbaSystem::readOamForRendering(uint32_t address) const {
         (static_cast<uint16_t>(renderedOam_[offset + 1]) << 8));
 }
 
-// The PPU reads VRAM and palette RAM internally; routing those reads
-// through the CPU bus path (read8/read16) re-ran bus-access bookkeeping,
-// address decoding and VRAM folding for every pixel. These helpers read
-// the arrays directly with identical results: videoRamOffset() applies
-// the same 0x18000 mirror fold as the bus path, halfword reads align
-// down like read16(), and palette reads mask to the 1 KiB palette like
-// directReadData(). CPU and DMA accesses still go through the bus, so
-// wait-state bookkeeping, mirroring and write side effects are unchanged;
-// the renderer's remaining IO register reads keep the non-GamePak bus
-// bookkeeping that read8/read16 performed here.
+// Renderer reads VRAM/palette directly instead of via the CPU bus
+// path, which re-ran bookkeeping and decoding per pixel. Results are
+// identical: same 0x18000 mirror fold, halfword alignment, and 1 KiB
+// palette mask as read8/read16. CPU and DMA still use the bus.
 uint8_t GbaSystem::readVideoRamForRendering(uint32_t offset) const {
     return videoRam_[videoRamOffset(VRAM_BASE + offset)];
 }
