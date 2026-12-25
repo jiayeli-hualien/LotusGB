@@ -151,22 +151,15 @@ public:
     RemoteMultiplayerDataBlockResult receiveRemoteMultiplayerDataBlockDetailed(
         uint32_t sequence, const MultiplayerDataWords &words,
         uint16_t checksum);
-    // RemoteReply models one completed network exchange per parent event.
-    // LocalPoll also reports unsuccessful attempts with an explicit zero ACK
-    // mask, permitting guest 0x37 retries while preserving real peer delivery.
-    // Unguarded LocalPoll is a reference mode: application handoffs can race.
-    // GuardedLocalPoll retains data-phase synchronization; GroupedCommands
-    // pipelines bounded UNI prefixes and waits at peer-confirmed group fences.
-    // AsyncAdapter has independent TX/RX streams and locally owned TX completion.
-    enum class RfuCompletionMode { RemoteReply, LocalPoll, GuardedLocalPoll, GroupedCommands, AsyncAdapter };
+    // RFU data uses independent TX/RX streams with locally owned TX
+    // completion: a send completes once the bounded transport owns its
+    // immutable bytes, and peer packets publish RX independently.
     void configureRemoteRfuLink(uint16_t localId, uint16_t peerId,
                                 RfuAdvertisementSender sendAdvertisement,
                                 RfuConnectionSender sendConnection,
                                 RfuDataSender sendData,
                                 RfuDataAcceptedSender sendDataAccepted = {},
-                                RfuDisconnectSender sendDisconnect = {},
-                                RfuCompletionMode completionMode =
-                                    RfuCompletionMode::RemoteReply);
+                                RfuDisconnectSender sendDisconnect = {});
     void setRfuDiagnosticLogger(
         std::function<void(const std::string &)> logger, bool detailed = false);
     void setRemoteRfuEventPump(std::function<void()> pump);
@@ -327,13 +320,7 @@ private:
                               const std::vector<uint32_t> &words,
                               bool senderParent);
     void logRfuFrameDiagnostic();
-    void observeRfuSyncPayload(bool senderParent, uint8_t payloadBytes,
-                               const std::vector<uint32_t> &words);
     bool rfuParentPollReady() const;
-    bool rfuParentCanDispatch() const;
-    bool dispatchRfuParent(uint32_t sequence, uint8_t payloadBytes,
-                           const std::vector<uint32_t> &words,
-                           bool clockChange, bool buffered);
     bool dispatchRfuAsync(uint32_t sequence, uint8_t payloadBytes,
                            const std::vector<uint32_t> &words, bool clockChange);
     void abortMultiplayerTransfer();
@@ -526,23 +513,16 @@ private:
         uint8_t payloadBytes = 0;
         std::vector<uint32_t> frameWords;
     };
+    // Retained TX bytes back the parent's one-byte ghost send prefix.
     std::optional<RemoteRfuData> rfuRetainedTxData_;
-    // Parent: replaceable TX register awaiting exchange admission.
-    // Child: immutable reply snapshot; live scheduled TX is retained above.
+    // One immutable write awaiting transport admission; it cannot be
+    // overwritten by a later guest send.
     std::optional<RemoteRfuData> rfuPendingTxData_;
     bool rfuPendingTxClockChange_ = false;
-    bool rfuPendingTxBuffered_ = false;
-    struct RfuRadioRound { uint32_t sequence; bool clockChange; bool buffered; };
-    std::deque<RfuRadioRound> rfuGroupedRounds_;
-    GbaRfuCommandGroup rfuCommandGroup_;
-    RfuCompletionMode rfuCompletionMode_ = RfuCompletionMode::RemoteReply;
-    bool rfuGuestSyncRequired_ = true;
     bool rfuParentAttemptPending_ = false;
     bool rfuParentReplyReady_ = false;
     bool rfuDataAckPayloadPending_ = false;
     uint8_t rfuDataAckMask_ = 0;
-    bool rfuRadioAwaitingReply_ = false;
-    bool rfuRadioReplyClockChange_ = false;
     uint32_t rfuPendingRadioEvents_ = 0;
     bool rfuPeerAdvertisementKnown_ = false;
     bool rfuConnectionPending_ = false;

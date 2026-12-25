@@ -36,7 +36,7 @@ signal quality.
 
 | Area | Game/hardware model | Current LotusGBA behavior | Trade-off |
 |---|---|---|---|
-| Data transfer | The RFU parent initiates a radio exchange; the child prepares data for that exchange. | `AsyncAdapter` carries each direction as an independently ordered Netplay stream. | This does not reproduce over-the-air timing; network delay and disconnects still affect the game. |
+| Data transfer | The RFU parent initiates a radio exchange; the child prepares data for that exchange. | The asynchronous adapter carries each direction as an independently ordered Netplay stream. | This does not reproduce over-the-air timing; network delay and disconnects still affect the game. |
 | Send completion | The game observes separate local command replies, RFU events and NI/UNI application results. | A local send can complete once Netplay owns the immutable data; remote packet delivery and game-level results arrive separately. | Local completion does not mean the peer received the data or the game accepted it. |
 | Buffer pressure | The RFU uses its own slots, retries and status flow. | LotusGBA uses bounded queues and backpressure instead of dropping or reordering messages. | This protects data integrity but changes when the guest may wait; it is not hardware timing fidelity. |
 | Game decisions | The game controls identity, trade, confirmation and close. | The core does not generate NI acknowledgements or game readiness messages. | Game-level barriers still wait for the real peer; this does not erase WAN latency. |
@@ -111,15 +111,15 @@ reconciled with the captured trace before treating the test as proof of correct 
 | `19`–`1B` | Start, poll and end child search. | Mapped to network advertisement and connection state. |
 | `1C`–`1E` | Start, poll and end parent search. | Mapped to network advertisement and parent discovery. |
 | `1F`–`21` | Start, poll and finalize connection to selected parent. | Mapped to a two-peer network connection. Multi-child slot allocation is not modeled. |
-| `24` | Send RFU link-layer data. Variable request body starts with role-specific byte metadata, then LLSF bytes. | Reference modes use a parent-triggered exchange and scheduled child TX; the async experiment immediately offers either endpoint's TX. LLSF remains intact for the ROM to parse. |
-| `25` | Send data, then change the SIO clock role. | Accepts local TX and changes SIO role after ACK. Completion follows the selected policy: remote reply, explicit local attempts, grouped prefixes/fences, or async local transport ownership. |
+| `24` | Send RFU link-layer data. Variable request body starts with role-specific byte metadata, then LLSF bytes. | Either endpoint's TX is immediately offered to the bounded transport as an immutable packet in its own ordered stream. LLSF remains intact for the ROM to parse. |
+| `25` | Send data, then change the SIO clock role. | Accepts local TX and changes SIO role after ACK. A parent send completes locally once transport owns its immutable bytes; peer RX arrives independently. |
 | `26` | Receive link-layer data. Response body is one role-specific receive-metadata word followed by LLSF bytes; empty poll has no body. | Returns completed adapter RX data. Transport credit follows bounded adapter admission, not ROM consumption. |
 | `27` | Change SIO clock role, no request body. | Changes the SIO role after its ACK. |
 | `28` | Adapter-to-guest data-ready-and-change event; normally no body, with an optional one-word form in the library API. Guest ACK is `A8`. | Synthesizes the event when the current scheduling condition is met. |
 | `29` | Adapter-to-guest disconnected-and-change event with one packed slot/reason word; guest ACK is `A9`. | A network disconnect with adapter clock ownership and no event already in flight sends `0x29`, the slot/reason word, then waits for `0xA9` before restoring the guest clock. Other disconnect timing clears connection state directly. |
 | `30` | Disconnect request with one slot bitmask word. | Clears local connection state and notifies the network peer. |
 | `31`–`36` | Test/recovery and undocumented commands. `32`–`34` are child recovery; `35`/`36` have special clock/event behavior. | Not implemented. Emerald's ordinary profile disables link recovery, but these paths are not generally supported. |
-| `37` | Parent resume-retransmit-and-change request. | In local-poll mode, rechecks the retained outstanding exchange without adding a network copy; rejects requests without an exchange. |
+| `37` | Parent resume-retransmit-and-change request. | Re-arms a retained parent attempt without adding a network copy; rejects requests with no outstanding attempt. |
 | `3D` | Stop mode, no body. Emerald also sends it during normal RFU initialization. | ACKed and ends local search activity; it preserves the LAN peer session. |
 
 IDs are defined in `librfu.h`. Request builders and word counts are in
@@ -186,56 +186,47 @@ by itself identify the original failure.
 
 The experimental async frontend uses `LotusGBA-emerald-rfu-v13-async`; both
 endpoints require the same protocol version. It cannot connect to the stable
-`LotusGBA-emerald-rfu-v12` checkpoint. The reference modes keep one immutable network snapshot
-in flight; the grouped frontend mode below uses a bounded ordered pipeline.
-A later parent write may update the local
-register awaiting admission, but cannot mutate that snapshot. This TX-register
-update rule is a documented emulator compatibility choice, not hardware proof
-that every uncompleted command may be overwritten arbitrarily.
+`LotusGBA-emerald-rfu-v12` checkpoint. Each direction is an independently
+ordered stream of immutable packets carried by the bounded transport. A write
+that transport cannot admit yet is retained as one immutable pending write;
+a later guest write cannot overwrite it and is rejected as backpressure until
+admission. This is a documented emulator compatibility choice, not hardware
+proof of the adapter's internal buffering.
 
-In the parent-triggered reference/grouped modes, a child `0x24`/`0x25`
-schedules local TX only. When a parent packet arrives, the
-child selects that uplink once and returns an immutable reply snapshot. If no
-uplink is scheduled, an empty reply still completes the exchange. Guest writes
-can prepare the next uplink while a selected reply waits for transport credit;
-they cannot change the selected reply. Parent RX becomes available when the
-child reply arrives. Group prefixes may report local slot success earlier;
-group fences and reference successful polls require the real reply. Local
-unsuccessful polls may also restore the clock earlier (see below). This keeps the two
-directions in the same parent-triggered exchange instead of accumulating two
-independent streams of radio packets.
+A child `0x24`/`0x25` immediately offers its uplink to the transport instead
+of waiting for a parent packet to select it. Parent data arrival never
+creates a synthetic child reply, empty or otherwise. A parent `0x25`
+completes locally once transport owns its immutable bytes (see below); peer
+packets publish RX independently when they arrive. Local completion therefore
+does not mean the peer received the data or that the game accepted it.
 
 Command ACKs establish local acceptance. Network credit establishes bounded
 receiver-adapter admission. ROM `0x26` consumption and NI ACKs are independent.
-A full receiver/reply slot returns backpressure without falsely acknowledging
-unbuffered data. Reference modes retain one snapshot in flight; grouped mode
-bounds outstanding rounds plus parent RX storage to 32 entries, with an equally
-bounded frontend deferred window. Parent writes awaiting admission
-update a bounded local register; child reply snapshots remain immutable.
-Disconnect clears pending local state. Exact adapter hardware timings,
-connection-generation handling across every reset race, general recovery,
-and WAN gameplay are not established by these checks.
+A full receiver slot returns backpressure without falsely acknowledging
+unbuffered data. Disconnect clears pending local state. Exact adapter
+hardware timings, connection-generation handling across every reset race,
+general recovery, and WAN gameplay are not established by these checks.
 
 The initial one-byte parent ghost send uses an explicitly initialized zero
 prefix when no retained TX bytes exist. Later ghost sends reuse the retained
-prefix. The one-byte shape is shorter than an LLSF header and the reference
+prefix. The one-byte shape is shorter than an LLSF header and the game's RFU
 library ignores it as application data. This compatibility behavior is covered
 by focused checks; power-on hardware TX memory contents remain unverified.
 
 These contracts pass deterministic two-system NI tests using synthetic data,
-including delayed credit and both directions of asymmetric delay. They do not
+including delayed credit, a lost NI ACK and an unreachable peer. They do not
 prove that a game accepts the resulting connection, completes a
 player exchange, or trades successfully. See the consolidated test gate below.
 
 RFU data staging now lives in `GbaRfuDataChannel`, a standalone C++ component
 used by `GbaSystem`. Its unit executable is built from the RFU protocol module
 alone: it does not construct a `GbaSystem`, boot a BIOS, run a ROM, or advance
-SIO. It tests sequence rejection, the parent's single scheduled child slot,
-the `0x25` cycle that releases that slot, the child's bounded 32-message
-receive queue, and disconnect draining. The GBA libretro suite separately
-tests the ROM-facing STWI/SIO bridge, including the `0x28`/`0xA8` clock-role
-exchange. These tests isolate adapter queue semantics from ROM execution, but
-neither test establishes that Emerald accepts the resulting LLSF contents.
+SIO. It tests sequence rejection, the parent's staged child-message slot, the
+bounded 32-message receive queue, and disconnect draining. The GBA libretro
+suite separately tests the ROM-facing STWI/SIO bridge, including the
+`0x28`/`0xA8` clock-role exchange. These tests isolate adapter queue semantics
+from ROM execution, but neither test establishes that Emerald accepts the
+resulting LLSF contents.
 
 ## Source map
 
@@ -248,152 +239,12 @@ neither test establishes that Emerald accepts the resulting LLSF contents.
 
 ## How LotusGBA synchronizes both game instances
 
-### Local parent completion polls
+### Asynchronous adapter
 
-`RfuCompletionMode::GuardedLocalPoll` is the conservative reference policy.
-The stable trade checkpoint used `GroupedCommands`, described below. The public
-system interface retains `RemoteReply` as its default reference behavior.
-The reference policies keep one immutable network exchange outstanding; NI ACKs and
-application data remain guest-owned.
-
-In the reference library, `rfu_UNI_PARENT_getDRAC_ACK` interprets a zero-length
-`0x28` as success for all connected slots. A one-word event instead supplies
-an explicit slot ACK mask. `RfuMain2_Parent` waits for the MSC callback before
-returning to the main loop; a missing slot ACK selects the next frame's
-`rfu_REQ_PARENT_resumeRetransmitAndChange` (`0x37`) path. These source contracts
-allow an emulator compatibility policy that avoids holding the leader's main
-loop for every WAN round trip:
-
-1. Accept `0x25` locally and retain its immutable network snapshot.
-2. Complete a local attempt with `0x99660128`, then a mask word, then the
-   guest's subsequent-transfer A8. Mask zero means no remote success yet.
-3. On `0x37`, poll the same exchange locally. Do not send another copy or
-   overwrite its TX data. A new `0x25` is rejected until the old exchange's
-   successful completion has been reported. The first `0x25` may queue behind
-   an ordinary pre-finalization `0x24`; that older reply cannot acknowledge the
-   queued clock-changing cycle.
-4. A real child reply admits RX data and latches the connected slot's ACK.
-   The next local event reports that ACK exactly once. Its mask is fixed at
-   the event header, even if a reply arrives between header and body. RX may
-   be read by `0x26` before the successful poll without losing the ACK latch.
-5. Disconnect clears pending local attempts and success state. If a peer
-   disconnects during an event body, finish that immutable event's body/A8;
-   a full system reset discards the serial transaction.
-
-This schedules local *unsuccessful attempts* independently of WAN delivery;
-it does not predict peer data or manufacture an NI ACK. It is an intentional
-emulator policy, not measured adapter radio timing. It can release main-loop
-callbacks while communication waits, but does not remove the round trips
-needed to exchange data. Actual animation smoothness, input response and
-transfer duration still require game-level compatibility measurements.
-
-Focused original two-system fixtures cover eight local attempts during one
-held exchange, delayed ordered bidirectional streams, jitter/credit delay,
-immutable event masks across a late reply, early RX consumption, disconnect
-and NI identity under the new policy. The helpers drive SIO through CPU frames;
-local-attempt counts are not measurements of in-game visual FPS.
-
-### Guarded application synchronization boundary
-
-Unrestricted local polling (`LocalPoll`, retained as a focused reference mode)
-can violate application timing assumptions even when it never invents a peer
-or NI ACK. The source's trade flow starts a block transfer and advances a local
-fade timer. `CB_WaitToStartRfuTrade` calls `SetLinkStandbyCallback`, then advances
-the UI unconditionally. `Rfu_SetLinkStandbyCallback` installs the standby callback
-only if the previous transfer callback is already idle. If local fade frames
-outrun WAN block delivery, standby installation can be skipped. The later
-callback-idle check cannot distinguish that from a completed standby barrier.
-
-`GuardedLocalPoll` starts conservatively and keeps the entire data phase
-synchronous. NI, unrecognized/malformed frames and non-key UNI commands in either
-direction require a real peer reply before the parent's event. Idle slots and
-ghost sends retain that boundary, including gaps between blocks and readiness
-commands. Only a parent-owned `0xBE00` key command in an otherwise pure key UNI
-frame reopens local polling; a relayed child's keys cannot do so. No application
-readiness command is manufactured, and existing immutable TX/credit/NI rules
-remain unchanged. This is an Emerald-profile compatibility policy, not hardware
-RFU behavior or a general game-independent packet classifier.
-
-The original two-system `trade_handoff_guarded` and `trade_handoff_idle_gap`
-fixtures model a busy block callback, fixed local fade budget, conditional
-standby installation and unconditional UI transition. Both fail with unrestricted
-completion and pass with guarded completion; `trade_handoff_reference` covers
-the original remote-wait behavior. These are source-derived guest drivers, not
-commercial-ROM execution or an exact measurement of the ROM's frame budget.
-`guarded_phase_boundaries` and `guarded_peer_boundary` cover conservative startup,
-idle-gap retention, peer data, mixed player rows and explicit key-phase recovery.
-
-The guarded data phase can still visibly wait for network round trips. This
-change protects application synchronization; it does not establish smooth trade
-animations, fast lobby movement or WAN compatibility. Game-level acceptance
-remains a separate compatibility check.
-
-### Grouped command pipeline
-
-The v12 frontend selects `GroupedCommands`. A group begins with
-the parent's own UNI `0x8800` block initializer, followed by contiguous
-`0x8900 | index` fragments. Up to 20 data fragments and 28 total commands
-(including repeated initialization/idle slots) enter a group. Excessive,
-unknown, malformed or out-of-order content falls back to a peer fence.
-Readiness, disconnect and other non-block/non-key commands also fence the
-stream, including such commands in relayed player rows.
-
-**Intentional ACK semantic divergence:** a buffered prefix reports slot ACK
-mask 1 after its immutable bytes are accepted by the bounded local/transport
-window. This is not proof of remote receipt. Unlike zero-mask polling, this
-also advances the guest's block-send callback along with local UI frames.
-The last fragment waits for its real child reply. Ordered reply ownership
-makes that final reply a cumulative fence for all earlier commands. Ordinary
-transport admission credits still exist per packet; they do not hold the
-producer at every command while window capacity remains. Idle/key traffic
-outside an explicit block group waits for a peer reply; only gaps within an
-active, bounded block group may complete as prefixes. NI frames and application
-readiness contents are never generated or predicted by the emulator.
-
-The parent tracks each outstanding round's sequence, clock mode and completion
-policy. A late reply to an already completed prefix cannot complete another
-command. An ordinary `0x24` may remain in flight while the first clock-changing
-`0x25` is queued. Its reply releases transport ownership without acknowledging
-that newer radio event or clearing its group initializer. The
-`grouped_clock_transition` fixture covers this transition through serial I/O.
-Outstanding rounds plus queued parent RX never exceed 32 entries;
-when capacity or transport credit is unavailable, local STWI acceptance may
-retain one pending immutable write, but radio success waits for actual storage.
-The last available RX/round slot always uses a real peer fence, even inside
-a block group. This reserves a completion that lets a guest waiting on radio
-success reach its next `0x26` read. Without this rule, late prefix replies can
-fill RX while the next buffered send waits for the guest to free that same RX.
-This is explicit profile-specific buffering, not an assertion of hardware RFU
-slot ACK behavior or a general solution to all application timing assumptions.
-
-A grouped child admits the next parent message only after the previous event,
-A8 and RX transaction have released ownership. This prevents a burst from
-queuing events that would otherwise be cleared by the first A8. The frontend
-retains deferred messages in order within the same bounded window. Child
-replies preserve the selected scheduled uplink; no application payload is
-dropped or deduplicated to make the pipeline fit. Reset/disconnect clears
-both round ownership and unfinished grouping state.
-
-Original fixtures cover the prefix producer running before any delivery,
-real final-fence waits, exact ordered bidirectional data, repeated initializer
-plus a 17-fragment block, delayed admission credits, a two-entry transport
-window, a full 32-entry RX window with a reserved completion fence, immutable
-writes, unrelated replies,
-unreachable peers, disconnect and NI identity. The source-derived standby
-handoff model is also exercised in grouped mode. `grouped_wait_budget`
-compares service ticks for the same ordered stream with and without per-command
-waits; it is not measured network RTT or in-game frame rate.
-`grouped_receive_pressure` models a long key stream followed by repeated block
-groups, nonempty child replies, and one parent receive per completed command;
-it checks that RX pressure cannot prevent the guest reaching its next receive.
-See [Scope and evidence](#scope-and-evidence) for the bounded game checkpoint.
-
-### Asynchronous adapter experiment
-
-The v13 frontend selects `AsyncAdapter`; its bounded trade checkpoint is
-described in [Scope and evidence](#scope-and-evidence). The reference modes remain
-available to original two-system fixtures. This experiment changes only the
-adapter and transport, without replacing guest functions or modifying ROM bytes.
+The v13 frontend carries RFU data as two independently ordered streams; its
+bounded trade checkpoint is described in
+[Scope and evidence](#scope-and-evidence). This changes only the adapter and
+transport, without replacing guest functions or modifying ROM bytes.
 
 TX and RX are independent ordered streams. A child `0x24`/`0x25` immediately
 offers an immutable uplink to the bounded transport, rather than waiting for
@@ -401,15 +252,17 @@ the next parent packet to select it. A parent `0x25` completes locally once
 its immutable TX is owned by that transport; its explicit slot mask is local
 adapter success, not proof of peer receipt or application completion. Remote
 packets later populate RX independently. Parent data arrival never creates a
-synthetic child reply, and no NI ACK or application readiness is generated.
+synthetic child reply, and no NI ACK or application readiness is generated, so
+game-level barriers still wait for the real peer.
 
 Unavailable transport capacity retains one immutable pending write and holds
-its radio completion; further writes cannot overwrite it. RX admission uses
-the existing bounded queues and credits. Unlike a lossy radio model, this
-experiment uses backpressure instead of discarding application packets. A
-child cannot admit the next packet before the previous event/A8/`0x26`
-transaction releases ownership. These differences require separate latency
-and game acceptance checks, rather than assuming equivalence with other cores.
+its radio completion; further writes cannot overwrite it and are rejected as
+backpressure. RX admission uses the existing bounded queues and credits.
+Unlike a lossy radio model, this adapter uses backpressure instead of
+discarding application packets. A child cannot admit the next packet before
+the previous event/A8/`0x26` transaction releases ownership. These
+differences require separate latency and game acceptance checks, rather than
+assuming equivalence with other cores.
 
 An installed frontend pump receives and drains deferred packets up to eight
 times per emulated frame. This reduces the extra frame boundary delay when a
@@ -434,6 +287,39 @@ in-frame polling and reentrant disconnection. The readiness fixture is a
 synthetic guest contract, not execution of Emerald's callback state machine.
 `async_ni_identity` and `async_ni_lost_ack` check guest-owned NI recovery.
 These service-tick tests do not measure visual FPS or establish a completed trade.
+
+### Local parent completion
+
+In the reference library, `rfu_UNI_PARENT_getDRAC_ACK` interprets a zero-length
+`0x28` as success for all connected slots. A one-word event instead supplies
+an explicit slot ACK mask. `RfuMain2_Parent` waits for the MSC callback before
+returning to the main loop; a missing slot ACK selects the next frame's
+`rfu_REQ_PARENT_resumeRetransmitAndChange` (`0x37`) path.
+
+The asynchronous adapter uses that explicit-mask form for parent
+clock-changing sends:
+
+1. Accept `0x25` locally and retain its immutable network snapshot.
+2. Once transport owns the snapshot, complete the local attempt with
+   `0x99660128`, then the slot mask word, then the guest's
+   subsequent-transfer A8. While transport cannot admit the write, the event
+   waits; unowned TX receives no local success.
+3. A new `0x25` is rejected while a previous clock-changing attempt is still
+   awaiting its local completion report, and any write is rejected while an
+   immutable pending write awaits admission. `0x37` re-arms the retained
+   attempt without sending another copy or overwriting its TX data.
+4. Peer RX is admitted and readable independently of this local completion;
+   the mask never claims peer receipt, and RX data is not fabricated to
+   accompany it.
+5. Disconnect clears pending local attempts and success state. If a peer
+   disconnects during an event body, finish that immutable event's body/A8;
+   a full system reset discards the serial transaction.
+
+This is an intentional emulator policy, not measured adapter radio timing. It
+can release main-loop callbacks while communication waits, but does not remove
+the round trips needed to exchange data, and game-level readiness still waits
+for real peer data. Actual animation smoothness, input response and transfer
+duration still require game-level compatibility measurements.
 
 ### Connection and acknowledgement contracts
 
@@ -509,8 +395,7 @@ exchange snapshot are distinct to avoid these dependencies.
 - UNI data overwrite behavior and sustained exchange throughput with unequal
   frontend pacing. A finite buffer cannot absorb a permanent rate difference.
 - Real-network RTT, jitter and timeout budgets. Synthetic service ticks are
-  not milliseconds. With one outstanding exchange, an 80 ms RTT permits at
-  most 12.5 round trips per second before additional processing delays.
+  not milliseconds, and do not by themselves establish a supported RTT.
 - Game-level pairing, trade, battle and cancellation/reconnection
   checkpoints. Component tests cannot substitute for game-level validation.
 
@@ -539,44 +424,37 @@ translated into a verified RTT limit or a game's timer budget.
 There are no wall-clock sleeps. A single case can be selected, for example:
 
 ```sh
-./build/gba_rfu_ni_test asymmetric_delay
+./build/gba_rfu_ni_test async_ni_identity
 ```
 
 | Cases | Assertion |
 | --- | --- |
 | `oracle`, `connection_identity` | Independent NI oracle and own adapter ID |
-| `paced_reference`, `zero_delay` | Complete identity at paced and normal retry/update rates |
-| `paced_symmetric_delay`, `symmetric_delay` | Delayed parent/child traffic |
-| `paced_asymmetric_delay`, `asymmetric_delay`, `reverse_asymmetric_delay` | Each directional timing skew |
-| `paced_delayed_credit`, `delayed_credit` | Delayed transport acknowledgement without holding STWI ACK |
-| `paced_lost_ni_ack`, `lost_ni_ack` | Ignore one NI ACK, retry, complete without duplicate byte copies |
-| `jitter` | Deterministic per-message delay variation |
+| `async_uplink`, `async_local_completion` | Unsolicited ordered child uplinks; local parent completion with empty RX; immutable pending write under delayed credit |
+| `async_readiness_barrier` | Ordered block data arrives before actual peer readiness; nothing is fabricated |
+| `async_receive_pump`, `async_pump_disconnect` | Bounded in-frame receive polling and reentrant disconnect |
+| `async_ni_identity`, `async_ni_lost_ack` | Complete NI identity over the independent streams, including guest-owned recovery from one lost NI ACK |
 | `wrong_serial` | Finish NI transfer but reject the identity's serial number |
-| `local_poll_progress`, `local_poll_reply_race`, `local_poll_disconnect`, `local_poll_credit` | Local attempt completion, explicit ACK ownership, event immutability, reset and transport-credit separation |
-| `local_poll_stream`, `local_poll_stream_jitter`, `local_poll_ni_identity` | Ordered delayed streams and NI identity with the local-poll policy |
-| `bounded_timeout` | No false success when all delivery is beyond the finite service deadline |
+| `bounded_timeout` | No false success when all delivery is beyond the finite service deadline; parent updates rejected as backpressure while a write is pending |
 
-The SIO bridge suite additionally checks immutable in-flight parent snapshots,
-updates to the unadmitted TX register, child writes not transmitting by
-themselves, immutable selected child replies, admission credit before ROM
-consumption, no duplicate credit at `0x26`, empty replies, subsequent-transfer
-A8 and disconnect cancellation. The NI gate is included in the normal GBA test
+The SIO bridge suite additionally checks immutable pending writes and their
+rejection-as-backpressure, independent child uplinks, local parent completion
+with an explicit slot mask, admission credit before ROM consumption, no
+duplicate credit at `0x26`, no synthetic child reply, subsequent-transfer A8
+and disconnect cancellation. The NI gate is included in the normal GBA test
 target.
 
 ### Opt-in RFU diagnostics
 
 Set `LOTUSGBA_RFU_TRACE=1` in the RetroArch process environment to enable the
-extended trace. Tracing does not change the selected exchange/completion policy.
+extended trace. Tracing does not change exchange or completion behavior.
 `RFU payload` records frame/cycle, local PC/LR, direction, sequence, byte count
 and exact bytes at TX writes, immutable TX dispatch, peer RX admission and
 ROM `0x26` reads. Compare dispatch/admission by sender and sequence; a local
-TX write may be replaced before dispatch and is not proof of wire delivery.
+TX write awaiting admission is not proof of wire delivery.
 The trace does not stop after the initial SIO-word logging limit.
 
 Once per 60 guest frames, `RFU frame` records PC/LR/SP, display/blend registers,
 black-pixel count and framebuffer hash, interrupt state and RFU queue/progress
 state. A black core framebuffer and a frontend displaying black are distinct
 observations. These samples do not establish a game's internal task state.
-The original `diagnostics_observational` fixture checks unchanged guest cycles,
-SIO state and pixels with tracing enabled, payload ownership boundaries, and
-white forced blank versus an actually black framebuffer.

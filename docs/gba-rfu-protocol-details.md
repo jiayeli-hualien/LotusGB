@@ -75,21 +75,18 @@ TX prefix to complete the exchange. LotusGBA handles this case with an
 explicitly initialized buffer. The contents of hardware TX memory at power-on
 have not been verified.
 
-## LotusGBA synchronization policies
+## LotusGBA synchronization
 
 In the RFU interface, the parent starts a wireless exchange and the child
-queues data for that exchange. LotusGBA retains several synchronization
-policies for reference and experiments:
+queues data for that exchange. LotusGBA instead carries the two directions as
+independently ordered Netplay streams:
 
-| Policy | Behavior | Important difference |
-|---|---|---|
-| `RemoteReply` | Waits for the real peer's network reply. | A conservative reference for request/reply behavior. |
-| `GuardedLocalPoll` | Lets the parent repeat local polls while waiting, but identity and data-block stages still wait for the real peer. | Does not predict peer data or create NI ACKs; local polling is limited by game-stage boundaries derived from source behavior. |
-| `GroupedCommands` | Groups eligible commands and uses bounded buffering to reduce per-command waits. | Local completion of a prefix does not mean the peer received it; the final command waits for a real reply fence. |
-| `AsyncAdapter` | Carries the two directions as independently ordered Netplay streams. | A local command may complete after transport accepts its data; this does not mean the peer or game has completed. Full queues apply backpressure. |
+| Behavior | Important difference |
+|---|---|
+| A child write is offered to the bounded transport immediately, and a parent clock-changing send completes locally once transport owns its immutable bytes. | Local completion does not mean the peer received the data or the game completed. Peer packets publish RX independently, no NI ACK or readiness message is generated, and full queues apply backpressure instead of dropping data. |
 
-The observed LAN trade used the AsyncAdapter path. Unit-test results from the
-other policies are not equivalent to that game-level acceptance result.
+The observed LAN trade used this asynchronous path. Synthetic unit-test
+results are not equivalent to that game-level acceptance result.
 
 ## An ACK, transport credit and game acknowledgement differ
 
@@ -117,11 +114,11 @@ Coverage includes:
 
 - NI identity, phase sequence, acknowledgements, end markers and rejection of
   an invalid sequence.
-- Zero delay, bidirectional and asymmetric delay, jitter and delayed transport
-  credit.
-- Local polling, reply races, disconnect cancellation and bounded timeouts.
-- SIO clock handoff, immutable transfer snapshots, child replies and queue
-  credit in the RFU bridge.
+- Independent ordered uplinks, local parent completion, delayed transport
+  credit and backpressure.
+- A lost NI ACK, disconnect cancellation and bounded timeouts.
+- SIO clock handoff, immutable pending writes and queue credit in the RFU
+  bridge.
 
 These synthetic tests advance in service ticks, not wall-clock time. The delay
 tests check ordering, retries and timeout handling under the chosen event

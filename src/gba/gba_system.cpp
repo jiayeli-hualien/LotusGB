@@ -319,15 +319,9 @@ void GbaSystem::reset() {
     rfuCommandSession_.reset();
     rfuPendingTxData_.reset();
     rfuPendingTxClockChange_ = false;
-    rfuGuestSyncRequired_ = true;
-    rfuGroupedRounds_.clear();
-    rfuCommandGroup_.reset();
-    rfuPendingTxBuffered_ = false;
     rfuParentAttemptPending_ = false;
     rfuParentReplyReady_ = false;
     rfuDataAckPayloadPending_ = false;
-    rfuRadioAwaitingReply_ = false;
-    rfuRadioReplyClockChange_ = false;
     rfuPendingConsumedSequence_.reset();
     rfuLoginActive_ = false;
     rfuCommandSessionActive_ = false;
@@ -1521,13 +1515,12 @@ void GbaSystem::configureRemoteRfuLink(
     RfuAdvertisementSender sendAdvertisement,
     RfuConnectionSender sendConnection, RfuDataSender sendData,
     RfuDataAcceptedSender sendDataAccepted,
-    RfuDisconnectSender sendDisconnect, RfuCompletionMode completionMode) {
+    RfuDisconnectSender sendDisconnect) {
     if (!hasPokemonRfuProfile() || remoteRfuEnabled_ ||
         remoteLinkEnabled_ || linkPeer_ || localId == 0 || peerId == 0 ||
         localId == peerId || !sendAdvertisement || !sendConnection ||
         !sendData)
         throw std::invalid_argument("Invalid remote RFU link");
-    rfuCompletionMode_ = completionMode;
     remoteRfuEnabled_ = true;
     rfuLocalId_ = localId;
     rfuPeerId_ = peerId;
@@ -1552,15 +1545,9 @@ void GbaSystem::configureRemoteRfuLink(
     rfuRetainedTxData_.reset();
     rfuPendingTxData_.reset();
     rfuPendingTxClockChange_ = false;
-    rfuGuestSyncRequired_ = true;
-    rfuGroupedRounds_.clear();
-    rfuCommandGroup_.reset();
-    rfuPendingTxBuffered_ = false;
     rfuParentAttemptPending_ = false;
     rfuParentReplyReady_ = false;
     rfuDataAckPayloadPending_ = false;
-    rfuRadioAwaitingReply_ = false;
-    rfuRadioReplyClockChange_ = false;
     rfuPendingRadioEvents_ = 0;
     sendRfuAdvertisement_ = std::move(sendAdvertisement);
     sendRfuConnection_ = std::move(sendConnection);
@@ -1694,22 +1681,13 @@ void GbaSystem::logRfuDataDiagnostic(
     char trace[384];
     std::snprintf(trace, sizeof(trace),
         "RFU payload: frame=%llu cycles=%llu boundary=%s seq=%u sender=%s "
-        "bytes=%u pc=%08X lr=%08X queued=%zu awaiting_reply=%u reply_ready=%u hex=",
+        "bytes=%u pc=%08X lr=%08X queued=%zu reply_ready=%u hex=",
         static_cast<unsigned long long>(rfuGuestFrameCount_),
         static_cast<unsigned long long>(emulatedCycles_), boundary, sequence,
         senderParent ? "parent" : "child", unsigned(payloadBytes),
         cpu_.programCounter(), cpu_.registerValue(14), rfuDataChannel_.queuedMessages(),
-        unsigned(rfuRadioAwaitingReply_), unsigned(rfuParentReplyReady_));
+        unsigned(rfuParentReplyReady_));
     rfuDiagnosticLogger_(std::string(trace) + (hex.empty() ? "-" : hex));
-}
-
-bool GbaSystem::rfuParentCanDispatch() const {
-    if (rfuCompletionMode_ != RfuCompletionMode::GroupedCommands)
-        return !rfuRadioAwaitingReply_;
-    return rfuGroupedRounds_.size() < GbaRfuDataChannel::MAX_QUEUED_MESSAGES &&
-        rfuGroupedRounds_.size() + rfuDataChannel_.queuedMessages() <
-            GbaRfuDataChannel::MAX_QUEUED_MESSAGES &&
-        (rfuGroupedRounds_.empty() || rfuGroupedRounds_.back().buffered);
 }
 
 bool GbaSystem::dispatchRfuAsync(uint32_t sequence, uint8_t payloadBytes,
@@ -1717,99 +1695,16 @@ bool GbaSystem::dispatchRfuAsync(uint32_t sequence, uint8_t payloadBytes,
     if (!sendRfuData_(sequence, payloadBytes, words)) return false;
     // Intentional adapter compatibility policy: immutable local transport
     // ownership completes TX; independent peer packets publish RX later.
-    // No NI ACK, application block, or readiness payload is synthesized.
-    // Unlike grouped prefixes, this policy has no per-round reply pairing.
-    // See docs/gba-rfu-protocol.md: Asynchronous adapter experiment.
+    // No NI ACK, application block, or readiness payload is synthesized,
+    // and there is no per-round reply pairing.
+    // See docs/gba-rfu-implementation-reference.en.md: Asynchronous adapter.
     if (rfuIsParent_ && clockChange) rfuParentReplyReady_ = true;
     logRfuDataDiagnostic("tx_dispatch", sequence, payloadBytes, words, rfuIsParent_);
     return true;
 }
 
-bool GbaSystem::dispatchRfuParent(uint32_t sequence, uint8_t payloadBytes,
-    const std::vector<uint32_t> &words, bool clockChange, bool buffered) {
-    if (!rfuParentCanDispatch()) return false;
-    rfuGroupedRounds_.push_back({sequence, clockChange, buffered});
-    rfuRadioAwaitingReply_ = true;
-    if (!sendRfuData_(sequence, payloadBytes, words)) {
-        rfuGroupedRounds_.pop_back();
-        rfuRadioAwaitingReply_ = !rfuGroupedRounds_.empty();
-        return false;
-    }
-    // Intentional compatibility behavior: a prefix's radio slot ACK means
-    // immutable local/transport storage, not remote receipt. The last block
-    // fragment and readiness/unknown commands fence all preceding replies.
-    // Guest NI/application ACK contents are never generated here.
-    // See docs/gba-rfu-protocol.md: Grouped command pipeline.
-    if (clockChange && buffered)
-        rfuParentReplyReady_ = true;
-    if (rfuDetailedDiagnostics_) {
-        char trace[160];
-        std::snprintf(trace, sizeof(trace), "RFU group dispatch: seq=%u completion=%s pending=%zu",
-                      sequence, buffered ? "buffered-prefix" : "peer-fence", rfuGroupedRounds_.size());
-        logRfuDiagnostic(trace, true);
-    }
-    logRfuDataDiagnostic("tx_dispatch", sequence, payloadBytes, words, true);
-    return true;
-}
-
 bool GbaSystem::rfuParentPollReady() const {
-    if (rfuCompletionMode_ == RfuCompletionMode::GroupedCommands ||
-        rfuCompletionMode_ == RfuCompletionMode::AsyncAdapter)
-        return rfuIsParent_ && rfuParentAttemptPending_ && rfuParentReplyReady_;
-    return rfuIsParent_ && rfuCompletionMode_ != RfuCompletionMode::RemoteReply &&
-        rfuParentAttemptPending_ &&
-        (rfuCompletionMode_ != RfuCompletionMode::GuardedLocalPoll ||
-         !rfuGuestSyncRequired_ || rfuParentReplyReady_);
-}
-
-void GbaSystem::observeRfuSyncPayload(
-    bool senderParent, uint8_t payloadBytes, const std::vector<uint32_t> &words) {
-    if (rfuCompletionMode_ != RfuCompletionMode::GuardedLocalPoll || !payloadBytes)
-        return;
-    const auto byte = [&words](size_t index) {
-        return static_cast<uint8_t>(words[index / 4] >> ((index % 4) * 8));
-    };
-    const size_t headerBytes = senderParent ? 3u : 2u;
-    // A one-byte ghost send is no evidence of an application phase change.
-    if (senderParent && payloadBytes == 1)
-        return;
-    bool critical = false, ownKeys = false;
-    size_t offset = 0;
-    while (offset + headerBytes <= payloadBytes && words.size() * 4 >= payloadBytes) {
-        uint32_t header = 0;
-        for (size_t i = 0; i < headerBytes; ++i)
-            header |= uint32_t{byte(offset + i)} << (i * 8);
-        const size_t length = header & (senderParent ? 127u : 31u);
-        const unsigned state = (header >> (senderParent ? 14 : 10)) & 15;
-        offset += headerBytes;
-        if (offset + length > payloadBytes) { critical = true; break; }
-        if (state != 4 || length != (senderParent ? 70u : 14u)) {
-            critical = true; // NI and unrecognized data retain synchronous completion.
-        } else {
-            for (size_t row = 0; row < length / 14; ++row) {
-                const size_t at = offset + row * 14;
-                uint16_t command = static_cast<uint16_t>(byte(at) | (uint16_t{byte(at + 1)} << 8));
-                if (!senderParent) command &= 0xFF1F; // Child application sequence bits.
-                if (command && command != 0xBE00) critical = true;
-                if (senderParent && row == 0 && command == 0xBE00) ownKeys = true;
-            }
-        }
-        offset += length;
-    }
-    if (offset != payloadBytes) critical = true;
-    // Emerald's trade UI conditionally installs a standby callback only after
-    // its block sender is idle, then advances the UI unconditionally. Letting
-    // local fade frames outrun that callback loses the standby handoff.
-    // Keep the entire data phase synchronous, including idle gaps. Only an
-    // explicit parent-owned pure key stream opens local polling again.
-    // This profile-specific compatibility boundary is documented in
-    // docs/gba-rfu-protocol.md; it is not a hardware RFU timing claim.
-    const bool required = critical ? true : (ownKeys ? false : rfuGuestSyncRequired_);
-    if (required != rfuGuestSyncRequired_) {
-        rfuGuestSyncRequired_ = required;
-        logRfuDiagnostic(required ? "RFU sync boundary: data phase requires peer completion"
-                                  : "RFU sync boundary: pure key phase permits local polls", true);
-    }
+    return rfuIsParent_ && rfuParentAttemptPending_ && rfuParentReplyReady_;
 }
 
 void GbaSystem::logRfuFrameDiagnostic() {
@@ -1827,7 +1722,7 @@ void GbaSystem::logRfuFrameDiagnostic() {
         "mode=%02X thumb=%u halted=%u buttons=%03X input_latch=%03X "
         "dispcnt=%04X bldcnt=%04X bldalpha=%04X bldy=%04X black=%zu "
         "pixels=%zu fb_hash=%08X siocnt=%04X ie=%04X if=%04X ime=%04X "
-        "queued=%zu next_rx=%u next_tx=%u awaiting_reply=%u reply_ready=%u sync_required=%u",
+        "queued=%zu next_rx=%u next_tx=%u reply_ready=%u",
         static_cast<unsigned long long>(rfuGuestFrameCount_),
         static_cast<unsigned long long>(emulatedCycles_), rfuIsParent_ ? "parent" : "child",
         cpu_.programCounter(), cpu_.registerValue(14), cpu_.registerValue(13),
@@ -1837,8 +1732,7 @@ void GbaSystem::logRfuFrameDiagnostic() {
         loadIo16(0x04000054), black, frameBuffer_.size(), hash, loadIo16(REG_SIOCNT),
         loadIo16(REG_IE), loadIo16(REG_IF), loadIo16(REG_IME),
         rfuDataChannel_.queuedMessages(), rfuDataChannel_.expectedSequence(),
-        rfuNextDataSequence_, unsigned(rfuRadioAwaitingReply_), unsigned(rfuParentReplyReady_),
-        unsigned(rfuGuestSyncRequired_));
+        rfuNextDataSequence_, unsigned(rfuParentReplyReady_));
     rfuDiagnosticLogger_(trace);
 }
 
@@ -1943,83 +1837,24 @@ bool GbaSystem::receiveRemoteRfuConnectionResult(
 GbaSystem::RfuDataReceiveResult GbaSystem::receiveRemoteRfuData(
     uint32_t sequence, uint8_t payloadBytes,
     const std::vector<uint32_t> &frameWords) {
-    // Reference children retain an immutable reply; async children retain an
-    // immutable pending uplink. Neither can admit new RX over unfinished TX
-    // or lose an event by admitting another packet during its A8/0x26 cycle.
+    // A child retains an immutable pending uplink. It cannot admit new RX
+    // over unfinished TX or lose an event by admitting another packet during
+    // its A8/0x26 cycle.
     if (remoteRfuEnabled_ && rfuConnected_ && !rfuIsParent_ &&
-        (rfuPendingTxData_ ||
-         ((rfuCompletionMode_ == RfuCompletionMode::GroupedCommands ||
-           rfuCompletionMode_ == RfuCompletionMode::AsyncAdapter) &&
-          (rfuPendingRadioEvents_ || rfuAdapterAwaitingAck_ ||
-           rfuPendingConsumedSequence_ || rfuDataChannel_.hasReceived()))))
+        (rfuPendingTxData_ || rfuPendingRadioEvents_ ||
+         rfuAdapterAwaitingAck_ || rfuPendingConsumedSequence_ ||
+         rfuDataChannel_.hasReceived()))
         return RfuDataReceiveResult::QueueFull;
-    if (remoteRfuEnabled_ && rfuConnected_ && rfuIsParent_ &&
-        rfuCompletionMode_ == RfuCompletionMode::GroupedCommands &&
-        (rfuGroupedRounds_.empty() || rfuGroupedRounds_.front().sequence != sequence))
-        return RfuDataReceiveResult::UnexpectedSequence;
     const auto result = rfuDataChannel_.receive(sequence, payloadBytes, frameWords);
     if (result != RfuDataReceiveResult::Accepted)
         return result;
     logRfuDataDiagnostic("rx_admit", sequence, payloadBytes, frameWords, !rfuIsParent_);
-    if (rfuCompletionMode_ == RfuCompletionMode::AsyncAdapter) {
-        // Independent ordered streams: a client write is not the reply to a
-        // particular parent packet. Local TX completion never creates RX.
-        if (rfuIsParent_) rfuDataChannel_.advanceParentRadioCycle();
-        else ++rfuPendingRadioEvents_;
-        if (sendRfuDataAccepted_) sendRfuDataAccepted_(sequence);
-        return result;
-    }
-    if (rfuIsParent_) {
-        observeRfuSyncPayload(false, payloadBytes, frameWords);
-        if (rfuCompletionMode_ == RfuCompletionMode::GroupedCommands) {
-            const auto round = rfuGroupedRounds_.front();
-            rfuGroupedRounds_.pop_front();
-            rfuDataChannel_.advanceParentRadioCycle();
-            rfuRadioAwaitingReply_ = !rfuGroupedRounds_.empty();
-            if (!round.buffered) {
-                if (round.clockChange) {
-                    rfuParentReplyReady_ = true;
-                    rfuCommandGroup_.completeFence();
-                }
-                // An ordinary 0x24 never entered the command-group planner.
-                // Its reply must preserve a newer queued 0x25 initializer.
-            }
-        } else if (rfuRadioAwaitingReply_) {
-            // The reference model completes both directions at this real
-            // child-reply boundary, rather than pipelining buffered prefixes.
-            rfuDataChannel_.advanceParentRadioCycle();
-            if (rfuRadioReplyClockChange_) {
-                if (rfuCompletionMode_ != RfuCompletionMode::RemoteReply)
-                    rfuParentReplyReady_ = true;
-                else
-                    ++rfuPendingRadioEvents_;
-            }
-            rfuRadioAwaitingReply_ = false;
-            rfuRadioReplyClockChange_ = false;
-        }
-    } else {
-        // Snapshot the scheduled child TX when a parent exchange arrives.
-        // Subsequent guest writes can prepare the next exchange, but cannot
-        // mutate this reply. An empty child slot still completes the exchange.
-        const uint8_t count = rfuRetainedTxData_ ? rfuRetainedTxData_->payloadBytes : 0;
-        const std::vector<uint32_t> reply = rfuRetainedTxData_
-            ? rfuRetainedTxData_->frameWords : std::vector<uint32_t>{};
-        // One scheduled child uplink belongs to one selected exchange. NI
-        // retries are fresh guest writes; do not invent new application data
-        // by retransmitting an already selected child slot on every cycle.
-        rfuRetainedTxData_.reset();
-        if (sendRfuData_(rfuNextDataSequence_, count, reply)) {
-            logRfuDataDiagnostic("tx_dispatch", rfuNextDataSequence_, count, reply, false);
-            ++rfuNextDataSequence_;
-        } else {
-            rfuPendingTxData_ = RemoteRfuData{rfuNextDataSequence_, count, reply};
-            rfuPendingTxClockChange_ = false;
-        }
-        ++rfuPendingRadioEvents_;
-    }
+    // Independent ordered streams: a client write is not the reply to a
+    // particular parent packet. Local TX completion never creates RX.
+    if (rfuIsParent_) rfuDataChannel_.advanceParentRadioCycle();
+    else ++rfuPendingRadioEvents_;
     // Admission credit is independent of guest reads and NI acknowledgements.
-    if (sendRfuDataAccepted_)
-        sendRfuDataAccepted_(sequence);
+    if (sendRfuDataAccepted_) sendRfuDataAccepted_(sequence);
     return result;
 }
 
@@ -2051,16 +1886,10 @@ void GbaSystem::receiveRemoteRfuDisconnect() {
     rfuRetainedTxData_.reset();
     rfuPendingTxData_.reset();
     rfuPendingTxClockChange_ = false;
-    rfuGuestSyncRequired_ = true;
-    rfuGroupedRounds_.clear();
-    rfuCommandGroup_.reset();
-    rfuPendingTxBuffered_ = false;
     rfuParentAttemptPending_ = false;
     rfuParentReplyReady_ = false;
     if (!rfuAdapterAwaitingAck_)
         rfuDataAckPayloadPending_ = false;
-    rfuRadioAwaitingReply_ = false;
-    rfuRadioReplyClockChange_ = false;
     rfuMasterSwitchPending_ = false;
 }
 
@@ -2074,15 +1903,9 @@ void GbaSystem::disconnectRemoteRfuLink() {
     rfuRetainedTxData_.reset();
     rfuPendingTxData_.reset();
     rfuPendingTxClockChange_ = false;
-    rfuGuestSyncRequired_ = true;
-    rfuGroupedRounds_.clear();
-    rfuCommandGroup_.reset();
-    rfuPendingTxBuffered_ = false;
     rfuParentAttemptPending_ = false;
     rfuParentReplyReady_ = false;
     rfuDataAckPayloadPending_ = false;
-    rfuRadioAwaitingReply_ = false;
-    rfuRadioReplyClockChange_ = false;
     rfuPendingRadioEvents_ = 0;
     rfuAdapterClockMaster_ = false;
     rfuAdapterAwaitingAck_ = false;
@@ -2320,10 +2143,6 @@ void GbaSystem::writeSerialControl(uint32_t address, uint16_t value) {
         rfuAdapterClockMaster_ = false;
         rfuAdapterAwaitingAck_ = false;
         rfuAdapterEventCommand_ = 0;
-        rfuGuestSyncRequired_ = true;
-        rfuGroupedRounds_.clear();
-        rfuCommandGroup_.reset();
-        rfuPendingTxBuffered_ = false;
         rfuParentAttemptPending_ = false;
         rfuParentReplyReady_ = false;
         rfuDataAckPayloadPending_ = false;
@@ -2562,15 +2381,9 @@ void GbaSystem::answerEmeraldRfuRequest(
         rfuDataChannel_.disconnect();
         rfuPendingTxData_.reset();
         rfuPendingTxClockChange_ = false;
-        rfuGuestSyncRequired_ = true;
-        rfuGroupedRounds_.clear();
-        rfuCommandGroup_.reset();
-        rfuPendingTxBuffered_ = false;
         rfuParentAttemptPending_ = false;
         rfuParentReplyReady_ = false;
         rfuDataAckPayloadPending_ = false;
-        rfuRadioAwaitingReply_ = false;
-        rfuRadioReplyClockChange_ = false;
         rfuConnected_ = false;
         rfuIsParent_ = false;
         rfuConnectionPending_ = false;
@@ -2706,83 +2519,22 @@ void GbaSystem::answerEmeraldRfuRequest(
     case 0x24: // Send link-layer data.
     case 0x25: // Send data and switch clock role.
         accepted = remoteRfuEnabled_ && rfuConnected_ && sendRfuData_ &&
-            !(rfuCompletionMode_ == RfuCompletionMode::AsyncAdapter && rfuPendingTxData_) &&
-            (!rfuIsParent_ || !rfuPendingTxData_ || !rfuPendingTxClockChange_) &&
+            !rfuPendingTxData_ &&
             !request.payload.empty() &&
             request.payload.size() <= GbaRfuRequestDecoder::MAX_PAYLOAD_WORDS &&
-            !(rfuIsParent_ && rfuCompletionMode_ != RfuCompletionMode::RemoteReply &&
-              request.command == 0x25 &&
-              ((rfuCompletionMode_ == RfuCompletionMode::GroupedCommands
-                    ? (!rfuGroupedRounds_.empty() && rfuGroupedRounds_.back().clockChange &&
-                       !rfuGroupedRounds_.back().buffered)
-                    : (rfuRadioAwaitingReply_ && rfuRadioReplyClockChange_)) ||
-               rfuParentReplyReady_ || rfuParentAttemptPending_ ||
-               (rfuPendingTxData_ && rfuPendingTxClockChange_)));
+            !(rfuIsParent_ && request.command == 0x25 &&
+              (rfuParentReplyReady_ || rfuParentAttemptPending_));
         if (accepted) {
             const uint32_t txSequence = rfuNextDataSequence_;
             const auto admit = [this, &request](uint8_t bytes,
                                                 const std::vector<uint32_t> &words) {
                 logRfuDataDiagnostic("tx_write", rfuNextDataSequence_, bytes, words, rfuIsParent_);
-                if (rfuCompletionMode_ == RfuCompletionMode::AsyncAdapter) {
-                    if (dispatchRfuAsync(rfuNextDataSequence_, bytes, words, request.command == 0x25)) {
-                        ++rfuNextDataSequence_;
-                    } else {
-                        rfuPendingTxData_ = RemoteRfuData{rfuNextDataSequence_, bytes, words};
-                        rfuPendingTxClockChange_ = request.command == 0x25;
-                    }
-                    return true;
-                }
-                if (rfuIsParent_)
-                    observeRfuSyncPayload(true, bytes, words);
-                // A child send only writes its live TX register. The next
-                // parent-triggered exchange selects and returns a snapshot.
-                if (!rfuIsParent_)
-                    return true;
-                const bool grouped = rfuCompletionMode_ == RfuCompletionMode::GroupedCommands;
-                const bool prefix = grouped && request.command == 0x25 &&
-                    rfuCommandGroup_.append(bytes, words) ==
-                        GbaRfuCommandGroup::Decision::BufferedPrefix;
-                // Reserve the last RX/round slot for a peer-confirmed event.
-                // Otherwise all slots can hold late prefix replies while the
-                // guest waits for a new send's ACK before it can read 0x26.
-                // That event lets the guest consume RX without dropping data.
-                const bool buffered = prefix &&
-                    rfuGroupedRounds_.size() + rfuDataChannel_.queuedMessages() + 1 <
-                        GbaRfuDataChannel::MAX_QUEUED_MESSAGES;
-                if (grouped) {
-                    if (dispatchRfuParent(rfuNextDataSequence_, bytes, words,
-                                          request.command == 0x25, buffered)) {
-                        ++rfuNextDataSequence_;
-                        return true;
-                    }
+                if (dispatchRfuAsync(rfuNextDataSequence_, bytes, words, request.command == 0x25)) {
+                    ++rfuNextDataSequence_;
+                } else {
                     rfuPendingTxData_ = RemoteRfuData{rfuNextDataSequence_, bytes, words};
                     rfuPendingTxClockChange_ = request.command == 0x25;
-                    rfuPendingTxBuffered_ = buffered;
-                    return true;
                 }
-                if (rfuPendingTxData_) {
-                    rfuPendingTxData_->payloadBytes = bytes;
-                    rfuPendingTxData_->frameWords = words;
-                    rfuPendingTxClockChange_ = request.command == 0x25;
-                    logRfuDiagnostic("RFU local TX register updated before exchange admission", true);
-                    return true;
-                }
-                if (!rfuRadioAwaitingReply_) {
-                    // Install state before invoking a sender: deterministic
-                    // in-process peers may reply synchronously.
-                    rfuRadioAwaitingReply_ = true;
-                    rfuRadioReplyClockChange_ = request.command == 0x25;
-                    if (sendRfuData_(rfuNextDataSequence_, bytes, words)) {
-                        logRfuDataDiagnostic("tx_dispatch", rfuNextDataSequence_, bytes, words, true);
-                        ++rfuNextDataSequence_;
-                        return true;
-                    }
-                    rfuRadioAwaitingReply_ = false;
-                    rfuRadioReplyClockChange_ = false;
-                }
-                rfuPendingTxData_ = RemoteRfuData{rfuNextDataSequence_, bytes, words};
-                rfuPendingTxClockChange_ = request.command == 0x25;
-                logRfuDiagnostic("RFU local TX buffered; command ACK remains local", true);
                 return true;
             };
             // Parent TX stores the byte count directly. Child TX encodes
@@ -2856,8 +2608,7 @@ void GbaSystem::answerEmeraldRfuRequest(
             }
             if (request.command == 0x25) {
                 rfuMasterSwitchPending_ = accepted;
-                if (accepted && rfuIsParent_ &&
-                    rfuCompletionMode_ != RfuCompletionMode::RemoteReply)
+                if (accepted && rfuIsParent_)
                     rfuParentAttemptPending_ = true;
             }
         }
@@ -2922,8 +2673,8 @@ void GbaSystem::answerEmeraldRfuRequest(
         break;
     case 0x37: // Resume an outstanding parent exchange, without resending it.
         accepted = noParameters() && remoteRfuEnabled_ && rfuConnected_ &&
-            rfuIsParent_ && rfuCompletionMode_ != RfuCompletionMode::RemoteReply &&
-            (rfuRadioAwaitingReply_ || rfuParentReplyReady_ ||
+            rfuIsParent_ &&
+            (rfuParentReplyReady_ ||
              (rfuPendingTxData_ && rfuPendingTxClockChange_));
         if (accepted) {
             rfuParentAttemptPending_ = true;
@@ -2981,44 +2732,13 @@ void GbaSystem::answerEmeraldRfuRequest(
 }
 
 void GbaSystem::servicePendingEmeraldRfuTransmit() {
-    if (!rfuPendingTxData_ || !remoteRfuEnabled_ || !rfuConnected_ ||
-        (rfuIsParent_ && !rfuParentCanDispatch()))
+    if (!rfuPendingTxData_ || !remoteRfuEnabled_ || !rfuConnected_)
         return;
     const auto packet = *rfuPendingTxData_;
-    if (rfuCompletionMode_ == RfuCompletionMode::AsyncAdapter) {
-        if (!dispatchRfuAsync(packet.sequence, packet.payloadBytes, packet.frameWords,
-                               rfuPendingTxClockChange_)) return;
-        ++rfuNextDataSequence_;
-        rfuPendingTxData_.reset(); rfuPendingTxClockChange_ = false;
-        return;
-    }
-    if (rfuIsParent_ && rfuCompletionMode_ == RfuCompletionMode::GroupedCommands) {
-        if (!dispatchRfuParent(packet.sequence, packet.payloadBytes, packet.frameWords,
-                               rfuPendingTxClockChange_, rfuPendingTxBuffered_)) return;
-        ++rfuNextDataSequence_;
-        rfuPendingTxData_.reset(); rfuPendingTxClockChange_ = false;
-        rfuPendingTxBuffered_ = false;
-        return;
-    }
-    if (rfuIsParent_) {
-        rfuRadioAwaitingReply_ = true;
-        rfuRadioReplyClockChange_ = rfuPendingTxClockChange_;
-    }
-    if (!sendRfuData_(packet.sequence, packet.payloadBytes, packet.frameWords)) {
-        if (rfuIsParent_) {
-            rfuRadioAwaitingReply_ = false;
-            rfuRadioReplyClockChange_ = false;
-        }
-        return;
-    }
-    logRfuDataDiagnostic("tx_dispatch", packet.sequence, packet.payloadBytes,
-                         packet.frameWords, rfuIsParent_);
+    if (!dispatchRfuAsync(packet.sequence, packet.payloadBytes, packet.frameWords,
+                           rfuPendingTxClockChange_)) return;
     ++rfuNextDataSequence_;
-    char trace[128];
-    std::snprintf(trace, sizeof(trace), "RFU local TX dispatched: seq=%u", packet.sequence);
-    logRfuDiagnostic(trace, true);
-    rfuPendingTxData_.reset();
-    rfuPendingTxClockChange_ = false;
+    rfuPendingTxData_.reset(); rfuPendingTxClockChange_ = false;
 }
 
 void GbaSystem::tickNormalSerial(uint32_t cycles) {
@@ -3069,9 +2789,9 @@ void GbaSystem::tickNormalSerial(uint32_t cycles) {
                 // peer ACK. Emerald's empty 0x28 implies all slots succeeded;
                 // an explicit mask of zero instead selects its 0x37 retry
                 // path and releases the main loop while WAN delivery waits.
-                // See docs/gba-rfu-protocol.md: Local parent completion polls.
+                // See docs/gba-rfu-implementation-reference.en.md:
+                // Local parent completion.
                 const bool localPoll = rfuIsParent_ &&
-                    rfuCompletionMode_ != RfuCompletionMode::RemoteReply &&
                     rfuParentAttemptPending_;
                 rfuDataAckPayloadPending_ = localPoll;
                 rfuDataAckMask_ = rfuParentReplyReady_
