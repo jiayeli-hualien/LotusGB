@@ -13,7 +13,17 @@ RFU 一節依 PR #41 merge 後（dev，AsyncAdapter 為唯一 completion mode）
 > **決策框（2026-12-26）**
 >
 > - **量測發現**：event counters（PR #45/#46）顯示 segment dirty
->   popcount 0 佔 99.935%、frame union 全亮上限僅 0.05%；
+>   popcount 0 佔 99.935%、frame union 全亮上限僅 0.05%
+>   （segment 是一次 CPU step＋tick 的量測單位，popcount 是
+>   當下亮的 node 數；frame union 是一幀內亮過的 node 聯集，
+>   RTC／Input 無入邊，全亮上限 7/9）。分布（Emerald
+>   站立＋移動量測）：
+>
+>   | 量測 | 分布 |
+>   | --- | --- |
+>   | segment dirty popcount | 0 個 99.935%、1 個 0.052%、2 個 0.013%（3 個僅 3 次、4 個以上 0） |
+>   | frame union popcount | 4 個 97.0%、5 個 0.5%、6 個 2.4%、7 個 0.05% |
+>
 >   deadline batching 子集實作後 VM2 Emerald 省約 44% 時間，
 >   Galaxy A15 人工驗證 40–60 FPS。後續 perf 顯示 tick 檢查
 >   已非大頭（tick inclusive 約 33%，舊約 57%），瓶頸轉到
