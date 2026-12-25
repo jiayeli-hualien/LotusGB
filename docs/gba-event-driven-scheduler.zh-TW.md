@@ -167,16 +167,29 @@ DMA → DMA 被 `dmaActive_` 擋住。
 
 ## 5. Deadline Slot 規則
 
-每個有時間事件的節點一個固定 slot：deadline（絕對 cycle）+ 優先序。
-Scheduler 快取最近的 deadline，CPU 跑到該時刻為止不碰 scheduler；
-到期時線性掃 slot 陣列（個位數），依固定優先序執行到期節點，
-再算下一個最近 deadline。寫入路徑若改變某 slot，
+Slot 以**事件來源**為單位，不是 node 為單位：
+每個固定事件來源一個 slot（deadline 絕對 cycle + 優先序），
+一個 node 可以擁有多個 slot——例如 Audio 有 sample 與
+frame sequencer 兩個來源，Display 有 HBlank 與 VBlank 兩個來源，
+Timers 每個 timer 各一個 overflow 來源。
+
+Scheduler 取全域最近的 deadline，快取之，CPU 跑到該時刻為止
+不碰 scheduler；到期時線性掃 slot 陣列（來源固定、個位數到十幾格），
+把到期來源所屬的 node 標 dirty，走第 9 節同一條掃描路徑——
+同一時間多個來源到期、或同 node 多個 slot 同時到期，
+dirty 合併成一次 update。Node update 後重算自己擁有的所有 slot，
+再算下一個全域最近 deadline。寫入路徑若改變某 slot，
 用比較更新快取最小值，不全表重掃。
+
+不需要 event queue：事件來源固定且可枚舉，slot 陣列就是全部。
+Queue 只在事件來源動態、數量不定且大量時才需要，
+那不是本 scheduler 的形狀。
 
 防重複觸發四條：
 
-1. **先清 slot 再叫 callback**：執行前把該 slot deadline 設為無限遠，
-   callback 自己寫入下一個。忘記寫的結果是該事件停用，
+1. **先清 slot 再 update**：到期處理前把該 slot deadline 設為無限遠，
+   node update 後重算自己所有 slot 時寫入下一個。
+   忘記寫的結果是該事件來源停用，
    不是無限重觸發——失敗模式要選安全的。
 2. **新 deadline 嚴格在未來**：`deadline > now`，違反 assert。
 3. **週期事件用舊 deadline + period**，不用 now + period，
