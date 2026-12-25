@@ -881,8 +881,11 @@ void GbaSystem::write8Impl(uint32_t address, uint8_t value) {
         }
         io_[address - 0x04000000] = value;
         if (dmaActive_)
+            // Frequency only: the target device varies (Serial/Audio/
+            // Timers/Display/...), so lighting a fixed node would
+            // distort the dirty distribution. NodeCount = no node lit.
             EventCounters::guard(EventCounters::EdgeDmaWriteToIo, true,
-                                 EventCounters::NodeSerial);
+                                 EventCounters::NodeCount);
         if (!dmaActive_) {
             for (unsigned channel = 0; channel < 4; ++channel) {
                 const uint32_t controlHighByte =
@@ -891,7 +894,7 @@ void GbaSystem::write8Impl(uint32_t address, uint8_t value) {
                     EventCounters::guard(
                         EventCounters::EdgeCpuWriteToDma,
                         (value & 0x80) != 0 &&
-                            ((read16(0x040000B0 + channel * 12 + 10) >> 12) & 3) == 0,
+                            ((loadIo16(0x040000B0 + channel * 12 + 10) >> 12) & 3) == 0,
                         EventCounters::NodeDma);
                     dmaInitialized_[channel] = false;
                     triggerDma(channel, 0);
@@ -3042,7 +3045,7 @@ void GbaSystem::tick(uint32_t cycles) {
             if (line < SCREEN_HEIGHT) {
                 for (unsigned channel = 0; channel < 4; ++channel) {
                     const uint16_t dmaControl =
-                        read16(0x040000B0 + channel * 12 + 10);
+                        loadIo16(0x040000B0 + channel * 12 + 10);
                     EventCounters::guard(EventCounters::EdgeDisplayToDma,
                         (dmaControl & 0x8000) != 0 &&
                             ((dmaControl >> 12) & 3) == 2,
@@ -3050,7 +3053,7 @@ void GbaSystem::tick(uint32_t cycles) {
                     triggerDma(channel, 2);
                 }
                 EventCounters::guard(EventCounters::EdgeDisplayToIrq,
-                    (read16(REG_DISPSTAT) & (1u << 4)) != 0,
+                    (loadIo16(REG_DISPSTAT) & (1u << 4)) != 0,
                     EventCounters::NodeIrq);
                 if ((read16(REG_DISPSTAT) & (1u << 4)) != 0)
                     requestInterrupt(IRQ_HBLANK);
@@ -3064,13 +3067,13 @@ void GbaSystem::tick(uint32_t cycles) {
             // A frontend run can end mid-scanout while waiting for a link peer.
             completedFrameBuffer_ = frameBuffer_;
             EventCounters::guard(EventCounters::EdgeDisplayToIrq,
-                (read16(REG_DISPSTAT) & (1u << 3)) != 0,
+                (loadIo16(REG_DISPSTAT) & (1u << 3)) != 0,
                 EventCounters::NodeIrq);
             if ((read16(REG_DISPSTAT) & (1u << 3)) != 0)
                 requestInterrupt(IRQ_VBLANK);
             for (unsigned channel = 0; channel < 4; ++channel) {
                 const uint16_t dmaControl =
-                    read16(0x040000B0 + channel * 12 + 10);
+                    loadIo16(0x040000B0 + channel * 12 + 10);
                 EventCounters::guard(EventCounters::EdgeDisplayToDma,
                     (dmaControl & 0x8000) != 0 &&
                         ((dmaControl >> 12) & 3) == 1,
@@ -3079,8 +3082,8 @@ void GbaSystem::tick(uint32_t cycles) {
             }
         }
         EventCounters::guard(EventCounters::EdgeDisplayToIrq,
-            nextLine == static_cast<uint8_t>(read16(REG_DISPSTAT) >> 8) &&
-                (read16(REG_DISPSTAT) & (1u << 5)) != 0,
+            nextLine == static_cast<uint8_t>(loadIo16(REG_DISPSTAT) >> 8) &&
+                (loadIo16(REG_DISPSTAT) & (1u << 5)) != 0,
             EventCounters::NodeIrq);
         if (nextLine == static_cast<uint8_t>(read16(REG_DISPSTAT) >> 8) &&
             (read16(REG_DISPSTAT) & (1u << 5)) != 0)
