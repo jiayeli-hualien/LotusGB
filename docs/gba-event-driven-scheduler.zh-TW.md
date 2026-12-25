@@ -1,13 +1,28 @@
 # LotusGBA Event-Driven Scheduler 規格書
 
-狀態：2026-12-25 設計定案，實作細節待盤點。實作未授權；本文件只定設計與驗收標準，
-deadline batching 實作另案進行。
+狀態：2026-12-25 設計定案；deadline batching 子集已實作並 merge 進 dev
+（PR #48，2026-12-26），完整 dirty-mask 分派未實作（見下方對照表）。
+本文件保留完整設計作為目標形狀，實作進度以對照表為準。
 盤點來源：2026-12-25 對 `gba_system.cpp` tick/write 路徑的盤點；
 RFU 一節依 PR #41 merge 後（dev，AsyncAdapter 為唯一 completion mode）
 的 code 現況撰寫。
 
 目標：在能滿足 ROM 執行需求（可觀察行為與既有 tick 等價）的限制下，
 改善效能。等價是限制、效能是目標，順序不顛倒。
+
+已實作／未實作對照（2026-12-26）：
+
+| 項目 | 狀態 |
+| --- | --- |
+| Deadline slots（8 格：display 邊界、timer 0–3 overflow、serial 完成 ×2、audio frame-sequencer edge）決定何時呼叫未改動的 `tick()` | 已實作（PR #48） |
+| 可觀察 bus access（IO／palette／VRAM／OAM／EEPROM／save／RTC GPIO）前 flush | 已實作 |
+| Flush 後才標 scheduler dirty（deadline cache 失效順序）＋ timer 啟用回歸測試 | 已實作 |
+| Kill switch `LOTUSGBA_DISABLE_EVENT_SCHEDULER=1` | 已實作 |
+| Link／remote 啟用時退回逐指令 cadence（比規格嚴格，link 尚無 scheduler 收益） | 已實作 |
+| Per-node dirty mask 掃描分派、delta 輪次、neighbors 傳播 | 未實作；量測顯示 tick 檢查已非大頭，收益上限低，待 perf 證據再議 |
+| Audio sample slot | 未實作；audio 只有 frame-sequencer edge 一格 |
+| Halt fast-forward 吸收進 scheduler | 未實作；仍為獨立路徑 |
+| 定向時序測試五項 | 已做 timer 啟用一項，其餘未做 |
 
 **結論先行**：子系統只在 deadline 到期
 或被點亮（dirty）時醒來，CPU 一次跑到最近的 deadline；
@@ -41,11 +56,12 @@ link checkpoint 語意，只跳過等待，不改行為。
   halt 佔比 0%（busy-wait polling），即全套檢查約 114k 次／幀；
   Display 邊界 228 次／幀；Galaxy A15 約 23–29 FPS，
   同機 mGBA 60 FPS。真事件頻率比檢查頻率低約兩個數量級。
-- **預期落點（推估，未量測）**：deadline batching 推估省 15–30%
-  時間。A15 由 23–29 FPS 到 60 FPS 需 frame time 降約 52–62%，
-  單靠這一改造到不了滿速；目標是消除逐指令檢查浪費，
-  是否達滿速待量測，不預先宣稱，後續仍可能需要
-  renderer／audio／CPU 路徑的改造。
+- **實測落點（2026-12-26）**：deadline batching 子集在 VM2
+  Emerald 站立＋移動場景省約 44% 時間（比例，非絕對 FPS）；
+  Galaxy A15 人工驗證 40–60 FPS（戰鬥約 55 FPS、不觸控約 42 FPS，
+  間歇掉幀／破音仍在，疑似省電降頻、未量測證實）。
+  尚未穩定滿速 60 FPS，後續仍需 renderer／CPU／bus 路徑的改造；
+  連線場景尚無 scheduler 收益（link 退回逐指令 cadence）。
 
 能省的例子（點亮數為推估，未量測）：
 

@@ -237,7 +237,7 @@ uint32_t GbaSystem::endCpuStep(uint32_t baseCycles) {
     return cycles;
 }
 
-uint32_t GbaSystem::gamePakAccessCycles(unsigned region,
+inline uint32_t GbaSystem::gamePakAccessCycles(unsigned region,
                                        bool sequential) const {
     const uint16_t waitcnt = static_cast<uint16_t>(
         io_[REG_WAITCNT - 0x04000000] |
@@ -260,9 +260,33 @@ uint32_t GbaSystem::gamePakAccessCycles(unsigned region,
     return BUS_CYCLE + waitCycles;
 }
 
-void GbaSystem::recordCpuBusAccess(uint32_t address, unsigned width) const {
+inline void GbaSystem::recordCpuBusAccess(uint32_t address,
+                                          unsigned width) const {
     if (!cpuStepActive_)
         return;
+
+    // Fast path: GamePak ROM halfword/byte access, the common case.
+    // Bookkeeping is identical to the generic transaction loop below:
+    // first access in a step charges accessCycles-1, later ones charge
+    // the full accessCycles, and the last-access record feeds the
+    // sequential-access detection of the next transaction.
+    if (address >= 0x08000000 && address < 0x0E000000 && width != 4) {
+        const uint32_t transactionAddress = address & ~uint32_t{1};
+        const unsigned region = (transactionAddress >> 25) & 3;
+        const bool sequential = lastGamePakAccessValid_ &&
+            lastGamePakAccessRegion_ == region &&
+            lastGamePakAccessAddress_ + lastGamePakAccessWidth_ ==
+                transactionAddress;
+        const uint32_t accessCycles = gamePakAccessCycles(region, sequential);
+        cpuStepWaitCycles_ += cpuStepFirstBusAccess_ ? accessCycles - 1
+                                                     : accessCycles;
+        cpuStepFirstBusAccess_ = false;
+        lastGamePakAccessValid_ = true;
+        lastGamePakAccessAddress_ = transactionAddress;
+        lastGamePakAccessWidth_ = 2;
+        lastGamePakAccessRegion_ = region;
+        return;
+    }
 
     const bool gamePakRom = address >= 0x08000000 && address < 0x0E000000;
     const bool gamePakRam = address >= FLASH_BASE &&
@@ -300,17 +324,14 @@ void GbaSystem::recordCpuBusAccess(uint32_t address, unsigned width) const {
     }
 
     const uint32_t firstHalfword = address & ~uint32_t{1};
-    const unsigned halfwords = width == 4 ? 2 : 1;
-    for (unsigned halfword = 0; halfword < halfwords; ++halfword) {
+    for (unsigned halfword = 0; halfword < 2; ++halfword) {
         const uint32_t transactionAddress = firstHalfword + halfword * 2;
         const unsigned region = (transactionAddress >> 25) & 3;
         recordTransaction(transactionAddress, 2, region);
     }
 }
-
 void GbaSystem::reset() {
     pendingTickCycles_ = 0;
-    dirtyMask_ = 0;
     deadlineCacheValid_ = false;
     schedulerDirty_ = true;
     const bool wasMultiplayer = inMultiplayerMode();
@@ -4245,7 +4266,6 @@ void GbaSystem::flushPendingTick() const {
     flushingTick_ = true;
     const_cast<GbaSystem *>(this)->tick(cycles);
     flushingTick_ = false;
-    dirtyMask_ = 0;
     recomputeDeadlines(0);
 }
 
@@ -4275,12 +4295,11 @@ void GbaSystem::maybeFlushBeforeBusAccess(uint32_t address,
 
 void GbaSystem::schedulerFrameBoundaryCheck() const {
     // Development full check at the frame boundary: nothing may still be
-    // deferred, no node may remain dirty, and the deadline cache must
-    // match a fresh linear scan of the slots.
+    // deferred, and the deadline cache must match a fresh linear scan of
+    // the slots.
     flushPendingTick();
 #ifndef NDEBUG
     assert(pendingTickCycles_ == 0);
-    assert(dirtyMask_ == 0);
     uint32_t nearest = SCHED_NO_DEADLINE;
     for (size_t slot = 0; slot < SCHED_SLOT_COUNT; ++slot)
         nearest = std::min(nearest, deadlineSlots_[slot]);
@@ -4334,15 +4353,8 @@ Arm7Tdmi::StepResult GbaSystem::stepCpu() {
             if (schedulerDirty_)
                 recomputeDeadlines(pendingTickCycles_);
             if (pendingTickCycles_ >= cyclesUntilEvent_) {
-                // Nearest deadline reached: light its node and run tick()
-                // in the original order before the next instruction.
-                static constexpr SchedNode SLOT_NODES[SCHED_SLOT_COUNT] = {
-                    SchedNode::Display, SchedNode::Timers, SchedNode::Timers,
-                    SchedNode::Timers, SchedNode::Timers, SchedNode::Serial,
-                    SchedNode::Serial, SchedNode::Audio};
-                if (cachedDeadlineSlot_ >= 0)
-                    dirtyMask_ |= schedBit(
-                        SLOT_NODES[static_cast<size_t>(cachedDeadlineSlot_)]);
+                // Nearest deadline reached: run tick() in the original
+                // order before the next instruction.
                 flushPendingTick();
             }
         }
@@ -4373,8 +4385,17 @@ GbaSystem::FrameResult GbaSystem::runFrame() {
             remoteFrameStalled_ = true;
             return {true, elapsed};
         }
-        beginRemoteMultiplayerTransfer();
-        applyPendingRemoteWord();
+        // Early-out: with no remote session these checks are no-ops every
+        // instruction (applyPendingRemoteWord and shouldPaceRemoteFrame
+        // both require remoteLinkEnabled_). Pending starts are kept
+        // across disconnect, so a non-empty queue still runs the checks
+        // exactly as before.
+        const bool remoteChecksActive =
+            remoteLinkEnabled_ || !remotePendingStarts_.empty();
+        if (remoteChecksActive) {
+            beginRemoteMultiplayerTransfer();
+            applyPendingRemoteWord();
+        }
 
         // Do not let guest code run past a completed local SIO clock while
         // the remote word is still in transit unless the frame-credit window
@@ -4423,7 +4444,7 @@ GbaSystem::FrameResult GbaSystem::runFrame() {
                 return {true, elapsed};
             }
         }
-        if (shouldPaceRemoteFrame()) {
+        if (remoteChecksActive && shouldPaceRemoteFrame()) {
             remoteFrameStalled_ = true;
             return {true, elapsed};
         }
