@@ -22,6 +22,8 @@ public:
 
     void reset();
     void advanceCycles(uint32_t gbaCycles);
+    // Cycles until the next frame-sequencer divider edge (>= 1).
+    uint32_t cyclesUntilFrameSequencerEdge() const;
     bool handlesRegister(uint32_t address) const;
     uint8_t readRegister(uint32_t address);
     bool writeRegister(uint32_t address, uint8_t value);

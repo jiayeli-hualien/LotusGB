@@ -4271,6 +4271,55 @@ void GbaSystem::initializeScanlineOam() {
     }
 }
 
+// Cycles a halted CPU may advance in one tick() without changing any
+// observable behavior versus stepping one cycle at a time. The segment
+// stops one cycle before the nearest subsystem event (display boundary,
+// timer overflow, serial completion, audio frame-sequencer edge), so no
+// event fires inside it: timers only count, serial only counts down, the
+// PSG advances per cycle internally with a constant Direct Sound sample,
+// and display status is derived from frameCycle_. The event cycle itself
+// still runs through the ordinary one-cycle path, preserving tick order,
+// wake-mask checks and DMA/IRQ timing exactly.
+uint32_t GbaSystem::haltFastForwardCycles() const {
+    const uint32_t lineCycle = frameCycle_ % CYCLES_PER_SCANLINE;
+    uint32_t nearest = lineCycle < HDRAW_CYCLES
+        ? HDRAW_CYCLES - lineCycle
+        : CYCLES_PER_SCANLINE - lineCycle;
+
+    constexpr uint32_t PRESCALERS[] = {1, 64, 256, 1024};
+    for (unsigned timer = 0; timer < 4; ++timer) {
+        const uint16_t control = loadIo16(TIMER_BASE + timer * 4 + 2);
+        if ((control & 0x0080) == 0 ||
+            (timer != 0 && (control & 0x0004) != 0))
+            continue;
+        const uint64_t ticksUntilOverflow = 0x10000u - timerCounter_[timer];
+        const uint64_t cycles = ticksUntilOverflow * PRESCALERS[control & 3] -
+            timerPrescalerCycles_[timer];
+        if (cycles < nearest)
+            nearest = static_cast<uint32_t>(cycles);
+    }
+    if (multiplayerBusy_ && multiplayerCycles_ != 0 &&
+        multiplayerCycles_ < nearest)
+        nearest = multiplayerCycles_;
+    if (normalSerialBusy_ && normalSerialCycles_ != 0 &&
+        normalSerialCycles_ < nearest)
+        nearest = normalSerialCycles_;
+    const uint32_t audioEdge = audio_.cyclesUntilFrameSequencerEdge();
+    if (audioEdge < nearest)
+        nearest = audioEdge;
+
+    uint32_t jump = nearest > 1 ? nearest - 1 : 1;
+    // Do not overshoot the frontend frame boundary: runFrame accounting
+    // discards overshoot, which would drift guest time and audio sample
+    // counts versus one-cycle stepping.
+    const uint32_t frameRemaining = remoteFrameCycles_ < CYCLES_PER_FRAME
+        ? CYCLES_PER_FRAME - remoteFrameCycles_
+        : 1;
+    if (jump > frameRemaining)
+        jump = frameRemaining;
+    return jump;
+}
+
 Arm7Tdmi::StepResult GbaSystem::stepCpu() {
     // These internal checks read the stored registers without a CPU bus access.
     const uint16_t flags = loadIo16(REG_IF) & 0x3FFF;
@@ -4284,6 +4333,17 @@ Arm7Tdmi::StepResult GbaSystem::stepCpu() {
         } else {
             cpu_.enterIrqVector();
         }
+    }
+    // Halt fast-forward: skip the event-free waiting stretch in one tick.
+    // Disabled while any link transport is active so network polling,
+    // remote stall checkpoints and linked-frame interleaving keep their
+    // exact one-cycle cadence.
+    if (cpu_.halted() && cpu_.fault().empty() && !linkPeer_ &&
+        !remoteLinkEnabled_ && !remoteRfuEnabled_) {
+        const uint32_t cycles = haltFastForwardCycles();
+        tick(cycles);
+        emulatedCycles_ += cycles;
+        return {true, cycles};
     }
     const Arm7Tdmi::StepResult result = cpu_.step(*this);
     if (result.success) {

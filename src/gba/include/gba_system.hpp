@@ -366,6 +366,7 @@ private:
                                  unsigned priority,
                                  unsigned object, bool semiTransparent);
     void tick(uint32_t cycles);
+    uint32_t haltFastForwardCycles() const;
     void tickTimers(uint32_t cycles);
     void incrementTimer(unsigned timer, uint32_t ticks);
     void updateDisplayStatus();
