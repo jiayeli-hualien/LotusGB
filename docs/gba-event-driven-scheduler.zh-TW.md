@@ -12,7 +12,9 @@ RFU 一節依 PR #41 merge 後（dev，AsyncAdapter 為唯一 completion mode）
 **結論先行**：子系統只在 deadline 到期
 或被點亮（dirty）時醒來，CPU 一次跑到最近的 deadline；
 段內即時影響傳播到穩定（delta cycle），延遲影響登記 deadline
-進下一段。機制只有兩個：current dirty mask + future deadline slots，
+進下一段；但 delta cycle 只適用於同時間可重算的純狀態邊，
+必須遵守原始 tick 時間邊界的邊不得靠 delta 輪次提前或延後
+（第 2 節逐邊分類、第 3 節等價條件）。機制只有兩個：current dirty mask + future deadline slots，
 不用 event queue。這是等價性改造：保留現行 tick 順序與
 link checkpoint 語意，只跳過等待，不改行為。
 
@@ -154,6 +156,28 @@ checkpoint 路徑（第 7 節），不佔 mask bit。
 條件已消失，結果不等價；狀態型收集後處理與當場處理等價，
 所以才准收集。
 
+第三個分類是**時間邊界類別**，與前兩者正交，逐邊標在下表
+「時間邊界」欄。它回答的不是能否合併，而是副作用發生的
+相對時刻能否移動：
+
+- **純狀態（可同段重算）**：目標更新是目前狀態的純函數，
+  且輪次之間沒有觀察者（CPU 指令、DMA 同步鏈、bus read）
+  會看到中間值。此類邊才准進 delta cycle 輪次：
+  同段多跑一輪、或合併成一輪，最終狀態相同即等價。
+  現行邊中只有 IF bit 設定與 IF & IE 評估屬此類，
+  且其可見性邊界另由 IRQ → CPU 延遲邊守住（下一指令邊界）。
+- **tick 邊界（不可移動）**：副作用必須發生在現行 `tick()`
+  內部順序與指令邊界的原相對位置（第 6 節），
+  不得因 delta 輪次提前到觀察者之前、或延後到觀察者之後。
+  此類邊只能二選一：留在原觸發點同步執行（同步寫入鏈），
+  或以 deadline 切段、依第 6 節 tick 順序在該段處理。
+  Dirty 合併與掃描順序本身**不構成**此類邊的等價證明。
+
+因此等價主張必須逐邊成立：每條邊在下表標明時間邊界類別，
+純狀態邊證明「無觀察者看到中間值」，tick 邊界邊證明
+「處理點相對 tick 順序與指令邊界不變」。未標明或未證明的邊
+一律當 tick 邊界邊處理，不得進 delta 輪次。
+
 模型：事件先發生在來源，來源檢查守衛條件，成立才點亮目標
 dirty；dirty 是通知手段，不是事件本身。
 
@@ -162,24 +186,24 @@ dirty；dirty 是通知手段，不是事件本身。
 名詞定義：flush 指在顯示相關寫入生效前，先把目前 scanline
 已累積的像素渲染到該寫入時刻；checkpoint／pump／stall 見第 7 節定義。
 
-| 來源 | 事件 | 守衛條件 | 目標 | 即時/延遲 | 邊類型 |
-|---|---|---|---|---|---|
-| Display | HBlank／VBlank | timing=2（HBlank）／timing=1（VBlank） | DMA | 即時（0 邊） | 瞬態型 |
-| Display | HBlank／VBlank／VCount | 對應 enable | IRQ | 即時（0 邊） | 狀態型 |
-| Timers | overflow | 為 sound timer | Audio（FIFO pop） | 即時（0 邊） | 瞬態型（計數） |
-| Timers | overflow | IRQ bit 設定 | IRQ | 即時（0 邊） | 狀態型 |
-| Timer n | overflow | cascade 且 enable | Timer n+1 | node 內部 | 瞬態型（計數） |
-| Audio | FIFO 水位下降 | FIFO ≤16 | DMA（refill 請求） | 即時（0 邊） | 狀態型 |
-| Serial | 傳輸完成 | SIO_IRQ_ENABLE | IRQ | 即時（0 邊） | 狀態型 |
-| DMA | 寫 VRAM/palette/OAM/IO（0x04000000–0x04000056） | —（flush） | Display | 即時（同步寫入鏈） | 瞬態型 |
-| DMA | 寫 IO | —（走一般寫入路徑） | Serial/Audio/Timers | 即時（同步寫入鏈） | 瞬態型 |
-| CPU（bus write） | 寫入顯示相關位址 | flush 條件成立 | Display | 即時（0 邊） | 瞬態型 |
-| CPU（bus write） | control 高 byte 寫入 | timing=0（立即） | DMA | 即時（0 邊） | 瞬態型 |
-| CPU（bus write） | enable 上升緣／prescaler 變更 | —（reload／清累積） | Timers | 即時（0 邊） | 瞬態型 |
-| CPU（bus write） | SIOCNT/RCNT 寫入 | 啟動／中止／模式切換 | Serial | 即時（0 邊） | 瞬態型 |
-| CPU（bus write） | FIFO/register 寫入、reset | — | Audio | 即時（0 邊） | 瞬態型 |
-| IRQ | IF 更新 | IF & IE 成立 | CPU | 延遲（1 邊，下一指令邊界） | 狀態型 |
-| Link peer/remote | 外部封包到達 | — | Serial | Checkpoint（第 7 節） | 狀態型 |
+| 來源 | 事件 | 守衛條件 | 目標 | 即時/延遲 | 邊類型 | 時間邊界 |
+|---|---|---|---|---|---|---|
+| Display | HBlank／VBlank | timing=2（HBlank）／timing=1（VBlank） | DMA | 即時（0 邊） | 瞬態型 | tick 邊界（display 迴圈內同步觸發） |
+| Display | HBlank／VBlank／VCount | 對應 enable | IRQ | 即時（0 邊） | 狀態型 | 純狀態（設 IF bit） |
+| Timers | overflow | 為 sound timer | Audio（FIFO pop） | 即時（0 邊） | 瞬態型（計數） | tick 邊界（`incrementTimer` 內同步、次數算完） |
+| Timers | overflow | IRQ bit 設定 | IRQ | 即時（0 邊） | 狀態型 | 純狀態（設 IF bit） |
+| Timer n | overflow | cascade 且 enable | Timer n+1 | node 內部 | 瞬態型（計數） | tick 邊界（node 內部遞迴） |
+| Audio | FIFO 水位下降 | FIFO ≤16 | DMA（refill 請求） | 即時（0 邊） | 狀態型 | tick 邊界（overflow 當下同步請求 DMA，延後會改 FIFO/DMA 相對時刻） |
+| Serial | 傳輸完成 | SIO_IRQ_ENABLE | IRQ | 即時（0 邊） | 狀態型 | 純狀態（設 IF bit） |
+| DMA | 寫 VRAM/palette/OAM/IO（0x04000000–0x04000056） | —（flush） | Display | 即時（同步寫入鏈） | 瞬態型 | tick 邊界（同步寫入鏈） |
+| DMA | 寫 IO | —（走一般寫入路徑） | Serial/Audio/Timers | 即時（同步寫入鏈） | 瞬態型 | tick 邊界（同步寫入鏈） |
+| CPU（bus write） | 寫入顯示相關位址 | flush 條件成立 | Display | 即時（0 邊） | 瞬態型 | tick 邊界（指令內同步，先於該指令的 `tick(cycles)`） |
+| CPU（bus write） | control 高 byte 寫入 | timing=0（立即） | DMA | 即時（0 邊） | 瞬態型 | tick 邊界（指令內同步） |
+| CPU（bus write） | enable 上升緣／prescaler 變更 | —（reload／清累積） | Timers | 即時（0 邊） | 瞬態型 | tick 邊界（指令內同步） |
+| CPU（bus write） | SIOCNT/RCNT 寫入 | 啟動／中止／模式切換 | Serial | 即時（0 邊） | 瞬態型 | tick 邊界（指令內同步） |
+| CPU（bus write） | FIFO/register 寫入、reset | — | Audio | 即時（0 邊） | 瞬態型 | tick 邊界（指令內同步） |
+| IRQ | IF 更新 | IF & IE 成立 | CPU | 延遲（1 邊，下一指令邊界） | 狀態型 | 純狀態評估；可見性邊界在下一指令（`stepCpu()` 開頭檢查） |
+| Link peer/remote | 外部封包到達 | — | Serial | Checkpoint（第 7 節） | 狀態型 | tick 邊界（checkpoint，不得跨越） |
 
 Timer cascade 特別說明：四個 timer 同屬 Timers 一個 node，
 cascade 是 node 內部連鎖，不走 dirty 通知，overflow 同一時刻
@@ -242,7 +266,23 @@ VHDL/SystemVerilog 的 delta cycle，分層求值 stratified evaluation。）
 
 - **0 邊（即時）**：同段傳播。來源更新後立刻點亮目標，
   目標在本段依 tick 順序被掃到時處理，直到沒有新點亮。
-  例：timer overflow → audio FIFO pop。
+  例：timer overflow → audio FIFO pop。此例是 tick 邊界邊，
+  現行實作在 `incrementTimer` 內同步完成；scheduler 化後
+  必須維持該處理點，不得改成自由 delta 輪次延後處理。
+
+Delta cycle 等價的成立條件（缺一不可）：
+
+1. 進輪次的邊全是純狀態邊（第 2 節時間邊界欄），或已逐邊
+   證明提前／延後一輪無觀察者能分辨。
+2. 輪次之間不執行 CPU 指令、DMA 同步鏈與 bus read；
+   段結束前最終狀態與現行 `tick()` 結束時相同，
+   下一條指令看到的狀態因此相同。
+3. Tick 邊界邊不進輪次：同步執行，或在 deadline 段內
+   依第 6 節順序處理（第 6 節 batching 基本單位）。
+
+不滿足時，下一輪立即處理與現行 tick 下一 cycle 處理
+**不等價**：副作用可能提前到本應先發生的觀察之前。
+此時該邊降為延遲邊或同步鏈，不宣稱 delta 等價。
 - **1 邊（延遲）**：不進本段。目標只登記 deadline，
   時間推進到該邊界或 deadline 時才醒來。
   例：IRQ → CPU 等下一指令邊界；display 等下一個 960/1232 邊界。
@@ -310,7 +350,27 @@ Scheduler 快取全域最近 deadline，CPU 跑到該時刻不碰 scheduler；
 走第 5 節同一條掃描路徑；同時間多來源到期、或同 node 多 slot
 同時到期，合併成一次 update。Node update 後重算自己所有 slot，
 再算下一個全域最近 deadline。寫入路徑改變某 slot 時
-只與快取比一次、較近才更新，不全表重掃。
+只與快取比一次、較近才更新，不全表重掃——但此捷徑只在
+快取仍有效時成立，失效規則如下。
+
+**最近 deadline 快取失效規則**：快取保存（deadline、來源 id），
+不變條件是「快取有效時，其值等於全部 slot 的最小值」。
+只做「較近才更新」會在最近 slot 被取消或延後時留下過期最小值，
+因此：
+
+- 覆寫／取消的 slot **不是**快取來源：新值較近才更新快取，
+  較遠或取消不影響快取。
+- 覆寫／取消的 slot **就是**快取來源：新值等於快取則不變；
+  新值較近則更新；新值較遠或取消（設無限遠）則**標記快取失效**，
+  不得保留舊值當作下一個 wakeup 時刻。
+- 第 4 節防重複觸發規則 1（到期先清 slot）、node update 後
+  重算 slot、savestate 載入與 reset，凡動到快取來源 slot
+  都走同一條失效規則。
+- 快取失效後，下次查詢最近 deadline 前先線性掃全部 slot 重算
+  （十幾格，只在事件點或寫入切分點發生），重算後恢復不變條件。
+  不得用失效中的快取決定 CPU 跳躍長度。
+- Development build assert：快取有效 ⇒ 快取值 == min(slot)，
+  且快取來源的 slot 值等於快取值。
 不用 priority queue：十幾格線性掃描比 heap 的 log n 與配置便宜，
 覆寫即取消，不需 lazy deletion；掃描只在事件點發生，
 （scanline／audio sample 頻率），不是 cycle 頻率。
@@ -405,14 +465,20 @@ while dirty != 0:
 保證迴圈不繞圈。
 
 **菱形傳播**（A→B、A→C、B→C）依掃描順序分兩種，
-都與現行 tick 等價，順序決定語意：
+等價性取決於 C 的時間邊界類別（第 2 節），不是順序本身：
 
 - 順序 A→B→C：B 再點亮 C 時 C 本來就亮，合併一次；
   掃到 C 同時看到 A 與 B 效果，只做一遍。
+  C 是純狀態邊時等價；C 是 tick 邊界邊時，須另外證明
+  現行 tick 中 C 的處理點本來就在 A、B 效果都成立之後，
+  否則合併會讓 C 提前看到 B 的效果。
 - 順序 A→C→B：C 先處理只看到 A，之後 B 點亮 C，
   C 進下一輪再處理；C 做兩遍，第二次看到 B。
-  與現行 tick 中 C 排在 B 前面、下一 cycle 再看到 B 的
-  可觀察結果等價，差別只在同段內完成。
+  C 是純狀態邊、且兩輪之間無觀察者時，與現行 tick 中
+  C 下一 cycle 再看到 B 的可觀察結果等價。
+  C 是 tick 邊界邊時不等價：第二遍把副作用提前到
+  原 tick 時間邊界之前，必須改走同步鏈、延遲邊，
+  或把段切在原 tick 邊界處分開處理。
 
 分派與守衛：
 
@@ -447,6 +513,42 @@ display 邊界後處理；多 cycle 指令跨過 HBlank 時，
 timer/audio 整段推進發生在 HBlank DMA 之前。
 現行順序就是掃描序的前段（第 5 節）：較早節點更新對較晚節點
 同輪可見，反向點亮進下一輪（第 3、5 節回邊規則）。
+
+**Batching 基本單位**：等價單位是一次 `stepCpu()` 迭代——
+IRQ 檢查、指令執行（bus 寫入同步發生）、`tick(result.cycles)`。
+Deadline batching 把多個迭代合成一段執行，但段的處理
+必須能還原成原迭代序列的可觀察結果；固定掃描順序只是
+其中一條，不足以單獨保證跨邊界等價。規則如下：
+
+1. **指令內 span 不拆**：一條多 cycle 指令的 `tick(cycles)`
+   是原子順序單位。即使 span 內同時跨過 timer overflow 與
+   HBlank 邊界，也維持現行非時間序：serial、audio、timers
+   整段先推進，display 邊界後處理。Scheduler 不得在 span 內
+   依真實 deadline 先後重排（那是改行為，不是等價改造）。
+   Deadline 切段只能切在指令邊界（第 8 節）。
+2. **跨指令 span 要切在順序會變的邊界**：`tick(a+b)` 一般
+   不等於 `tick(a)` 後 `tick(b)`。例：前一指令跨 HBlank、
+   後一指令 timer overflow，逐指令順序是 HBlank DMA 先；
+   合成一段整段推進則 timers 先、display 後，順序反轉。
+   因此段不得跨越「會改變 tick 內相對順序的事件組合」：
+   段內只要同時含 serial/audio/timer 事件與 display 邊界，
+   就必須在最早的該類邊界所屬指令邊界切段，
+   每個子段依上述 tick 順序處理，再繼續下一子段。
+   實作上即 deadline 取全部來源最小值、段在最近 deadline
+   的指令邊界結束，不跨過它去合併後面的事件。
+3. **Bulk advance 需逐子系統證明 chunk 不變性**：
+   子系統以整段 cycles 一次推進，必須證明與逐指令
+   `tick(cycles_i)` 序列結果相同，含餘數與相位：
+   RTC 累加、serial 倒數與完成、audio sample 相位與
+   frame sequencer、timer prescaler 餘數與 overflow 次數／
+   cascade／sound DMA 觸發點、display 邊界迴圈。
+   未證明的子系統，其 deadline 就是切段點，不 bulk 跨過。
+4. **Bus read 是觀察點**：CPU 讀取時間相關暫存器
+   （DISPSTAT、VCOUNT、IF、timer counter 等）時，
+   讀到的值必須是該指令時刻的值。實作二選一：
+   讀取時由起始時間推導（第 2 節右欄），或在該指令前切段
+   先把子系統推進到該時刻。不得讓 batching 使讀值變舊。
+   DMA 同步鏈內的讀取同理，以其觸發點時刻為準。
 
 共享狀態：`io_[0x400]` 被多節點改寫（IF、DISPSTAT、VCOUNT、timer control），
 dirty 化前需定義每欄位 owner：誰寫、誰讀、寫入是否點亮讀者。
@@ -517,6 +619,12 @@ Link 路徑等價性由交換矩陣驗證（第 9 節第 3 項），不以 deadl
   IRQ 檢查時機維持下一指令邊界（第 6 節）。
 - Input 取樣時機必須固定在既有時刻，不得隨跳躍長度漂移，
   否則同一輸入序列的 replay 結果會不一致。
+- Tick 邊界邊（第 2 節時間邊界欄）不得進 delta cycle 輪次
+  提前或延後處理；未分類或未證明的邊必須當 tick 邊界邊。
+- 段不得跨越會改變 tick 內相對順序的事件組合（第 6 節
+  batching 規則 2）；指令內 `tick(cycles)` span 不得拆分重排。
+- 最近 deadline 快取失效時（第 4 節），必須在下次查詢前
+  線性掃描重算，不得用過期快取決定跳躍長度。
 
 ## 9. 驗收：等價先驗證，效能再量測
 
@@ -536,6 +644,14 @@ Link 路徑等價性由交換矩陣驗證（第 9 節第 3 項），不以 deadl
 5. **Sanitizer 抽驗**：release 前以 UBSan+ASan build 跑測試套件
    與代表性場景，無報告。只涵蓋執行到的路徑，是抽驗不是驗證全部路徑。
 6. **CI 合成測試與既有測試套件**：`make test-gba` 全過，CI 各平台綠燈。
+7. **時序等價定向測試**（合成場景，逐項對照改造前行為）：
+   同一指令 span 內 timer overflow 與 HBlank 同時跨越
+   （維持 timers 先、display 後）；相鄰指令分別跨 HBlank 與
+   timer overflow（維持逐指令順序，不因 batching 反轉）；
+   菱形傳播中 C 為 tick 邊界邊時不提前處理；
+   batching 段內 bus read 時間相關暫存器讀值不變舊；
+   最近 deadline slot 被取消／延後後快取失效並重算，
+   不以過期時刻 wakeup。
 
 把關三層：CI 合成測試、frame 邊界全檢查 assert（第 4 項）抓漏邊、
 寶可夢交換矩陣守等價；表格漏了邊，assert 與矩陣抓到後回頭補表。
