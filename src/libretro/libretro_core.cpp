@@ -1,9 +1,10 @@
 #include "libretro.h"
 
-// Set by src/core_version.mk from the release tag; "dev" when a
+// Set by src/core_version.mk from the release tag; next release
+// version when a
 // build bypasses the Makefiles or has no release version.
 #ifndef LOTUS_CORE_VERSION
-#define LOTUS_CORE_VERSION "dev"
+#define LOTUS_CORE_VERSION "0.1.13"
 #endif
 
 #include <algorithm>
