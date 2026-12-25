@@ -35,6 +35,16 @@ dirty bit 就實現了 event-driven。Queue 適合事件來源動態、數量不
 9 個節點，約 18 條有向邊，平均出邊約 2。Graph 稀疏，
 dirty 傳播只走被點亮的子圖，不退化成全檢查。
 
+Node 是子系統**類型**，不是個體：個體在 node 內部——
+Timers node 含 4 個 timer 個體，DMA node 含 4 個 channel。
+同類型個體間的連鎖（timer cascade）因此是 node 內部事務，
+不算 graph 的邊（第 2 節鄰接表標「node 內部」）。
+分組理由：同類型個體共用同一套 update 邏輯與 tick 順序位置，
+拆成獨立 node 只會膨脹 mask 與掃描、還要處理個體間的
+合併次數問題，沒有收益。硬體暫存器與個體行為的細節
+查 Pan Docs 即可，本規格只寫我們的分組決策與理由，
+不重述硬體文件。
+
 | 節點 | 狀態 | 現行更新方式 | 可否讀取時推導 |
 |---|---|---|---|
 | CPU/IRQ | halted、喚醒 mask | 每指令 | 否 |
