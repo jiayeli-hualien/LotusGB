@@ -283,6 +283,9 @@ Delta cycle 等價的成立條件（缺一不可）：
 不滿足時，下一輪立即處理與現行 tick 下一 cycle 處理
 **不等價**：副作用可能提前到本應先發生的觀察之前。
 此時該邊降為延遲邊或同步鏈，不宣稱 delta 等價。
+換句話說，delta cycle 在本規格是限定語意：只描述純狀態邊的
+段內重算；事件本身依第 6 節沿用 halt fast-forward 的
+事件邊界策略處理，不靠輪次傳播取得等價。
 - **1 邊（延遲）**：不進本段。目標只登記 deadline，
   時間推進到該邊界或 deadline 時才醒來。
   例：IRQ → CPU 等下一指令邊界；display 等下一個 960/1232 邊界。
@@ -550,6 +553,33 @@ Deadline batching 把多個迭代合成一段執行，但段的處理
    先把子系統推進到該時刻。不得讓 batching 使讀值變舊。
    DMA 同步鏈內的讀取同理，以其觸發點時刻為準。
 
+**限定語意與實作策略**：本規格的等價主張只涵蓋上述限定語意，
+不宣稱任意 delta 輪次與任意 batching 都等價。實作策略沿用
+既有 halt fast-forward 的事件邊界作法，不另發明一套：
+跳躍只跨越無事件區間，停在最近事件前一 cycle
+（`haltFastForwardCycles()` 現行作法：最近 display 邊界、
+timer overflow、serial 完成、audio frame-sequencer edge
+取最小值減一），事件 cycle 本身走原路徑——
+`stepCpu()` 指令邊界檢查 IRQ、指令同步寫入、
+`tick(cycles)` 依原順序處理。Deadline slot 與 dirty mask
+的角色是算出「最近事件在哪、誰被點亮」，不是把事件處理
+搬進自由傳播輪次；純狀態邊（IF bit 等）才准在段內重算合併。
+
+不可延後、不可合併的同步副作用（現行 code 即同步鏈，
+scheduler 化後維持原觸發點與次數）：
+
+- Timer overflow → Audio FIFO pop → DMA refill 請求
+  （`incrementTimer` → `audio_.onTimerOverflow` →
+  `requestSoundDma` → `triggerDma`，同一呼叫堆疊；
+  overflow 次數與 cascade 進位在此算完）。
+- Display 邊界 → HBlank/VBlank DMA（display 迴圈內同步觸發；
+  HBlank 先 DMA 後設 IRQ、VBlank 先設 IRQ 後 DMA，順序照現行）。
+- CPU/DMA bus write 的副作用（flush、DMA 啟動、timer reload、
+  serial 啟動、audio FIFO/register 寫入），在寫入當下完成。
+
+其餘未列明的副作用，實作前逐項對照 code 歸入純狀態或
+同步鏈；歸不進去的就切段走原路徑，不擴充本規格成硬體手冊。
+
 共享狀態：`io_[0x400]` 被多節點改寫（IF、DISPSTAT、VCOUNT、timer control），
 dirty 化前需定義每欄位 owner：誰寫、誰讀、寫入是否點亮讀者。
 `write16/32` 拆 byte/halfword 依序執行，副作用可能觸發兩次
@@ -580,9 +610,10 @@ TX/RX 獨立 stream：本機傳輸進入有界 transport 後即本地完成，
 不等待網路往返；對端封包之後獨立進入 RX。
 Link Cable remote 路徑同樣有 buffered protocol 與 stall checkpoint。
 
-- **Pump 時機**：`runFrame()` 內每幀最多 pump 8 次
-  （每 `CYCLES_PER_FRAME / 8` cycles 一次），RFU 與 Cable buffered
-  共用此節奏。Pump callback 可能執行中斷線並清除自己，
+- **Pump 時機**：`runFrame()` 內依每幀八等分排程 pump
+  （`nextNetworkPoll` 每 `CYCLES_PER_FRAME / 8` cycles 推進一格，
+  到點才 pump；stall 提前返回、額外 pump 點等使實際次數
+  不是固定 8 次），RFU 與 Cable buffered 共用此節奏。Pump callback 可能執行中斷線並清除自己，
   呼叫端必須先保存 callback、返回後重新檢查狀態。
 - **Stall checkpoint**：remote word 未到、buffered data block 未就緒、
   或 frame pacing 要求等待時，`runFrame()` 直接返回並標記 stalled，
