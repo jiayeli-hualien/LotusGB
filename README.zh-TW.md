@@ -27,10 +27,13 @@ Wireless Adapter 連線而設計，例如朋友住得很遠、一般連線容易
    選取 zip。連線前先備份存檔並在遊戲內存檔；Netplay 會讓雙方遊戲
    重新啟動。
 3. **連線：** 透過 RetroArch Netplay 連線（LAN、Tailscale 等 VPN
-   虛擬區域網路，或 RetroArch relay），載入各自的 ROM，進入遊戲內的
+   虛擬區域網路，或 RetroArch relay）。建立房間與加入連線的操作請參考
+   [RetroArch 官方 Netplay 入門教學](https://docs.libretro.com/guides/netplay-getting-started/)。**使用 LotusGB/LotusGBA 時，雙方請先載入各自的 ROM 並在遊戲內存檔，再建立或加入 Netplay。** 連線建立時遊戲會重新啟動；「先建立 Netplay 再載入 ROM」尚未驗證。連線後再進入遊戲內的
    連線俱樂部 / 無線俱樂部，雙方選相同活動。GBA 無線適配器模式需
-   雙方先選 Wireless Adapter 並重新載入遊戲，詳見
+   雙方在建立或加入 Netplay 前先選 Wireless Adapter 並重新載入遊戲，詳見
    [GBA 連線指南](docs/gba-link-play.zh-TW.md)。
+
+**LotusGB/LotusGBA 特別說明：**不同於一般 RetroArch Netplay 的相同遊戲內容要求，本專案支援**已驗證的跨版本寶可夢配對**，雙方可使用不同 ROM 與各自的存檔。RetroArch 官方教學僅用於建立房間與加入連線；實際支援配對及限制請以 [GB 指南](docs/gb-link-play.zh-TW.md) 與 [GBA 指南](docs/gba-link-play.zh-TW.md) 為準。
 
 目前提供 Windows、macOS、Linux、Steam Deck 與 Android
 （arm64-v8a preview）的預編譯 core。Android 請使用
