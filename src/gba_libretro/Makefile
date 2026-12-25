@@ -1,5 +1,5 @@
 CXX ?= g++
-CPPFLAGS := -Wall -Wextra -Wconversion -std=c++17 -O2 -fPIC \
+CPPFLAGS := -Wall -Wextra -Wconversion -std=c++17 -O3 -flto -fPIC \
 	-Iinclude -I../libretro/include -I../gba/include -I../lib/include -I../../tests/include
 # UBSan+ASan spot check (CI and pre-release): make test-gba SANITIZE=1
 SANITIZE ?= 0
