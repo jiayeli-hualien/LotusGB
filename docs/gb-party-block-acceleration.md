@@ -43,6 +43,23 @@ output and sends it in bulk:
 
 ## 3. How it works
 
+![DoubleTeamPrefetch in five panels](assets/double-team-prefetch.svg)
+
+1. **Detect** — both sides sit down and sync; the detector confirms the
+   party phase from the two-way sync pattern.
+2. **Clone** — snapshot the machine. The main instance plays on while a
+   shadow clone runs ahead, off the network.
+3. **Loopback + record** — the clone's own outgoing bytes are fed back
+   into itself (delayed mirror), so it believes the peer is identical,
+   and its predicted segments are recorded
+   (the 17-byte random-number segment is not predicted).
+4. **Send in bulk** — the recorded segments go to the peer as
+   blocks after a short offer exchange. A few round trips instead of
+   one round trip per byte.
+5. **Digest + audit** — the main instance replays the peer's real block
+   locally at speed. Its own output is not sent; it is audited byte by
+   byte against the recording; a mismatch aborts to the normal path.
+
 ### Stage 1: detect the moment, then snapshot
 
 The detector watches link traffic for the exchange handshake. The
