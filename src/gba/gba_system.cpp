@@ -455,26 +455,6 @@ uint16_t GbaSystem::readOamForRendering(uint32_t address) const {
         (static_cast<uint16_t>(renderedOam_[offset + 1]) << 8));
 }
 
-// Renderer reads VRAM/palette directly instead of via the CPU bus
-// path, which re-ran bookkeeping and decoding per pixel. Results are
-// identical: same 0x18000 mirror fold, halfword alignment, and 1 KiB
-// palette mask as read8/read16. CPU and DMA still use the bus.
-uint8_t GbaSystem::readVideoRamForRendering(uint32_t offset) const {
-    return videoRam_[videoRamOffset(VRAM_BASE + offset)];
-}
-
-uint16_t GbaSystem::readVideoRam16ForRendering(uint32_t offset) const {
-    const uint32_t folded = videoRamOffset(VRAM_BASE + (offset & ~1u));
-    return static_cast<uint16_t>(videoRam_[folded] |
-        (static_cast<uint16_t>(videoRam_[folded + 1]) << 8));
-}
-
-uint16_t GbaSystem::readPaletteForRendering(uint32_t offset) const {
-    const uint32_t masked = offset & 0x3FE;
-    return static_cast<uint16_t>(paletteRam_[masked] |
-        (static_cast<uint16_t>(paletteRam_[masked + 1]) << 8));
-}
-
 uint8_t GbaSystem::readFlash(uint32_t address) const {
     if (!saveData_)
         return 0xFF;
@@ -3402,18 +3382,18 @@ void GbaSystem::renderTextBackground(unsigned background, unsigned y,
     const unsigned sourceY = (sampleY + scrollY) & (heightPixels - 1);
     const unsigned tileY = sourceY >> 3;
     const unsigned localY = sourceY & 7;
+    const unsigned windowBit = 1u << background;
+    const unsigned blocksWide = widthTiles >> 5;
+    const uint32_t mapRowOffset = screenBase +
+        ((tileY >> 5) * blocksWide) * 0x800 + (tileY & 31) * 64;
     for (unsigned x = firstPixel; x < endPixel; ++x) {
-        if ((windows[x].layers & (1u << background)) == 0)
+        if ((windows[x].layers & windowBit) == 0)
             continue;
         const unsigned sampleX = mosaicEnabled ? x - x % mosaicWidth : x;
         const unsigned sourceX = (sampleX + scrollX) & (widthPixels - 1);
         const unsigned tileX = sourceX >> 3;
-        const unsigned blockX = tileX >> 5;
-        const unsigned blockY = tileY >> 5;
-        const unsigned blocksWide = widthTiles >> 5;
-        const uint32_t blockOffset = (blockX + blockY * blocksWide) * 0x800;
-        const uint32_t mapOffset = screenBase + blockOffset +
-            ((tileY & 31) * 32 + (tileX & 31)) * 2;
+        const uint32_t mapOffset = mapRowOffset +
+            (tileX >> 5) * 0x800 + (tileX & 31) * 2;
         const uint16_t entry = readVideoRam16ForRendering(mapOffset);
         const unsigned tile = entry & 0x03FF;
         unsigned localX = sourceX & 7;
