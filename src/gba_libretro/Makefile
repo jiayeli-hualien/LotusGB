@@ -14,6 +14,19 @@ CPPFLAGS += -DLOTUSGBA_EVENT_COUNTERS
 endif
 build_dir ?= build
 build_dir_stamp := $(build_dir)/.directory-ready
+# Build-config stamp: toggling EVENT_COUNTERS/SANITIZE (or switching
+# platform/compiler) only changes CPPFLAGS, which make cannot see, so
+# stale objects would silently be reused (issue #54). The stamp content
+# is rewritten only when the configuration changes; objects and the
+# core depend on it, so a toggle rebuilds and an unchanged config
+# stays incremental.
+build_config_stamp := $(build_dir)/.build-config
+.PHONY: lotus-build-config-force
+$(build_config_stamp): lotus-build-config-force | $(build_dir_stamp)
+	@tmp="$@.tmp.$$$$"; \
+	printf 'EVENT_COUNTERS=%s SANITIZE=%s platform=%s CXX=%s\n' \
+		'$(EVENT_COUNTERS)' '$(SANITIZE)' '$(platform)' '$(CXX)' > "$$tmp"; \
+	if cmp -s "$$tmp" "$@"; then rm -f "$$tmp"; else mv -f "$$tmp" "$@"; fi
 # core_version.mk defines a stamp target; keep `all` as the default goal.
 .DEFAULT_GOAL := all
 include ../core_version.mk
@@ -26,7 +39,7 @@ gba_sources := ../gba/arm7tdmi.cpp ../gba/gba_system.cpp ../gba/gba_audio.cpp \
 # Test objects only. Packaging uses platform-specific flags and separate builds.
 gba_objects := $(addprefix $(build_dir)/test-,$(notdir $(gba_sources:.cpp=.o)))
 vpath %.cpp ../gba ../lib
-$(build_dir)/test-%.o: %.cpp Makefile $(core_version_stamp) | $(build_dir_stamp)
+$(build_dir)/test-%.o: %.cpp Makefile $(core_version_stamp) $(build_config_stamp) | $(build_dir_stamp)
 	$(CXX) $(CPPFLAGS) -MMD -MP -c $< -o $@
 -include $(gba_objects:.o=.d)
 
@@ -92,7 +105,7 @@ $(build_dir)/gba_pokemon_cable_test: gba_pokemon_cable_test.cpp $(gba_objects) \
         ../gba/include/arm7tdmi.hpp | $(build_dir_stamp)
 	$(CXX) $(CPPFLAGS) -o $@ gba_pokemon_cable_test.cpp $(gba_objects)
 
-$(core_output): libretro_gba_core.cpp $(gba_sources) $(core_version_stamp) \
+$(core_output): libretro_gba_core.cpp $(gba_sources) $(core_version_stamp) $(build_config_stamp) \
 		../gba/include/arm7tdmi.hpp ../gba/include/gba_system.hpp \
 		../gba/include/gba_rfu_protocol.hpp \
 		../gba/include/gba_cartridge_rtc.hpp \

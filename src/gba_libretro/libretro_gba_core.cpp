@@ -1832,6 +1832,29 @@ static bool validGame(const retro_game_info *game) {
         logMessage(RETRO_LOG_ERROR, "GBA content must contain at least 0xC4 bytes and be at most 32 MiB");
         return false;
     }
+    // Extension only (issue #58): a .gb/.gbc path is Game Boy content
+    // loaded into the wrong core. No path (or no extension) keeps the
+    // size check above as the only gate; the header is not inspected,
+    // so homebrew with a zeroed/invalid header still loads.
+    if (game->path && *game->path) {
+        const std::string path(game->path);
+        const size_t slash = path.find_last_of("/\\");
+        const size_t dot = path.find_last_of('.');
+        if (dot != std::string::npos &&
+            (slash == std::string::npos || dot > slash) &&
+            dot + 1 < path.size()) {
+            std::string extension = path.substr(dot + 1);
+            for (char &c : extension)
+                if (c >= 'A' && c <= 'Z')
+                    c = static_cast<char>(c - 'A' + 'a');
+            if (extension == "gb" || extension == "gbc") {
+                logMessage(RETRO_LOG_ERROR,
+                           "Game Boy content is not supported by LotusGBA; "
+                           "load it with the LotusGB core");
+                return false;
+            }
+        }
+    }
     return true;
 }
 
