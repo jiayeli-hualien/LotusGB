@@ -149,17 +149,40 @@ aggregate results are recorded here.
 - Crystal/Crystal also completed both rounds with a five-frame one-way
   delay injected during the party phase. This is a headless frame-delay
   model, not a real Netplay latency limit.
-- Menu-entry wait was measured headless for Gold/Crystal at 75 ms
-  simulated one-way delay (frame-clocked, no jitter; roughly a 150 ms
-  round trip, not a measured ping), counting only the seated sync wait
-  until the trade menu is operable: 11,058 frames with acceleration off
-  versus 1,558 frames on. At the 60 fps a player sees in RetroArch that
-  is about 184 seconds down to about 26 seconds, roughly 7x. The
-  remaining on-mode time is mostly the game's own dialogue, animation
-  and local replay pacing. Crystal/Crystal under the same conditions
-  measured nearly identically (11,108 versus 1,558 frames).
-- Gen 1 menu-entry wait measured about 113 seconds with acceleration
-  off versus about 20 seconds on, under the same headless conditions.
+- Menu-entry wait (seated sync wait until the trade menu is operable,
+  entry frames ÷ 60 fps) was measured headless with acceleration on
+  and off. Gen 1 is Red/Yellow. Gen 2 at 75 ms is Gold/Crystal; Gen 2
+  at 0 ms is Crystal/Crystal. The 75 ms figures use simulated one-way
+  delay (frame-clocked, no jitter; roughly a 150 ms round trip, not a
+  measured ping).
+
+  0 ms (local):
+
+  | Flow | On | Off |
+  | --- | ---: | ---: |
+  | Gen 1 | 11.4 s | 26.4 s |
+  | Gen 2 | 16.8 s | 42.6 s |
+
+  75 ms simulated one-way:
+
+  | Flow | On | Off |
+  | --- | ---: | ---: |
+  | Gen 1 | 19.6 s | 112.6 s |
+  | Gen 2 | 26.0 s | 184.3 s |
+
+  On-mode entry at 75 ms is faster than off-mode local entry, because
+  bounded fast-forward during replay also compresses the game's own
+  dialogue, animation and pacing, not only the network wait. These
+  are headless measurements, not a real-Netplay guarantee.
+- The party hello handshake is acknowledged and resent: a hello is
+  answered with an ack even if the receiver already sent its own
+  hello, duplicate hellos are answered idempotently, and a side that
+  has not received the peer hello resends every two seconds. This
+  covers the RetroArch callback order where the client sends its
+  hello from `start()` before the host's `connected()` registers the
+  peer, so the first hello can be filtered out. A synthetic
+  regression test simulates that callback order. Real RetroArch
+  Netplay verification of the fix is still pending manual testing.
 
 Battle acceleration is verified within the following scope. One-turn
 Colosseum checks passed for Crystal/Crystal at 0, 50 and 75 ms
