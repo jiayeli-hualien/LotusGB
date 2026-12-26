@@ -23,6 +23,8 @@ keeps their own save. The trade-off is that the link cable now crosses
 the network. Waiting for a round trip for every byte can turn opening
 the trade menu into a long wait.
 
+### Trading over high-latency connections (GB)
+
 [DoubleTeamPrefetch](docs/gb-party-block-acceleration.md)
 sends data in blocks to reduce round trips during supported Gen 1 and 2 trades. In a
 headless Gen 1 test with 75 ms of simulated one-way delay, the trade
