@@ -40,8 +40,8 @@ def run_link_probe(runner: Path, core: Path, rom_dir: Path, root: Path,
         input="\n".join(commands) + "\n", capture_output=True, text=True, timeout=60,
     )
     assert result.returncode == 0, result.stdout + result.stderr
-    # 32 serial packets plus one party block hello from each side.
-    assert "frame=240 sent=34 delivered=34" in result.stdout, result.stdout
+    # 32 serial packets plus a party block hello and its ack from each side.
+    assert "frame=240 sent=36 delivered=36" in result.stdout, result.stdout
     for player in (0, 1):
         assert f"player={player} READ_CORE_MEMORY C000 00 00 00 00" in result.stdout, result.stdout
     assert "player=0 READ_CORE_MEMORY BFFF -1" in result.stdout, result.stdout
@@ -82,11 +82,10 @@ def run_link_probe(runner: Path, core: Path, rom_dir: Path, root: Path,
         )
         queued_frames = list(map(int, queued))
         delivered_frames = list(map(int, delivered))
-        # Drop the party block hello each side sends at frame 0; the
-        # remaining packets are the 16 serial transfers.
-        if queued_frames and queued_frames[0] == 0:
-            queued_frames.pop(0)
-            delivered_frames.pop(0)
+        # Drop the party block hello and its ack, the first two packets
+        # each side sends; the rest are the 16 serial transfers.
+        del queued_frames[:2]
+        del delivered_frames[:2]
         assert len(queued_frames) == len(delivered_frames) == 16, result.stdout
         assert delivered_frames == [
             frame + max(1, expected_delay) for frame in queued_frames

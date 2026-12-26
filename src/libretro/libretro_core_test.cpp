@@ -169,6 +169,24 @@ void mockNetpacketSend(int flags, const void *data, size_t size, uint16_t client
 
 void mockNetpacketPollReceive() {}
 
+std::vector<std::array<uint8_t, 15>> capturedNetpacketPackets;
+
+void captureNetpacketSend(int, const void *data, size_t size, uint16_t) {
+    std::array<uint8_t, 15> packet{};
+    expect(size == packet.size(), "captured Netpacket packet is fifteen bytes");
+    std::copy_n(static_cast<const uint8_t *>(data), packet.size(), packet.begin());
+    capturedNetpacketPackets.push_back(packet);
+}
+
+std::array<uint8_t, 15> partyHelloPacket(bool ack) {
+    return {'L', 'G', 'B', 'L', 9, 0, 0, 0, 0,
+            static_cast<uint8_t>(ack ? 1 : 0), 1, 0, 0, 0, 0};
+}
+
+bool isPartyHello(const std::array<uint8_t, 15> &packet, bool ack) {
+    return packet[4] == 9 && packet[9] == (ack ? 1 : 0);
+}
+
 void mockNetpacketSendWithoutReply(int flags, const void *data, size_t size,
                                    uint16_t clientId) {
     expect((flags & RETRO_NETPACKET_RELIABLE) != 0 &&
@@ -2596,6 +2614,61 @@ void testPartyBlockCodecDetectorAndValidator() {
            "truncated clone stream does not canonicalize");
 }
 
+
+void testLibretroPartyHelloHandshakeIsReliable() {
+    // Client side: the hello sent from start() can be lost before the
+    // host is ready, so it is resent periodically until the peer hello
+    // arrives. Every received hello is answered with an ack even though
+    // we already sent ours; acks and duplicates stay idempotent.
+    capturedNetpacketPackets.clear();
+    netpacketInterface->start(1, captureNetpacketSend, mockNetpacketPollReceive);
+    expect(capturedNetpacketPackets.size() == 1 &&
+               isPartyHello(capturedNetpacketPackets[0], false),
+           "client sends one party hello at session start");
+    netpacketInterface->poll();
+    expect(capturedNetpacketPackets.size() == 1,
+           "party hello is not resent before the resend interval");
+    std::this_thread::sleep_for(std::chrono::milliseconds(2100));
+    netpacketInterface->poll();
+    expect(capturedNetpacketPackets.size() == 2 &&
+               isPartyHello(capturedNetpacketPackets[1], false),
+           "unacknowledged party hello is resent after the interval");
+    const auto peerHello = partyHelloPacket(false);
+    netpacketInterface->receive(peerHello.data(), peerHello.size(), 0);
+    expect(capturedNetpacketPackets.size() == 3 &&
+               isPartyHello(capturedNetpacketPackets[2], true),
+           "received party hello is answered with an ack hello");
+    netpacketInterface->receive(peerHello.data(), peerHello.size(), 0);
+    expect(capturedNetpacketPackets.size() == 4 &&
+               isPartyHello(capturedNetpacketPackets[3], true),
+           "duplicate party hello is acked again without side effects");
+    const auto peerAck = partyHelloPacket(true);
+    netpacketInterface->receive(peerAck.data(), peerAck.size(), 0);
+    for (int i = 0; i < 10; ++i)
+        netpacketInterface->poll();
+    expect(capturedNetpacketPackets.size() == 4,
+           "acks are not answered and resending stops once the peer hello arrives");
+    netpacketInterface->stop();
+
+    // Host side: a hello that arrives before the connected callback
+    // registers the client id is dropped by the receive filter. The
+    // client's periodic resend then completes the handshake.
+    capturedNetpacketPackets.clear();
+    netpacketInterface->start(0, captureNetpacketSend, mockNetpacketPollReceive);
+    netpacketInterface->receive(peerHello.data(), peerHello.size(), 1);
+    expect(capturedNetpacketPackets.empty(),
+           "host drops a party hello from an unregistered client id");
+    expect(netpacketInterface->connected(1), "host accepts the test client");
+    expect(capturedNetpacketPackets.size() == 1 &&
+               isPartyHello(capturedNetpacketPackets[0], false),
+           "host sends its party hello when the client connects");
+    netpacketInterface->receive(peerHello.data(), peerHello.size(), 1);
+    expect(capturedNetpacketPackets.size() == 2 &&
+               isPartyHello(capturedNetpacketPackets[1], true),
+           "resent client hello completes the host handshake with an ack");
+    netpacketInterface->stop();
+}
+
 void testLibretroNetpacketSerialExchange() {
     expect(netpacketInterface && netpacketInterface->start &&
            netpacketInterface->receive && netpacketInterface->stop &&
@@ -3274,10 +3347,12 @@ constexpr auto kNetpacketTestRelayBudget = kNetpacketTestEndpointBudget +
         netpacketInterface->poll();
     }
     const uint8_t externalControl = cgb ? 0x80 : 0x82;
-    // The only packet so far is the party block hello sent at
-    // session start; no serial byte has been offered or completed.
+    // The only packets so far are the party block hello sent at
+    // session start and possibly its ack of the peer hello; no serial
+    // byte has been offered or completed.
     expect(saveRam[0x1002] == externalControl && saveRam[0x1000] == 0xFF &&
-               processNetpacketPacketsSent == 1,
+               processNetpacketPacketsSent >= 1 &&
+               processNetpacketPacketsSent <= 2,
            "an armed external port waits without sending or completing a transfer");
     expect(test_platform::sendPacket(socket, &processNetpacketArmedMarker, 1) == 1,
            "external clock readiness reaches the relay");
@@ -3426,8 +3501,9 @@ void testLibretroNetpacketTwoProcessExchange(unsigned transferCount,
     bool armed[] = {false, false};
     unsigned relayedPackets = 0;
     constexpr unsigned rolePackets = 2;
-    // Each side also sends one party block hello at session start.
-    constexpr unsigned helloPackets = 2;
+    // Each side sends one party block hello at session start and one
+    // ack hello answering the peer hello.
+    constexpr unsigned helloPackets = 4;
     const unsigned expectedPackets =
         2 * transferCount + rolePackets + helloPackets;
     bool relaySucceeded = true;
@@ -3661,6 +3737,7 @@ int main(int argc, char **argv) {
     testLibretroMbc5RumbleWithoutFrontendSupport();
     testLibretroLinkSubsystem();
     testPartyBlockCodecDetectorAndValidator();
+    testLibretroPartyHelloHandshakeIsReliable();
     testLibretroNetpacketSerialExchange();
     testLibretroNetpacketExternalEdgeDiagnostics();
     testLibretroNetpacketUnmatchedReplyKeepsPeerSequenceInSync();

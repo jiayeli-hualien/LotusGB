@@ -362,6 +362,19 @@ uint32_t peerBlockPhaseId = 0;
 bool partyHelloSent = false;
 bool partyPeerHelloReceived = false;
 bool partyPeerEnabled = false;
+// partyHelloSent only records an attempt: the first hello can
+// be lost before the peer is ready (a client sends from start(), when
+// the host may not have run its connected callback yet, and the host
+// drops packets from a client id it has not registered), so the hello
+// is resent periodically until the peer hello arrives, and every
+// received hello is answered with an ack hello. Sequence 0 is a hello,
+// sequence 1 is its ack; acks are never answered, so this cannot loop.
+std::chrono::steady_clock::time_point partyHelloLastSentAt{};
+// Long enough that a hello still in flight over a high-latency relay
+// is not resent needlessly, short enough to recover a lost one before
+// the players reach the trade menu. Wall clock, not poll count: poll
+// cadence is the frontend's business.
+constexpr auto kPartyHelloResendInterval = std::chrono::seconds(2);
 
 uint64_t netpacketSessionElapsedUs() {
     if (netpacketDiagnostics.sessionStarted.time_since_epoch().count() == 0)
@@ -437,15 +450,20 @@ bool partyAccelerationEnabled() {
            partyPeerHelloReceived && partyPeerEnabled;
 }
 
-void maybeSendPartyHello() {
-    if (partyHelloSent || !netpacketSend || !netpacketConnected)
-        return;
+void sendPartyHello(bool ack) {
     partyHelloSent = true;
-    sendLinkPacket({LinkPacketType::PartyHello, 0,
+    partyHelloLastSentAt = std::chrono::steady_clock::now();
+    sendLinkPacket({LinkPacketType::PartyHello, ack ? 1u : 0u,
                     static_cast<uint8_t>(
                         partyBlockMode == PartyBlockMode::On &&
                         partyBlockCartridgeGate ? 1 : 0),
                     std::nullopt});
+}
+
+void maybeSendPartyHello() {
+    if (partyHelloSent || !netpacketSend || !netpacketConnected)
+        return;
+    sendPartyHello(false);
 }
 
 void resetPartyBlockPhase() {
@@ -1128,6 +1146,7 @@ void netpacketStart(uint16_t clientId, retro_netpacket_send_t send,
     partyHelloSent = false;
     partyPeerHelloReceived = false;
     partyPeerEnabled = false;
+    partyHelloLastSentAt = {};
     resetPartyBlockPhase();
     netpacketDiagnostics = {};
     netpacketDiagnostics.sessionStarted = std::chrono::steady_clock::now();
@@ -1161,6 +1180,10 @@ void netpacketPoll() {
     if (!netpacketStarted || !netpacketSend || !netpacketPollReceive)
         return;
     try {
+        if (netpacketConnected && !partyPeerHelloReceived &&
+            std::chrono::steady_clock::now() - partyHelloLastSentAt >=
+                kPartyHelloResendInterval)
+            sendPartyHello(false);
         if (netpacketLocalTransferActive && emulatorSystem &&
             !(emulatorSystem->getSerialControl() & 0x80))
             finishLocalNetworkTransfer();
@@ -1239,18 +1262,25 @@ void netpacketReceive(const void *data, size_t size, uint16_t clientId) {
         return;
     }
     if (packet->type == LinkPacketType::PartyHello) {
-        if (partyPeerHelloReceived)
-            return;
-        partyPeerHelloReceived = true;
-        partyPeerEnabled = packet->value != 0;
-        logMessage(RETRO_LOG_INFO,
-                   partyPeerEnabled
-                       ? "Peer party block acceleration is on"
-                       : "Peer party block acceleration is off; "
-                         "keeping the byte stream");
-        maybeSendPartyHello();
-        if (!partyPeerEnabled && !partyPhaseActive)
-            resetPartyBlockPhase();
+        const bool ack = packet->sequence != 0;
+        const bool enabled = packet->value != 0;
+        if (!partyPeerHelloReceived || enabled != partyPeerEnabled) {
+            partyPeerHelloReceived = true;
+            partyPeerEnabled = enabled;
+            logMessage(RETRO_LOG_INFO,
+                       partyPeerEnabled
+                           ? "Peer party block acceleration is on"
+                           : "Peer party block acceleration is off; "
+                             "keeping the byte stream");
+            if (!partyPeerEnabled && !partyPhaseActive)
+                resetPartyBlockPhase();
+        }
+        // Always answer a hello with an ack, even if we already sent
+        // our hello: that first attempt may have been lost before the
+        // peer was ready, and the peer resends until it hears from us.
+        // Acks are not answered, so duplicate hellos stay idempotent.
+        if (!ack && netpacketSend && netpacketConnected)
+            sendPartyHello(true);
         return;
     }
 
