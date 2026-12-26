@@ -16,6 +16,9 @@ using LOTUSGBA::GbaSystem;
 constexpr uint32_t GPIO_DATA = 0x080000C4;
 constexpr uint32_t GPIO_DIRECTION = 0x080000C6;
 constexpr uint32_t GPIO_CONTROL = 0x080000C8;
+// Game Pak mirror windows: RTC GPIO answers here too (issue #55).
+constexpr uint32_t GPIO_DATA_MIRROR_A = 0x0A0000C4;
+constexpr uint32_t GPIO_CONTROL_MIRROR_C = 0x0C0000C8;
 
 std::vector<uint8_t> makeRtcRom(bool withFlash = false) {
     std::vector<uint8_t> rom(0x200, 0);
@@ -174,10 +177,27 @@ void testLinkedRtcUsesEmulatedTime() {
     assert(*parent.getRtcStorage() == *child.getRtcStorage());
 }
 
+void testRtcGpioMirrorWindows() {
+    GbaSystem rtc(makeRtcRom());
+    // Enable reads through the 0x0C mirror, observe through 0x0A/base:
+    // all three windows must see the same GPIO state.
+    rtc.write16(GPIO_CONTROL_MIRROR_C, 1);
+    assert(rtc.read8(GPIO_CONTROL) == 1);
+    assert(rtc.read8(GPIO_CONTROL_MIRROR_C) == 1);
+    assert((rtc.read8(GPIO_DATA_MIRROR_A) & 2) == 0);
+    const auto status = readCommand(rtc, 0x63, 1);
+    assert(status[0] == 0x40);
+    // Disabling through a mirror restores ROM reads on every window.
+    rtc.write16(GPIO_CONTROL_MIRROR_C, 0);
+    assert(rtc.read8(GPIO_DATA) == 0xA4);
+    assert(rtc.read8(GPIO_DATA_MIRROR_A) == 0xA4);
+}
+
 } // namespace
 
 int main() {
     testRtcMarkerAndReadEnable();
     testRtcSetReadAdvanceAndRestore();
     testLinkedRtcUsesEmulatedTime();
+    testRtcGpioMirrorWindows();
 }
