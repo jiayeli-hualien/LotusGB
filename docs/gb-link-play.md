@@ -31,15 +31,20 @@ remain unverified.
 
 | Game pair | Simulated one-way delays that passed |
 | --- | --- |
+| Red ↔ Blue | 75 ms |
 | Red ↔ Yellow | 50 ms, 75 ms |
+| Blue ↔ Yellow | 75 ms |
 | Gold ↔ Silver | 50 ms, 75 ms |
-| Crystal ↔ Crystal | 50 ms, 75 ms |
 | Gold ↔ Crystal | 50 ms, 75 ms |
 | Silver ↔ Crystal | 75 ms |
+| Crystal ↔ Crystal | 50 ms, 75 ms |
 
-These headless tests simulated frame delays and passed party and save
-checks. The numbers do not establish a ping limit for real Netplay.
-The Red/Yellow delay test requires core-v0.1.6 or later.
+With core-v0.3.0, all six cross-version Gen 1 and Gen 2 pairs above
+passed a local trade test at 75 ms simulated one-way delay, each pair in
+one host/guest assignment; reverse assignments were not part of that run.
+These headless tests simulated frame delays and passed party checks. The
+numbers do not establish a ping limit for real Netplay. The Red/Yellow
+delay test requires core-v0.1.6 or later.
 
 GBC infrared (Mystery Gift) is not supported over the network; use the link
 cable mode for trades and battles.
