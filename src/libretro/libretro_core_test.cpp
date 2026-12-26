@@ -1,5 +1,6 @@
 #include "libretro.h"
 #include "callback_exception_boundary.hpp"
+#include "party_block.hpp"
 #include "../../tests/include/lcd_cadence_rom.hpp"
 
 #include <algorithm>
@@ -2338,12 +2339,108 @@ void testLibretroLinkSubsystem() {
     retro_set_video_refresh(videoRefreshCallback);
 }
 
+
+void testPartyBlockCodecDetectorAndValidator() {
+    using namespace LOTUSGB::PartyBlock;
+    // Block codec round trip, checksum failure and length bounds.
+    BlockPacket block;
+    block.phaseId = 7;
+    block.startSequence = 1234;
+    block.payload.assign(kGen2PhaseLength, 0x42);
+    const auto encoded = encodeBlockPacket(block);
+    const auto decoded = decodeBlockPacket(encoded.data(), encoded.size());
+    expect(decoded && decoded->phaseId == 7 &&
+               decoded->startSequence == 1234 &&
+               decoded->payload == block.payload,
+           "party block codec round-trips phase, sequence and payload");
+    auto corrupted = encoded;
+    corrupted[kBlockHeaderSize + 10] ^= 0xFF;
+    expect(!decodeBlockPacket(corrupted.data(), corrupted.size()),
+           "party block checksum failure is rejected");
+    expect(!decodeBlockPacket(encoded.data(), encoded.size() - 1),
+           "truncated party block is rejected");
+    BlockPacket oversized;
+    oversized.payload.assign(kMaxBlockBytes + 1, 0);
+    const auto oversizedEncoded = encodeBlockPacket(oversized);
+    expect(!decodeBlockPacket(oversizedEncoded.data(),
+                              oversizedEncoded.size()),
+           "oversized party block exceeds the bounded queue limit");
+
+    // Cartridge identity gate: Crystal enables acceleration, other
+    // Gen 2 English titles are detector-only, unrelated titles neither.
+    std::vector<uint8_t> rom(0x8000, 0);
+    std::memcpy(rom.data() + 0x134, "PM_CRYSTAL", 10);
+    expect(isCrystalCartridge(rom) && isGen2Cartridge(rom),
+           "Crystal cartridge identity is recognised");
+    std::memset(rom.data() + 0x134, 0, 16);
+    std::memcpy(rom.data() + 0x134, "POKEMON_GLDAAUE", 15);
+    expect(!isCrystalCartridge(rom) && isGen2Cartridge(rom),
+           "Gold is Gen 2 detector-only for now");
+    std::memset(rom.data() + 0x134, 0, 16);
+    std::memcpy(rom.data() + 0x134, "POKEMON RED", 11);
+    expect(isGen1Cartridge(rom) && !isGen2Cartridge(rom),
+           "Red belongs to the Gen 1 pattern group");
+
+    // Bidirectional detector: one-sided synchronisation never confirms;
+    // both directions plus the preamble byte starts the phase.
+    Gen2Detector detector;
+    for (int i = 0; i < 8; ++i) detector.observeOutgoing(0x75);
+    for (int i = 0; i < 8; ++i) detector.observeOutgoing(0x76);
+    expect(!detector.confirmed(),
+           "one-sided sync pattern does not confirm a party phase");
+    expect(!detector.observeOutgoing(kPreambleByte),
+           "preamble without confirmation does not start a phase");
+    detector.reset();
+    for (int i = 0; i < 8; ++i) {
+        detector.observeOutgoing(0x75);
+        detector.observeIncoming(0x75);
+    }
+    for (int i = 0; i < 5; ++i) detector.observeOutgoing(0x00);
+    for (int i = 0; i < 8; ++i) {
+        detector.observeOutgoing(0x76);
+        detector.observeIncoming(0x76);
+    }
+    expect(detector.confirmed(),
+           "bidirectional sync pattern confirms a party phase");
+    expect(detector.observeOutgoing(kPreambleByte),
+           "first preamble byte after confirmation starts the phase");
+    expect(!detector.observeOutgoing(kPreambleByte),
+           "phase start fires exactly once");
+
+    // Clone stream structural validation.
+    std::vector<uint8_t> stream(kGen2PhaseLength, 0x11);
+    std::fill(stream.begin(), stream.begin() + 7, kPreambleByte);
+    std::fill(stream.begin() + kGen2RnSegment,
+              stream.begin() + kGen2RnSegment + 6, kPreambleByte);
+    std::fill(stream.begin() + kGen2RnSegment + kGen2PartySegment,
+              stream.begin() + kGen2RnSegment + kGen2PartySegment + 3,
+              kPreambleByte);
+    std::fill(stream.begin() + kGen2RnSegment + kGen2PartySegment +
+                  kGen2PatchSegment,
+              stream.begin() + kGen2RnSegment + kGen2PartySegment +
+                  kGen2PatchSegment + 5,
+              kMailPreambleByte);
+    expect(validateGen2CloneStream(stream),
+           "canonical clone stream validates");
+    stream[100] = 0xFE;
+    expect(!validateGen2CloneStream(stream),
+           "no-data sentinel in clone payload is rejected");
+    stream[100] = 0x11;
+    stream[kGen2RnSegment] = 0x00;
+    expect(!validateGen2CloneStream(stream),
+           "missing segment preamble is rejected");
+    std::vector<uint8_t> collected = {0x00, 0x76, 0x76, 0x00};
+    collected.insert(collected.end(), stream.begin(), stream.end());
+    expect(findPhaseStart(collected) == 4,
+           "phase start is the first preamble run in a clone stream");
+}
+
 void testLibretroNetpacketSerialExchange() {
     expect(netpacketInterface && netpacketInterface->start &&
            netpacketInterface->receive && netpacketInterface->stop &&
            netpacketInterface->poll && netpacketInterface->protocol_version &&
            std::string(netpacketInterface->protocol_version) ==
-               "LotusGB-serial-stream-v3",
+               "LotusGB-serial-stream-v4",
            "core registers a versioned RetroArch Netpacket interface");
     netpacketTraceOption = "off";
     logMessages.clear();
@@ -2367,7 +2464,7 @@ void testLibretroNetpacketSerialExchange() {
     netpacketInterface->start(1, mockNetpacketSend, mockNetpacketPollReceive);
     expect(std::any_of(logMessages.begin(), logMessages.end(), [](const std::string &message) {
                return message.find(
-                   "RetroArch serial Netpacket started as client; protocol=LotusGB-serial-stream-v3") !=
+                   "RetroArch serial Netpacket started as client; protocol=LotusGB-serial-stream-v4") !=
                    std::string::npos;
            }),
            "Netpacket startup log identifies the client protocol version");
@@ -2784,7 +2881,7 @@ void testLibretroNetpacketDisconnectKeepsFrontendResponsive() {
                               mockNetpacketDisconnectDuringPoll);
     expect(std::any_of(logMessages.begin(), logMessages.end(), [](const std::string &message) {
                return message.find(
-                   "RetroArch serial Netpacket started as host; protocol=LotusGB-serial-stream-v3") !=
+                   "RetroArch serial Netpacket started as host; protocol=LotusGB-serial-stream-v4") !=
                    std::string::npos;
            }),
            "Netpacket startup log identifies the host protocol version");
@@ -3391,6 +3488,7 @@ int main(int argc, char **argv) {
     testLibretroCgbCompatibilitySelection();
     testLibretroMbc5RumbleWithoutFrontendSupport();
     testLibretroLinkSubsystem();
+    testPartyBlockCodecDetectorAndValidator();
     testLibretroNetpacketSerialExchange();
     testLibretroNetpacketExternalEdgeDiagnostics();
     testLibretroNetpacketUnmatchedReplyKeepsPeerSequenceInSync();
