@@ -148,8 +148,16 @@ aggregate results are recorded here.
   templates.
 - Crystal/Crystal also completed both rounds with a five-frame one-way
   delay injected during the party phase. This is a headless frame-delay
-  model. No measured wall-clock speedup or real Netplay latency limit is
-  claimed.
+  model, not a real Netplay latency limit.
+- Menu-entry wait was measured headless for Gold/Crystal at 75 ms
+  simulated one-way delay (frame-clocked, no jitter; roughly a 150 ms
+  round trip, not a measured ping), counting only the seated sync wait
+  until the trade menu is operable: 11,058 frames with acceleration off
+  versus 1,558 frames on. At the 60 fps a player sees in RetroArch that
+  is about 184 seconds down to about 26 seconds, roughly 7x. The
+  remaining on-mode time is mostly the game's own dialogue, animation
+  and local replay pacing. Crystal/Crystal under the same conditions
+  measured nearly identically (11,108 versus 1,558 frames).
 
 Battle acceleration carries an error risk that is not yet excluded.
 One-turn Colosseum checks passed for Crystal/Crystal at 0, 50 and
@@ -161,7 +169,9 @@ sequence numbers still aligned, and win/loss plus normal exit remain
 unverified. This does not prove a core bug — the stall may be in the
 script — but a timing or forced-switch synchronization risk from
 block replay has not been ruled out, so battle acceleration should be
-treated as error-prone until a complete battle passes. Time Capsule,
+treated as error-prone until a complete battle passes. A retest with
+the driving script taught to pick the replacement member is pending;
+battle status is undecided until it completes. Time Capsule,
 long sessions, disconnect recovery, low-end device performance and
 real RetroArch Netplay under jitter or loss also need separate
 validation.
