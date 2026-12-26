@@ -18,7 +18,9 @@
 
 #include <array>
 #include <cstdint>
+#include <algorithm>
 #include <cstring>
+#include <functional>
 #include <optional>
 #include <vector>
 
@@ -206,6 +208,90 @@ inline size_t findPhaseStart(const std::vector<uint8_t> &stream) {
             return i + 1 - run;
     }
     return stream.size();
+}
+
+// Parse a clone-collected Gen 2 stream into the canonical 1060-byte
+// layout. Preamble run lengths vary with peer timing (the sender
+// repeats its first byte while waiting for the peer preamble), so each
+// segment is recognised by its preamble run followed by a fixed-size
+// payload: RN 10, party 447, patch lists 197, mail 385. Returns the
+// canonical stream, or nullopt when more bytes are needed or the
+// layout does not match.
+inline std::optional<std::vector<uint8_t>> canonicalizeGen2CloneStream(
+    const std::vector<uint8_t> &collected) {
+    const size_t start = findPhaseStart(collected);
+    if (start >= collected.size())
+        return std::nullopt;
+    struct Segment {
+        uint8_t preamble;
+        size_t canonicalPreamble;
+        size_t payload;
+    };
+    const Segment segments[] = {
+        {kPreambleByte, 7, 10},
+        {kPreambleByte, 6, 447},
+        {kPreambleByte, 3, 197},
+        {kMailPreambleByte, 5, 385},
+    };
+    // A payload may itself start with the preamble byte, so the run
+    // length is ambiguous: backtrack over run lengths, preferring the
+    // canonical preamble length, and require the next segment to start
+    // with its own preamble.
+    std::vector<uint8_t> out;
+    out.reserve(kGen2PhaseLength);
+    const std::function<bool(size_t, size_t)> parse =
+        [&](size_t index, size_t pos) -> bool {
+        if (index == 4)
+            return out.size() == kGen2PhaseLength &&
+                   validateGen2CloneStream(out);
+        const Segment &segment = segments[index];
+        size_t run = 0;
+        while (pos + run < collected.size() &&
+               collected[pos + run] == segment.preamble)
+            ++run;
+        if (run == 0)
+            return false;
+        std::vector<size_t> candidates;
+        for (size_t length = 1; length <= run; ++length)
+            candidates.push_back(length);
+        std::sort(candidates.begin(), candidates.end(),
+                  [&segment](size_t a, size_t b) {
+                      const size_t da =
+                          a > segment.canonicalPreamble
+                              ? a - segment.canonicalPreamble
+                              : segment.canonicalPreamble - a;
+                      const size_t db =
+                          b > segment.canonicalPreamble
+                              ? b - segment.canonicalPreamble
+                              : segment.canonicalPreamble - b;
+                      return da < db;
+                  });
+        for (size_t length : candidates) {
+            const size_t payloadPos = pos + length;
+            if (payloadPos + segment.payload > collected.size())
+                continue;
+            bool hasSentinel = false;
+            for (size_t i = 0; i < segment.payload; ++i)
+                if (collected[payloadPos + i] == 0xFE)
+                    hasSentinel = true;
+            if (hasSentinel)
+                continue;
+            const size_t saved = out.size();
+            out.insert(out.end(), segment.canonicalPreamble,
+                       segment.preamble);
+            out.insert(out.end(), collected.begin() +
+                                      static_cast<long>(payloadPos),
+                       collected.begin() +
+                           static_cast<long>(payloadPos + segment.payload));
+            if (parse(index + 1, payloadPos + segment.payload))
+                return true;
+            out.resize(saved);
+        }
+        return false;
+    };
+    if (!parse(0, start))
+        return std::nullopt;
+    return out;
 }
 
 inline uint32_t fnv1a(const uint8_t *data, size_t size) {

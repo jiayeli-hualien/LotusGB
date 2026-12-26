@@ -2433,6 +2433,32 @@ void testPartyBlockCodecDetectorAndValidator() {
     collected.insert(collected.end(), stream.begin(), stream.end());
     expect(findPhaseStart(collected) == 4,
            "phase start is the first preamble run in a clone stream");
+
+    // Variable preamble runs (sender repeats while waiting) canonicalize
+    // back to the fixed layout; a payload starting with the preamble
+    // byte must not be eaten by the run.
+    std::vector<uint8_t> variable = {0x76, 0x76, 0x00};
+    const auto appendSegment = [&variable](uint8_t preamble, size_t run,
+                                           size_t payload, uint8_t fill) {
+        variable.insert(variable.end(), run, preamble);
+        variable.insert(variable.end(), payload, fill);
+    };
+    appendSegment(0xFD, 9, 10, 0x11);
+    variable.back() = 0x12;
+    appendSegment(0xFD, 4, 447, 0x22);
+    variable[variable.size() - 447] = 0xFD;
+    appendSegment(0xFD, 5, 197, 0x33);
+    appendSegment(0x20, 8, 385, 0x44);
+    const auto canonical = canonicalizeGen2CloneStream(variable);
+    expect(canonical && canonical->size() == kGen2PhaseLength &&
+               validateGen2CloneStream(*canonical),
+           "variable preamble clone stream canonicalizes");
+    expect(canonical &&
+               (*canonical)[kGen2RnSegment + 6] == 0xFD,
+           "payload preamble byte survives canonicalization");
+    variable.pop_back();
+    expect(!canonicalizeGen2CloneStream(variable),
+           "truncated clone stream does not canonicalize");
 }
 
 void testLibretroNetpacketSerialExchange() {
