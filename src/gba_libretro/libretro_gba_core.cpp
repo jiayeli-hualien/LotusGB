@@ -1041,7 +1041,7 @@ void sendRfuConnectionResult(uint32_t sequence, uint16_t targetId,
 bool sendRfuData(uint32_t sequence, uint8_t payloadBytes,
                  const std::vector<uint32_t> &frameWords) {
     if (payloadBytes > 127 ||
-        frameWords.size() != (payloadBytes + 3) / 4 ||
+        frameWords.size() != static_cast<size_t>((payloadBytes + 3) / 4) ||
         frameWords.size() + 1 >
             LOTUSGBA::GbaRfuRequestDecoder::MAX_PAYLOAD_WORDS)
         throw std::runtime_error("GBA RFU message exceeds adapter capacity");
