@@ -187,6 +187,22 @@ void testIdleAndExternalAdvancePreserveClockPhase() {
         expect(serial.read(0xFF01) == 1,
                "fast idle advance lands on the exact preserved divider phase");
     }
+
+    {
+        InterruptRegisters interrupts;
+        DmgSerial serial(interrupts, true);
+        serial.advanceTCycles(100); // Slow idle phase reaches 100.
+        serial.write(0xFF01, 0x80);
+        serial.write(0xFF02, 0x82); // Fast external: idle advance normalizes phase to 16.
+        serial.advanceTCycles(5);   // (100 + 5) mod 16 = 9; high phase bits are dropped.
+        serial.write(0xFF02, 0x81); // Back to slow internal: first edge after 512 - 9.
+        serial.advanceTCycles(502);
+        expect(serial.read(0xFF01) == 0x80,
+               "slow internal waits for the fast-normalized phase, not the pre-fast phase");
+        serial.advanceTCycles(1);
+        expect(serial.read(0xFF01) == 1,
+               "first slow edge lands exactly on the fast-normalized divider phase");
+    }
 }
 
 void testStartupProfilesRestoreSerialClockPhase() {
