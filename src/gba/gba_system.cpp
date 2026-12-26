@@ -455,26 +455,6 @@ uint16_t GbaSystem::readOamForRendering(uint32_t address) const {
         (static_cast<uint16_t>(renderedOam_[offset + 1]) << 8));
 }
 
-// Renderer reads VRAM/palette directly instead of via the CPU bus
-// path, which re-ran bookkeeping and decoding per pixel. Results are
-// identical: same 0x18000 mirror fold, halfword alignment, and 1 KiB
-// palette mask as read8/read16. CPU and DMA still use the bus.
-uint8_t GbaSystem::readVideoRamForRendering(uint32_t offset) const {
-    return videoRam_[videoRamOffset(VRAM_BASE + offset)];
-}
-
-uint16_t GbaSystem::readVideoRam16ForRendering(uint32_t offset) const {
-    const uint32_t folded = videoRamOffset(VRAM_BASE + (offset & ~1u));
-    return static_cast<uint16_t>(videoRam_[folded] |
-        (static_cast<uint16_t>(videoRam_[folded + 1]) << 8));
-}
-
-uint16_t GbaSystem::readPaletteForRendering(uint32_t offset) const {
-    const uint32_t masked = offset & 0x3FE;
-    return static_cast<uint16_t>(paletteRam_[masked] |
-        (static_cast<uint16_t>(paletteRam_[masked + 1]) << 8));
-}
-
 uint8_t GbaSystem::readFlash(uint32_t address) const {
     if (!saveData_)
         return 0xFF;
@@ -3402,46 +3382,98 @@ void GbaSystem::renderTextBackground(unsigned background, unsigned y,
     const unsigned sourceY = (sampleY + scrollY) & (heightPixels - 1);
     const unsigned tileY = sourceY >> 3;
     const unsigned localY = sourceY & 7;
-    for (unsigned x = firstPixel; x < endPixel; ++x) {
-        if ((windows[x].layers & (1u << background)) == 0)
-            continue;
-        const unsigned sampleX = mosaicEnabled ? x - x % mosaicWidth : x;
-        const unsigned sourceX = (sampleX + scrollX) & (widthPixels - 1);
+    const unsigned windowBit = 1u << background;
+    const unsigned blocksWide = widthTiles >> 5;
+    const uint32_t mapRowOffset = screenBase +
+        ((tileY >> 5) * blocksWide) * 0x800 + (tileY & 31) * 64;
+    if (mosaicEnabled) {
+        // Mosaic resamples x in groups, so tile spans do not line up
+        // with screen x; keep the per-pixel path.
+        for (unsigned x = firstPixel; x < endPixel; ++x) {
+            if ((windows[x].layers & windowBit) == 0)
+                continue;
+            const unsigned sampleX = x - x % mosaicWidth;
+            const unsigned sourceX = (sampleX + scrollX) & (widthPixels - 1);
+            const unsigned tileX = sourceX >> 3;
+            const uint32_t mapOffset = mapRowOffset +
+                (tileX >> 5) * 0x800 + (tileX & 31) * 2;
+            const uint16_t entry = readVideoRam16ForRendering(mapOffset);
+            const unsigned tile = entry & 0x03FF;
+            unsigned localX = sourceX & 7;
+            unsigned sampleTileY = localY;
+            if ((entry & (1u << 10)) != 0)
+                localX = 7 - localX;
+            if ((entry & (1u << 11)) != 0)
+                sampleTileY = 7 - sampleTileY;
+            const uint32_t tileOffset = characterBase +
+                tile * (eightBit ? 64u : 32u);
+            unsigned colorIndex = 0;
+            if (eightBit) {
+                colorIndex = readVideoRamForRendering(
+                    tileOffset + sampleTileY * 8 + localX);
+            } else {
+                const uint8_t packed = readVideoRamForRendering(
+                    tileOffset + sampleTileY * 4 + localX / 2);
+                colorIndex = (packed >> ((localX & 1) * 4)) & 0x0F;
+            }
+            if (colorIndex == 0)
+                continue;
+            const unsigned paletteIndex = eightBit
+                ? colorIndex
+                : (((entry >> 12) & 0x0F) * 16 + colorIndex);
+            const uint16_t color = readPaletteForRendering(paletteIndex * 2);
+            offerPixel(pixels, x, color, priority, background + 1);
+        }
+        return;
+    }
+
+    // Tile-span path: fetch the map entry and tile row once per tile
+    // (up to 8 screen pixels) instead of once per pixel. Spans are
+    // clamped to the tile boundary, so non-8-aligned scroll and
+    // mid-scanline firstPixel/endPixel cuts produce partial spans at
+    // the edges; map wrap is handled by masking sourceX per span.
+    // Window masking, transparency, palette bank, flip, and
+    // offerPixel priority semantics stay per pixel, unchanged.
+    for (unsigned x = firstPixel; x < endPixel;) {
+        const unsigned sourceX = (x + scrollX) & (widthPixels - 1);
         const unsigned tileX = sourceX >> 3;
-        const unsigned blockX = tileX >> 5;
-        const unsigned blockY = tileY >> 5;
-        const unsigned blocksWide = widthTiles >> 5;
-        const uint32_t blockOffset = (blockX + blockY * blocksWide) * 0x800;
-        const uint32_t mapOffset = screenBase + blockOffset +
-            ((tileY & 31) * 32 + (tileX & 31)) * 2;
+        const unsigned span = std::min(8u - (sourceX & 7), endPixel - x);
+        const uint32_t mapOffset = mapRowOffset +
+            (tileX >> 5) * 0x800 + (tileX & 31) * 2;
         const uint16_t entry = readVideoRam16ForRendering(mapOffset);
         const unsigned tile = entry & 0x03FF;
-        unsigned localX = sourceX & 7;
-        unsigned sampleTileY = localY;
-        if ((entry & (1u << 10)) != 0)
-            localX = 7 - localX;
-        if ((entry & (1u << 11)) != 0)
-            sampleTileY = 7 - sampleTileY;
-
+        const bool flipX = (entry & (1u << 10)) != 0;
+        const unsigned sampleTileY =
+            (entry & (1u << 11)) != 0 ? 7 - localY : localY;
         const uint32_t tileOffset = characterBase +
             tile * (eightBit ? 64u : 32u);
-        unsigned colorIndex = 0;
+        const unsigned paletteBase =
+            eightBit ? 0 : ((entry >> 12) & 0x0F) * 16;
+        uint8_t rowBytes[8];
         if (eightBit) {
-            colorIndex = readVideoRamForRendering(
-                tileOffset + sampleTileY * 8 + localX);
+            for (unsigned i = 0; i < 8; ++i)
+                rowBytes[i] = readVideoRamForRendering(
+                    tileOffset + sampleTileY * 8 + i);
         } else {
-            const uint8_t packed = readVideoRamForRendering(
-                tileOffset + sampleTileY * 4 + localX / 2);
-            colorIndex = (packed >> ((localX & 1) * 4)) & 0x0F;
+            for (unsigned i = 0; i < 4; ++i)
+                rowBytes[i] = readVideoRamForRendering(
+                    tileOffset + sampleTileY * 4 + i);
         }
-        if (colorIndex == 0)
-            continue;
-
-        const unsigned paletteIndex = eightBit
-            ? colorIndex
-            : (((entry >> 12) & 0x0F) * 16 + colorIndex);
-        const uint16_t color = readPaletteForRendering(paletteIndex * 2);
-        offerPixel(pixels, x, color, priority, background + 1);
+        for (unsigned i = 0; i < span; ++i, ++x) {
+            if ((windows[x].layers & windowBit) == 0)
+                continue;
+            unsigned localX = (sourceX + i) & 7;
+            if (flipX)
+                localX = 7 - localX;
+            const unsigned colorIndex = eightBit
+                ? rowBytes[localX]
+                : (rowBytes[localX / 2] >> ((localX & 1) * 4)) & 0x0F;
+            if (colorIndex == 0)
+                continue;
+            const uint16_t color =
+                readPaletteForRendering((paletteBase + colorIndex) * 2);
+            offerPixel(pixels, x, color, priority, background + 1);
+        }
     }
 }
 

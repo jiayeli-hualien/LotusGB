@@ -288,9 +288,29 @@ private:
 
     static uint32_t videoRamOffset(uint32_t address);
     uint16_t readOamForRendering(uint32_t address) const;
-    uint8_t readVideoRamForRendering(uint32_t offset) const;
-    uint16_t readVideoRam16ForRendering(uint32_t offset) const;
-    uint16_t readPaletteForRendering(uint32_t offset) const;
+    // Renderer reads VRAM/palette directly instead of via the CPU bus
+    // path, which re-ran bookkeeping and decoding per pixel. Results are
+    // identical: same 0x18000 mirror fold, halfword alignment, and 1 KiB
+    // palette mask as read8/read16. CPU and DMA still use the bus.
+    // Inlined: these run per pixel in the text-background loop.
+    uint8_t readVideoRamForRendering(uint32_t offset) const {
+        uint32_t folded = offset & 0x1FFFF;
+        if (folded >= 0x18000)
+            folded = 0x10000 + (folded - 0x18000);
+        return videoRam_[folded];
+    }
+    uint16_t readVideoRam16ForRendering(uint32_t offset) const {
+        uint32_t folded = (offset & ~1u) & 0x1FFFF;
+        if (folded >= 0x18000)
+            folded = 0x10000 + (folded - 0x18000);
+        return static_cast<uint16_t>(videoRam_[folded] |
+            (static_cast<uint16_t>(videoRam_[folded + 1]) << 8));
+    }
+    uint16_t readPaletteForRendering(uint32_t offset) const {
+        const uint32_t masked = offset & 0x3FE;
+        return static_cast<uint16_t>(paletteRam_[masked] |
+            (static_cast<uint16_t>(paletteRam_[masked + 1]) << 8));
+    }
     static SaveType detectSaveType(const std::vector<uint8_t> &rom);
     static bool hasRtcMarker(const std::vector<uint8_t> &rom);
     static bool isEepromAddress(uint32_t address);
