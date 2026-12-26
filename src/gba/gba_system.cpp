@@ -1,7 +1,10 @@
 #include "gba_system.hpp"
+#include "gba_event_counters.hpp"
 
 #include <algorithm>
+#include <cassert>
 #include <cstdio>
+#include <cstdlib>
 #include <limits>
 #include <stdexcept>
 #include <utility>
@@ -217,6 +220,7 @@ std::shared_ptr<std::vector<uint8_t>> GbaSystem::getRtcStorage() const {
 }
 
 std::vector<int16_t> GbaSystem::takeAudioSamples() {
+    flushPendingTick();
     return audio_.takeSamples();
 }
 
@@ -233,7 +237,7 @@ uint32_t GbaSystem::endCpuStep(uint32_t baseCycles) {
     return cycles;
 }
 
-uint32_t GbaSystem::gamePakAccessCycles(unsigned region,
+inline uint32_t GbaSystem::gamePakAccessCycles(unsigned region,
                                        bool sequential) const {
     const uint16_t waitcnt = static_cast<uint16_t>(
         io_[REG_WAITCNT - 0x04000000] |
@@ -256,9 +260,33 @@ uint32_t GbaSystem::gamePakAccessCycles(unsigned region,
     return BUS_CYCLE + waitCycles;
 }
 
-void GbaSystem::recordCpuBusAccess(uint32_t address, unsigned width) const {
+inline void GbaSystem::recordCpuBusAccess(uint32_t address,
+                                          unsigned width) const {
     if (!cpuStepActive_)
         return;
+
+    // Fast path: GamePak ROM halfword/byte access, the common case.
+    // Bookkeeping is identical to the generic transaction loop below:
+    // first access in a step charges accessCycles-1, later ones charge
+    // the full accessCycles, and the last-access record feeds the
+    // sequential-access detection of the next transaction.
+    if (address >= 0x08000000 && address < 0x0E000000 && width != 4) {
+        const uint32_t transactionAddress = address & ~uint32_t{1};
+        const unsigned region = (transactionAddress >> 25) & 3;
+        const bool sequential = lastGamePakAccessValid_ &&
+            lastGamePakAccessRegion_ == region &&
+            lastGamePakAccessAddress_ + lastGamePakAccessWidth_ ==
+                transactionAddress;
+        const uint32_t accessCycles = gamePakAccessCycles(region, sequential);
+        cpuStepWaitCycles_ += cpuStepFirstBusAccess_ ? accessCycles - 1
+                                                     : accessCycles;
+        cpuStepFirstBusAccess_ = false;
+        lastGamePakAccessValid_ = true;
+        lastGamePakAccessAddress_ = transactionAddress;
+        lastGamePakAccessWidth_ = 2;
+        lastGamePakAccessRegion_ = region;
+        return;
+    }
 
     const bool gamePakRom = address >= 0x08000000 && address < 0x0E000000;
     const bool gamePakRam = address >= FLASH_BASE &&
@@ -296,15 +324,16 @@ void GbaSystem::recordCpuBusAccess(uint32_t address, unsigned width) const {
     }
 
     const uint32_t firstHalfword = address & ~uint32_t{1};
-    const unsigned halfwords = width == 4 ? 2 : 1;
-    for (unsigned halfword = 0; halfword < halfwords; ++halfword) {
+    for (unsigned halfword = 0; halfword < 2; ++halfword) {
         const uint32_t transactionAddress = firstHalfword + halfword * 2;
         const unsigned region = (transactionAddress >> 25) & 3;
         recordTransaction(transactionAddress, 2, region);
     }
 }
-
 void GbaSystem::reset() {
+    pendingTickCycles_ = 0;
+    deadlineCacheValid_ = false;
+    schedulerDirty_ = true;
     const bool wasMultiplayer = inMultiplayerMode();
     abortMultiplayerTransfer();
     multiplayerError_ = false;
@@ -319,15 +348,9 @@ void GbaSystem::reset() {
     rfuCommandSession_.reset();
     rfuPendingTxData_.reset();
     rfuPendingTxClockChange_ = false;
-    rfuGuestSyncRequired_ = true;
-    rfuGroupedRounds_.clear();
-    rfuCommandGroup_.reset();
-    rfuPendingTxBuffered_ = false;
     rfuParentAttemptPending_ = false;
     rfuParentReplyReady_ = false;
     rfuDataAckPayloadPending_ = false;
-    rfuRadioAwaitingReply_ = false;
-    rfuRadioReplyClockChange_ = false;
     rfuPendingConsumedSequence_.reset();
     rfuLoginActive_ = false;
     rfuCommandSessionActive_ = false;
@@ -430,26 +453,6 @@ uint16_t GbaSystem::readOamForRendering(uint32_t address) const {
     const size_t offset = (address - OAM_BASE) & 0x3FE;
     return static_cast<uint16_t>(renderedOam_[offset] |
         (static_cast<uint16_t>(renderedOam_[offset + 1]) << 8));
-}
-
-// Renderer reads VRAM/palette directly instead of via the CPU bus
-// path, which re-ran bookkeeping and decoding per pixel. Results are
-// identical: same 0x18000 mirror fold, halfword alignment, and 1 KiB
-// palette mask as read8/read16. CPU and DMA still use the bus.
-uint8_t GbaSystem::readVideoRamForRendering(uint32_t offset) const {
-    return videoRam_[videoRamOffset(VRAM_BASE + offset)];
-}
-
-uint16_t GbaSystem::readVideoRam16ForRendering(uint32_t offset) const {
-    const uint32_t folded = videoRamOffset(VRAM_BASE + (offset & ~1u));
-    return static_cast<uint16_t>(videoRam_[folded] |
-        (static_cast<uint16_t>(videoRam_[folded + 1]) << 8));
-}
-
-uint16_t GbaSystem::readPaletteForRendering(uint32_t offset) const {
-    const uint32_t masked = offset & 0x3FE;
-    return static_cast<uint16_t>(paletteRam_[masked] |
-        (static_cast<uint16_t>(paletteRam_[masked + 1]) << 8));
 }
 
 uint8_t GbaSystem::readFlash(uint32_t address) const {
@@ -634,6 +637,8 @@ void GbaSystem::finishEepromDma(uint32_t transferCount) {
 }
 
 uint8_t GbaSystem::read8(uint32_t address) const {
+    maybeFlushBeforeBusAccess(address, false);
+    EventCounters::ioRead(address);
     recordCpuBusAccess(address, 1);
     return read8Impl(address);
 }
@@ -737,6 +742,8 @@ const uint8_t *GbaSystem::directReadData(uint32_t address, unsigned width) const
 }
 
 uint16_t GbaSystem::read16(uint32_t address) const {
+    maybeFlushBeforeBusAccess(address, false);
+    EventCounters::ioRead(address);
     address &= ~uint32_t{1};
     recordCpuBusAccess(address, 2);
     if (const auto *data = directReadData(address, 2))
@@ -752,6 +759,8 @@ uint16_t GbaSystem::read16Impl(uint32_t address) const {
 }
 
 uint32_t GbaSystem::read32(uint32_t address) const {
+    maybeFlushBeforeBusAccess(address, false);
+    EventCounters::ioRead(address);
     address &= ~uint32_t{3};
     recordCpuBusAccess(address, 4);
     if (const auto *data = directReadData(address, 4))
@@ -762,6 +771,8 @@ uint32_t GbaSystem::read32(uint32_t address) const {
 }
 
 void GbaSystem::write8(uint32_t address, uint8_t value) {
+    maybeFlushBeforeBusAccess(address, true);
+    EventCounters::ioWrite(address, dmaActive_);
     recordCpuBusAccess(address, 1);
     if (memoryWriteObserver_)
         memoryWriteObserver_(address, value, 1);
@@ -777,9 +788,14 @@ void GbaSystem::write8Impl(uint32_t address, uint8_t value) {
         internalWorkRam_[(address - 0x03000000) & 0x7FFF] = value;
         return;
     }
-    if (audio_.writeFifo(address, value))
+    if (audio_.writeFifo(address, value)) {
+        EventCounters::guard(EventCounters::EdgeCpuWriteToAudio, true,
+                             EventCounters::NodeAudio);
         return;
+    }
     if (audio_.writeRegister(address, value)) {
+        EventCounters::guard(EventCounters::EdgeCpuWriteToAudio, true,
+                             EventCounters::NodeAudio);
         io_[address - 0x04000000] = value;
         return;
     }
@@ -795,6 +811,8 @@ void GbaSystem::write8Impl(uint32_t address, uint8_t value) {
                 (static_cast<unsigned>(io_[offset + 1]) << 8);
             const auto merged = static_cast<uint16_t>(
                 (stored & ~(0xFFu << shift)) | (static_cast<unsigned>(value) << shift));
+            EventCounters::guard(EventCounters::EdgeCpuWriteToSerial, true,
+                                 EventCounters::NodeSerial);
             writeSerialControl(aligned, merged);
             return;
         }
@@ -857,6 +875,11 @@ void GbaSystem::write8Impl(uint32_t address, uint8_t value) {
                 io_[address - 0x04000000] = control;
                 const bool wasEnabled = (oldControl & 0x0080) != 0;
                 const bool enabled = (control & 0x80) != 0;
+                EventCounters::guard(
+                    EventCounters::EdgeCpuWriteToTimers,
+                    (!wasEnabled && enabled) ||
+                        (oldControl & 3) != (control & 3),
+                    EventCounters::NodeTimers);
                 if (!wasEnabled && enabled) {
                     timerCounter_[timer] = timerReload_[timer];
                     timerPrescalerCycles_[timer] = 0;
@@ -869,11 +892,22 @@ void GbaSystem::write8Impl(uint32_t address, uint8_t value) {
             return;
         }
         io_[address - 0x04000000] = value;
+        if (dmaActive_)
+            // Frequency only: the target device varies (Serial/Audio/
+            // Timers/Display/...), so lighting a fixed node would
+            // distort the dirty distribution. NodeCount = no node lit.
+            EventCounters::guard(EventCounters::EdgeDmaWriteToIo, true,
+                                 EventCounters::NodeCount);
         if (!dmaActive_) {
             for (unsigned channel = 0; channel < 4; ++channel) {
                 const uint32_t controlHighByte =
                     0x040000BB + channel * 12;
                 if (address == controlHighByte) {
+                    EventCounters::guard(
+                        EventCounters::EdgeCpuWriteToDma,
+                        (value & 0x80) != 0 &&
+                            ((loadIo16(0x040000B0 + channel * 12 + 10) >> 12) & 3) == 0,
+                        EventCounters::NodeDma);
                     dmaInitialized_[channel] = false;
                     triggerDma(channel, 0);
                     break;
@@ -915,6 +949,8 @@ void GbaSystem::write8Impl(uint32_t address, uint8_t value) {
 }
 
 void GbaSystem::write16(uint32_t address, uint16_t value) {
+    maybeFlushBeforeBusAccess(address, true);
+    EventCounters::ioWrite(address, dmaActive_);
     address &= ~uint32_t{1};
     recordCpuBusAccess(address, 2);
     if (memoryWriteObserver_)
@@ -924,6 +960,8 @@ void GbaSystem::write16(uint32_t address, uint16_t value) {
 
 void GbaSystem::write16Impl(uint32_t address, uint16_t value) {
     if (address == REG_SIOCNT || address == REG_RCNT) {
+        EventCounters::guard(EventCounters::EdgeCpuWriteToSerial, true,
+                             EventCounters::NodeSerial);
         writeSerialControl(address, value);
         return;
     }
@@ -960,6 +998,8 @@ void GbaSystem::write16Impl(uint32_t address, uint16_t value) {
 }
 
 void GbaSystem::write32(uint32_t address, uint32_t value) {
+    maybeFlushBeforeBusAccess(address, true);
+    EventCounters::ioWrite(address, dmaActive_);
     address &= ~uint32_t{3};
     recordCpuBusAccess(address, 4);
     if (memoryWriteObserver_)
@@ -1382,6 +1422,8 @@ void GbaSystem::beginRemoteBufferedChildTransfer() {
 
 bool GbaSystem::receiveRemoteMultiplayerWord(uint32_t sequence,
                                              uint16_t childWord) {
+    EventCounters::guard(EventCounters::EdgeLinkToSerial, true,
+                         EventCounters::NodeSerial);
     const auto reject = [&](const char *reason, int predictedWord = -1) {
         char detail[320];
         std::snprintf(detail, sizeof(detail),
@@ -1521,13 +1563,12 @@ void GbaSystem::configureRemoteRfuLink(
     RfuAdvertisementSender sendAdvertisement,
     RfuConnectionSender sendConnection, RfuDataSender sendData,
     RfuDataAcceptedSender sendDataAccepted,
-    RfuDisconnectSender sendDisconnect, RfuCompletionMode completionMode) {
+    RfuDisconnectSender sendDisconnect) {
     if (!hasPokemonRfuProfile() || remoteRfuEnabled_ ||
         remoteLinkEnabled_ || linkPeer_ || localId == 0 || peerId == 0 ||
         localId == peerId || !sendAdvertisement || !sendConnection ||
         !sendData)
         throw std::invalid_argument("Invalid remote RFU link");
-    rfuCompletionMode_ = completionMode;
     remoteRfuEnabled_ = true;
     rfuLocalId_ = localId;
     rfuPeerId_ = peerId;
@@ -1552,15 +1593,9 @@ void GbaSystem::configureRemoteRfuLink(
     rfuRetainedTxData_.reset();
     rfuPendingTxData_.reset();
     rfuPendingTxClockChange_ = false;
-    rfuGuestSyncRequired_ = true;
-    rfuGroupedRounds_.clear();
-    rfuCommandGroup_.reset();
-    rfuPendingTxBuffered_ = false;
     rfuParentAttemptPending_ = false;
     rfuParentReplyReady_ = false;
     rfuDataAckPayloadPending_ = false;
-    rfuRadioAwaitingReply_ = false;
-    rfuRadioReplyClockChange_ = false;
     rfuPendingRadioEvents_ = 0;
     sendRfuAdvertisement_ = std::move(sendAdvertisement);
     sendRfuConnection_ = std::move(sendConnection);
@@ -1694,22 +1729,13 @@ void GbaSystem::logRfuDataDiagnostic(
     char trace[384];
     std::snprintf(trace, sizeof(trace),
         "RFU payload: frame=%llu cycles=%llu boundary=%s seq=%u sender=%s "
-        "bytes=%u pc=%08X lr=%08X queued=%zu awaiting_reply=%u reply_ready=%u hex=",
+        "bytes=%u pc=%08X lr=%08X queued=%zu reply_ready=%u hex=",
         static_cast<unsigned long long>(rfuGuestFrameCount_),
         static_cast<unsigned long long>(emulatedCycles_), boundary, sequence,
         senderParent ? "parent" : "child", unsigned(payloadBytes),
         cpu_.programCounter(), cpu_.registerValue(14), rfuDataChannel_.queuedMessages(),
-        unsigned(rfuRadioAwaitingReply_), unsigned(rfuParentReplyReady_));
+        unsigned(rfuParentReplyReady_));
     rfuDiagnosticLogger_(std::string(trace) + (hex.empty() ? "-" : hex));
-}
-
-bool GbaSystem::rfuParentCanDispatch() const {
-    if (rfuCompletionMode_ != RfuCompletionMode::GroupedCommands)
-        return !rfuRadioAwaitingReply_;
-    return rfuGroupedRounds_.size() < GbaRfuDataChannel::MAX_QUEUED_MESSAGES &&
-        rfuGroupedRounds_.size() + rfuDataChannel_.queuedMessages() <
-            GbaRfuDataChannel::MAX_QUEUED_MESSAGES &&
-        (rfuGroupedRounds_.empty() || rfuGroupedRounds_.back().buffered);
 }
 
 bool GbaSystem::dispatchRfuAsync(uint32_t sequence, uint8_t payloadBytes,
@@ -1717,99 +1743,16 @@ bool GbaSystem::dispatchRfuAsync(uint32_t sequence, uint8_t payloadBytes,
     if (!sendRfuData_(sequence, payloadBytes, words)) return false;
     // Intentional adapter compatibility policy: immutable local transport
     // ownership completes TX; independent peer packets publish RX later.
-    // No NI ACK, application block, or readiness payload is synthesized.
-    // Unlike grouped prefixes, this policy has no per-round reply pairing.
-    // See docs/gba-rfu-protocol.md: Asynchronous adapter experiment.
+    // No NI ACK, application block, or readiness payload is synthesized,
+    // and there is no per-round reply pairing.
+    // See docs/gba-rfu-implementation-reference.en.md: Asynchronous adapter.
     if (rfuIsParent_ && clockChange) rfuParentReplyReady_ = true;
     logRfuDataDiagnostic("tx_dispatch", sequence, payloadBytes, words, rfuIsParent_);
     return true;
 }
 
-bool GbaSystem::dispatchRfuParent(uint32_t sequence, uint8_t payloadBytes,
-    const std::vector<uint32_t> &words, bool clockChange, bool buffered) {
-    if (!rfuParentCanDispatch()) return false;
-    rfuGroupedRounds_.push_back({sequence, clockChange, buffered});
-    rfuRadioAwaitingReply_ = true;
-    if (!sendRfuData_(sequence, payloadBytes, words)) {
-        rfuGroupedRounds_.pop_back();
-        rfuRadioAwaitingReply_ = !rfuGroupedRounds_.empty();
-        return false;
-    }
-    // Intentional compatibility behavior: a prefix's radio slot ACK means
-    // immutable local/transport storage, not remote receipt. The last block
-    // fragment and readiness/unknown commands fence all preceding replies.
-    // Guest NI/application ACK contents are never generated here.
-    // See docs/gba-rfu-protocol.md: Grouped command pipeline.
-    if (clockChange && buffered)
-        rfuParentReplyReady_ = true;
-    if (rfuDetailedDiagnostics_) {
-        char trace[160];
-        std::snprintf(trace, sizeof(trace), "RFU group dispatch: seq=%u completion=%s pending=%zu",
-                      sequence, buffered ? "buffered-prefix" : "peer-fence", rfuGroupedRounds_.size());
-        logRfuDiagnostic(trace, true);
-    }
-    logRfuDataDiagnostic("tx_dispatch", sequence, payloadBytes, words, true);
-    return true;
-}
-
 bool GbaSystem::rfuParentPollReady() const {
-    if (rfuCompletionMode_ == RfuCompletionMode::GroupedCommands ||
-        rfuCompletionMode_ == RfuCompletionMode::AsyncAdapter)
-        return rfuIsParent_ && rfuParentAttemptPending_ && rfuParentReplyReady_;
-    return rfuIsParent_ && rfuCompletionMode_ != RfuCompletionMode::RemoteReply &&
-        rfuParentAttemptPending_ &&
-        (rfuCompletionMode_ != RfuCompletionMode::GuardedLocalPoll ||
-         !rfuGuestSyncRequired_ || rfuParentReplyReady_);
-}
-
-void GbaSystem::observeRfuSyncPayload(
-    bool senderParent, uint8_t payloadBytes, const std::vector<uint32_t> &words) {
-    if (rfuCompletionMode_ != RfuCompletionMode::GuardedLocalPoll || !payloadBytes)
-        return;
-    const auto byte = [&words](size_t index) {
-        return static_cast<uint8_t>(words[index / 4] >> ((index % 4) * 8));
-    };
-    const size_t headerBytes = senderParent ? 3u : 2u;
-    // A one-byte ghost send is no evidence of an application phase change.
-    if (senderParent && payloadBytes == 1)
-        return;
-    bool critical = false, ownKeys = false;
-    size_t offset = 0;
-    while (offset + headerBytes <= payloadBytes && words.size() * 4 >= payloadBytes) {
-        uint32_t header = 0;
-        for (size_t i = 0; i < headerBytes; ++i)
-            header |= uint32_t{byte(offset + i)} << (i * 8);
-        const size_t length = header & (senderParent ? 127u : 31u);
-        const unsigned state = (header >> (senderParent ? 14 : 10)) & 15;
-        offset += headerBytes;
-        if (offset + length > payloadBytes) { critical = true; break; }
-        if (state != 4 || length != (senderParent ? 70u : 14u)) {
-            critical = true; // NI and unrecognized data retain synchronous completion.
-        } else {
-            for (size_t row = 0; row < length / 14; ++row) {
-                const size_t at = offset + row * 14;
-                uint16_t command = static_cast<uint16_t>(byte(at) | (uint16_t{byte(at + 1)} << 8));
-                if (!senderParent) command &= 0xFF1F; // Child application sequence bits.
-                if (command && command != 0xBE00) critical = true;
-                if (senderParent && row == 0 && command == 0xBE00) ownKeys = true;
-            }
-        }
-        offset += length;
-    }
-    if (offset != payloadBytes) critical = true;
-    // Emerald's trade UI conditionally installs a standby callback only after
-    // its block sender is idle, then advances the UI unconditionally. Letting
-    // local fade frames outrun that callback loses the standby handoff.
-    // Keep the entire data phase synchronous, including idle gaps. Only an
-    // explicit parent-owned pure key stream opens local polling again.
-    // This profile-specific compatibility boundary is documented in
-    // docs/gba-rfu-protocol.md; it is not a hardware RFU timing claim.
-    const bool required = critical ? true : (ownKeys ? false : rfuGuestSyncRequired_);
-    if (required != rfuGuestSyncRequired_) {
-        rfuGuestSyncRequired_ = required;
-        logRfuDiagnostic(required ? "RFU sync boundary: data phase requires peer completion"
-                                  : "RFU sync boundary: pure key phase permits local polls", true);
-    }
+    return rfuIsParent_ && rfuParentAttemptPending_ && rfuParentReplyReady_;
 }
 
 void GbaSystem::logRfuFrameDiagnostic() {
@@ -1827,7 +1770,7 @@ void GbaSystem::logRfuFrameDiagnostic() {
         "mode=%02X thumb=%u halted=%u buttons=%03X input_latch=%03X "
         "dispcnt=%04X bldcnt=%04X bldalpha=%04X bldy=%04X black=%zu "
         "pixels=%zu fb_hash=%08X siocnt=%04X ie=%04X if=%04X ime=%04X "
-        "queued=%zu next_rx=%u next_tx=%u awaiting_reply=%u reply_ready=%u sync_required=%u",
+        "queued=%zu next_rx=%u next_tx=%u reply_ready=%u",
         static_cast<unsigned long long>(rfuGuestFrameCount_),
         static_cast<unsigned long long>(emulatedCycles_), rfuIsParent_ ? "parent" : "child",
         cpu_.programCounter(), cpu_.registerValue(14), cpu_.registerValue(13),
@@ -1837,8 +1780,7 @@ void GbaSystem::logRfuFrameDiagnostic() {
         loadIo16(0x04000054), black, frameBuffer_.size(), hash, loadIo16(REG_SIOCNT),
         loadIo16(REG_IE), loadIo16(REG_IF), loadIo16(REG_IME),
         rfuDataChannel_.queuedMessages(), rfuDataChannel_.expectedSequence(),
-        rfuNextDataSequence_, unsigned(rfuRadioAwaitingReply_), unsigned(rfuParentReplyReady_),
-        unsigned(rfuGuestSyncRequired_));
+        rfuNextDataSequence_, unsigned(rfuParentReplyReady_));
     rfuDiagnosticLogger_(trace);
 }
 
@@ -1943,83 +1885,26 @@ bool GbaSystem::receiveRemoteRfuConnectionResult(
 GbaSystem::RfuDataReceiveResult GbaSystem::receiveRemoteRfuData(
     uint32_t sequence, uint8_t payloadBytes,
     const std::vector<uint32_t> &frameWords) {
-    // Reference children retain an immutable reply; async children retain an
-    // immutable pending uplink. Neither can admit new RX over unfinished TX
-    // or lose an event by admitting another packet during its A8/0x26 cycle.
+    EventCounters::guard(EventCounters::EdgeLinkToSerial, true,
+                         EventCounters::NodeSerial);
+    // A child retains an immutable pending uplink. It cannot admit new RX
+    // over unfinished TX or lose an event by admitting another packet during
+    // its A8/0x26 cycle.
     if (remoteRfuEnabled_ && rfuConnected_ && !rfuIsParent_ &&
-        (rfuPendingTxData_ ||
-         ((rfuCompletionMode_ == RfuCompletionMode::GroupedCommands ||
-           rfuCompletionMode_ == RfuCompletionMode::AsyncAdapter) &&
-          (rfuPendingRadioEvents_ || rfuAdapterAwaitingAck_ ||
-           rfuPendingConsumedSequence_ || rfuDataChannel_.hasReceived()))))
+        (rfuPendingTxData_ || rfuPendingRadioEvents_ ||
+         rfuAdapterAwaitingAck_ || rfuPendingConsumedSequence_ ||
+         rfuDataChannel_.hasReceived()))
         return RfuDataReceiveResult::QueueFull;
-    if (remoteRfuEnabled_ && rfuConnected_ && rfuIsParent_ &&
-        rfuCompletionMode_ == RfuCompletionMode::GroupedCommands &&
-        (rfuGroupedRounds_.empty() || rfuGroupedRounds_.front().sequence != sequence))
-        return RfuDataReceiveResult::UnexpectedSequence;
     const auto result = rfuDataChannel_.receive(sequence, payloadBytes, frameWords);
     if (result != RfuDataReceiveResult::Accepted)
         return result;
     logRfuDataDiagnostic("rx_admit", sequence, payloadBytes, frameWords, !rfuIsParent_);
-    if (rfuCompletionMode_ == RfuCompletionMode::AsyncAdapter) {
-        // Independent ordered streams: a client write is not the reply to a
-        // particular parent packet. Local TX completion never creates RX.
-        if (rfuIsParent_) rfuDataChannel_.advanceParentRadioCycle();
-        else ++rfuPendingRadioEvents_;
-        if (sendRfuDataAccepted_) sendRfuDataAccepted_(sequence);
-        return result;
-    }
-    if (rfuIsParent_) {
-        observeRfuSyncPayload(false, payloadBytes, frameWords);
-        if (rfuCompletionMode_ == RfuCompletionMode::GroupedCommands) {
-            const auto round = rfuGroupedRounds_.front();
-            rfuGroupedRounds_.pop_front();
-            rfuDataChannel_.advanceParentRadioCycle();
-            rfuRadioAwaitingReply_ = !rfuGroupedRounds_.empty();
-            if (!round.buffered) {
-                if (round.clockChange) {
-                    rfuParentReplyReady_ = true;
-                    rfuCommandGroup_.completeFence();
-                }
-                // An ordinary 0x24 never entered the command-group planner.
-                // Its reply must preserve a newer queued 0x25 initializer.
-            }
-        } else if (rfuRadioAwaitingReply_) {
-            // The reference model completes both directions at this real
-            // child-reply boundary, rather than pipelining buffered prefixes.
-            rfuDataChannel_.advanceParentRadioCycle();
-            if (rfuRadioReplyClockChange_) {
-                if (rfuCompletionMode_ != RfuCompletionMode::RemoteReply)
-                    rfuParentReplyReady_ = true;
-                else
-                    ++rfuPendingRadioEvents_;
-            }
-            rfuRadioAwaitingReply_ = false;
-            rfuRadioReplyClockChange_ = false;
-        }
-    } else {
-        // Snapshot the scheduled child TX when a parent exchange arrives.
-        // Subsequent guest writes can prepare the next exchange, but cannot
-        // mutate this reply. An empty child slot still completes the exchange.
-        const uint8_t count = rfuRetainedTxData_ ? rfuRetainedTxData_->payloadBytes : 0;
-        const std::vector<uint32_t> reply = rfuRetainedTxData_
-            ? rfuRetainedTxData_->frameWords : std::vector<uint32_t>{};
-        // One scheduled child uplink belongs to one selected exchange. NI
-        // retries are fresh guest writes; do not invent new application data
-        // by retransmitting an already selected child slot on every cycle.
-        rfuRetainedTxData_.reset();
-        if (sendRfuData_(rfuNextDataSequence_, count, reply)) {
-            logRfuDataDiagnostic("tx_dispatch", rfuNextDataSequence_, count, reply, false);
-            ++rfuNextDataSequence_;
-        } else {
-            rfuPendingTxData_ = RemoteRfuData{rfuNextDataSequence_, count, reply};
-            rfuPendingTxClockChange_ = false;
-        }
-        ++rfuPendingRadioEvents_;
-    }
+    // Independent ordered streams: a client write is not the reply to a
+    // particular parent packet. Local TX completion never creates RX.
+    if (rfuIsParent_) rfuDataChannel_.advanceParentRadioCycle();
+    else ++rfuPendingRadioEvents_;
     // Admission credit is independent of guest reads and NI acknowledgements.
-    if (sendRfuDataAccepted_)
-        sendRfuDataAccepted_(sequence);
+    if (sendRfuDataAccepted_) sendRfuDataAccepted_(sequence);
     return result;
 }
 
@@ -2051,16 +1936,10 @@ void GbaSystem::receiveRemoteRfuDisconnect() {
     rfuRetainedTxData_.reset();
     rfuPendingTxData_.reset();
     rfuPendingTxClockChange_ = false;
-    rfuGuestSyncRequired_ = true;
-    rfuGroupedRounds_.clear();
-    rfuCommandGroup_.reset();
-    rfuPendingTxBuffered_ = false;
     rfuParentAttemptPending_ = false;
     rfuParentReplyReady_ = false;
     if (!rfuAdapterAwaitingAck_)
         rfuDataAckPayloadPending_ = false;
-    rfuRadioAwaitingReply_ = false;
-    rfuRadioReplyClockChange_ = false;
     rfuMasterSwitchPending_ = false;
 }
 
@@ -2074,15 +1953,9 @@ void GbaSystem::disconnectRemoteRfuLink() {
     rfuRetainedTxData_.reset();
     rfuPendingTxData_.reset();
     rfuPendingTxClockChange_ = false;
-    rfuGuestSyncRequired_ = true;
-    rfuGroupedRounds_.clear();
-    rfuCommandGroup_.reset();
-    rfuPendingTxBuffered_ = false;
     rfuParentAttemptPending_ = false;
     rfuParentReplyReady_ = false;
     rfuDataAckPayloadPending_ = false;
-    rfuRadioAwaitingReply_ = false;
-    rfuRadioReplyClockChange_ = false;
     rfuPendingRadioEvents_ = 0;
     rfuAdapterClockMaster_ = false;
     rfuAdapterAwaitingAck_ = false;
@@ -2320,10 +2193,6 @@ void GbaSystem::writeSerialControl(uint32_t address, uint16_t value) {
         rfuAdapterClockMaster_ = false;
         rfuAdapterAwaitingAck_ = false;
         rfuAdapterEventCommand_ = 0;
-        rfuGuestSyncRequired_ = true;
-        rfuGroupedRounds_.clear();
-        rfuCommandGroup_.reset();
-        rfuPendingTxBuffered_ = false;
         rfuParentAttemptPending_ = false;
         rfuParentReplyReady_ = false;
         rfuDataAckPayloadPending_ = false;
@@ -2503,6 +2372,9 @@ void GbaSystem::completeMultiplayerTransfer() {
             endpoint->storeIo16(REG_SIOMULTI0 + 2,
                                 multiplayerWords_[1]);
             endpoint->multiplayerBusy_ = false;
+            EventCounters::guard(EventCounters::EdgeSerialToIrq,
+                (endpoint->read16Impl(REG_SIOCNT) & SIO_IRQ_ENABLE) != 0,
+                EventCounters::NodeIrq);
             if (endpoint->read16Impl(REG_SIOCNT) & SIO_IRQ_ENABLE)
                 endpoint->storeIo16(REG_IF,
                     endpoint->read16Impl(REG_IF) | IRQ_SERIAL);
@@ -2512,6 +2384,9 @@ void GbaSystem::completeMultiplayerTransfer() {
             storeIo16(REG_SIOMULTI0 + 2 * slot,
                       slot < 2 ? multiplayerWords_[slot] : 0xFFFF);
         multiplayerBusy_ = false;
+        EventCounters::guard(EventCounters::EdgeSerialToIrq,
+            (read16Impl(REG_SIOCNT) & SIO_IRQ_ENABLE) != 0,
+            EventCounters::NodeIrq);
         if (read16Impl(REG_SIOCNT) & SIO_IRQ_ENABLE)
             storeIo16(REG_IF, read16Impl(REG_IF) | IRQ_SERIAL);
     }
@@ -2562,15 +2437,9 @@ void GbaSystem::answerEmeraldRfuRequest(
         rfuDataChannel_.disconnect();
         rfuPendingTxData_.reset();
         rfuPendingTxClockChange_ = false;
-        rfuGuestSyncRequired_ = true;
-        rfuGroupedRounds_.clear();
-        rfuCommandGroup_.reset();
-        rfuPendingTxBuffered_ = false;
         rfuParentAttemptPending_ = false;
         rfuParentReplyReady_ = false;
         rfuDataAckPayloadPending_ = false;
-        rfuRadioAwaitingReply_ = false;
-        rfuRadioReplyClockChange_ = false;
         rfuConnected_ = false;
         rfuIsParent_ = false;
         rfuConnectionPending_ = false;
@@ -2706,83 +2575,22 @@ void GbaSystem::answerEmeraldRfuRequest(
     case 0x24: // Send link-layer data.
     case 0x25: // Send data and switch clock role.
         accepted = remoteRfuEnabled_ && rfuConnected_ && sendRfuData_ &&
-            !(rfuCompletionMode_ == RfuCompletionMode::AsyncAdapter && rfuPendingTxData_) &&
-            (!rfuIsParent_ || !rfuPendingTxData_ || !rfuPendingTxClockChange_) &&
+            !rfuPendingTxData_ &&
             !request.payload.empty() &&
             request.payload.size() <= GbaRfuRequestDecoder::MAX_PAYLOAD_WORDS &&
-            !(rfuIsParent_ && rfuCompletionMode_ != RfuCompletionMode::RemoteReply &&
-              request.command == 0x25 &&
-              ((rfuCompletionMode_ == RfuCompletionMode::GroupedCommands
-                    ? (!rfuGroupedRounds_.empty() && rfuGroupedRounds_.back().clockChange &&
-                       !rfuGroupedRounds_.back().buffered)
-                    : (rfuRadioAwaitingReply_ && rfuRadioReplyClockChange_)) ||
-               rfuParentReplyReady_ || rfuParentAttemptPending_ ||
-               (rfuPendingTxData_ && rfuPendingTxClockChange_)));
+            !(rfuIsParent_ && request.command == 0x25 &&
+              (rfuParentReplyReady_ || rfuParentAttemptPending_));
         if (accepted) {
             const uint32_t txSequence = rfuNextDataSequence_;
             const auto admit = [this, &request](uint8_t bytes,
                                                 const std::vector<uint32_t> &words) {
                 logRfuDataDiagnostic("tx_write", rfuNextDataSequence_, bytes, words, rfuIsParent_);
-                if (rfuCompletionMode_ == RfuCompletionMode::AsyncAdapter) {
-                    if (dispatchRfuAsync(rfuNextDataSequence_, bytes, words, request.command == 0x25)) {
-                        ++rfuNextDataSequence_;
-                    } else {
-                        rfuPendingTxData_ = RemoteRfuData{rfuNextDataSequence_, bytes, words};
-                        rfuPendingTxClockChange_ = request.command == 0x25;
-                    }
-                    return true;
-                }
-                if (rfuIsParent_)
-                    observeRfuSyncPayload(true, bytes, words);
-                // A child send only writes its live TX register. The next
-                // parent-triggered exchange selects and returns a snapshot.
-                if (!rfuIsParent_)
-                    return true;
-                const bool grouped = rfuCompletionMode_ == RfuCompletionMode::GroupedCommands;
-                const bool prefix = grouped && request.command == 0x25 &&
-                    rfuCommandGroup_.append(bytes, words) ==
-                        GbaRfuCommandGroup::Decision::BufferedPrefix;
-                // Reserve the last RX/round slot for a peer-confirmed event.
-                // Otherwise all slots can hold late prefix replies while the
-                // guest waits for a new send's ACK before it can read 0x26.
-                // That event lets the guest consume RX without dropping data.
-                const bool buffered = prefix &&
-                    rfuGroupedRounds_.size() + rfuDataChannel_.queuedMessages() + 1 <
-                        GbaRfuDataChannel::MAX_QUEUED_MESSAGES;
-                if (grouped) {
-                    if (dispatchRfuParent(rfuNextDataSequence_, bytes, words,
-                                          request.command == 0x25, buffered)) {
-                        ++rfuNextDataSequence_;
-                        return true;
-                    }
+                if (dispatchRfuAsync(rfuNextDataSequence_, bytes, words, request.command == 0x25)) {
+                    ++rfuNextDataSequence_;
+                } else {
                     rfuPendingTxData_ = RemoteRfuData{rfuNextDataSequence_, bytes, words};
                     rfuPendingTxClockChange_ = request.command == 0x25;
-                    rfuPendingTxBuffered_ = buffered;
-                    return true;
                 }
-                if (rfuPendingTxData_) {
-                    rfuPendingTxData_->payloadBytes = bytes;
-                    rfuPendingTxData_->frameWords = words;
-                    rfuPendingTxClockChange_ = request.command == 0x25;
-                    logRfuDiagnostic("RFU local TX register updated before exchange admission", true);
-                    return true;
-                }
-                if (!rfuRadioAwaitingReply_) {
-                    // Install state before invoking a sender: deterministic
-                    // in-process peers may reply synchronously.
-                    rfuRadioAwaitingReply_ = true;
-                    rfuRadioReplyClockChange_ = request.command == 0x25;
-                    if (sendRfuData_(rfuNextDataSequence_, bytes, words)) {
-                        logRfuDataDiagnostic("tx_dispatch", rfuNextDataSequence_, bytes, words, true);
-                        ++rfuNextDataSequence_;
-                        return true;
-                    }
-                    rfuRadioAwaitingReply_ = false;
-                    rfuRadioReplyClockChange_ = false;
-                }
-                rfuPendingTxData_ = RemoteRfuData{rfuNextDataSequence_, bytes, words};
-                rfuPendingTxClockChange_ = request.command == 0x25;
-                logRfuDiagnostic("RFU local TX buffered; command ACK remains local", true);
                 return true;
             };
             // Parent TX stores the byte count directly. Child TX encodes
@@ -2856,8 +2664,7 @@ void GbaSystem::answerEmeraldRfuRequest(
             }
             if (request.command == 0x25) {
                 rfuMasterSwitchPending_ = accepted;
-                if (accepted && rfuIsParent_ &&
-                    rfuCompletionMode_ != RfuCompletionMode::RemoteReply)
+                if (accepted && rfuIsParent_)
                     rfuParentAttemptPending_ = true;
             }
         }
@@ -2922,8 +2729,8 @@ void GbaSystem::answerEmeraldRfuRequest(
         break;
     case 0x37: // Resume an outstanding parent exchange, without resending it.
         accepted = noParameters() && remoteRfuEnabled_ && rfuConnected_ &&
-            rfuIsParent_ && rfuCompletionMode_ != RfuCompletionMode::RemoteReply &&
-            (rfuRadioAwaitingReply_ || rfuParentReplyReady_ ||
+            rfuIsParent_ &&
+            (rfuParentReplyReady_ ||
              (rfuPendingTxData_ && rfuPendingTxClockChange_));
         if (accepted) {
             rfuParentAttemptPending_ = true;
@@ -2981,44 +2788,13 @@ void GbaSystem::answerEmeraldRfuRequest(
 }
 
 void GbaSystem::servicePendingEmeraldRfuTransmit() {
-    if (!rfuPendingTxData_ || !remoteRfuEnabled_ || !rfuConnected_ ||
-        (rfuIsParent_ && !rfuParentCanDispatch()))
+    if (!rfuPendingTxData_ || !remoteRfuEnabled_ || !rfuConnected_)
         return;
     const auto packet = *rfuPendingTxData_;
-    if (rfuCompletionMode_ == RfuCompletionMode::AsyncAdapter) {
-        if (!dispatchRfuAsync(packet.sequence, packet.payloadBytes, packet.frameWords,
-                               rfuPendingTxClockChange_)) return;
-        ++rfuNextDataSequence_;
-        rfuPendingTxData_.reset(); rfuPendingTxClockChange_ = false;
-        return;
-    }
-    if (rfuIsParent_ && rfuCompletionMode_ == RfuCompletionMode::GroupedCommands) {
-        if (!dispatchRfuParent(packet.sequence, packet.payloadBytes, packet.frameWords,
-                               rfuPendingTxClockChange_, rfuPendingTxBuffered_)) return;
-        ++rfuNextDataSequence_;
-        rfuPendingTxData_.reset(); rfuPendingTxClockChange_ = false;
-        rfuPendingTxBuffered_ = false;
-        return;
-    }
-    if (rfuIsParent_) {
-        rfuRadioAwaitingReply_ = true;
-        rfuRadioReplyClockChange_ = rfuPendingTxClockChange_;
-    }
-    if (!sendRfuData_(packet.sequence, packet.payloadBytes, packet.frameWords)) {
-        if (rfuIsParent_) {
-            rfuRadioAwaitingReply_ = false;
-            rfuRadioReplyClockChange_ = false;
-        }
-        return;
-    }
-    logRfuDataDiagnostic("tx_dispatch", packet.sequence, packet.payloadBytes,
-                         packet.frameWords, rfuIsParent_);
+    if (!dispatchRfuAsync(packet.sequence, packet.payloadBytes, packet.frameWords,
+                           rfuPendingTxClockChange_)) return;
     ++rfuNextDataSequence_;
-    char trace[128];
-    std::snprintf(trace, sizeof(trace), "RFU local TX dispatched: seq=%u", packet.sequence);
-    logRfuDiagnostic(trace, true);
-    rfuPendingTxData_.reset();
-    rfuPendingTxClockChange_ = false;
+    rfuPendingTxData_.reset(); rfuPendingTxClockChange_ = false;
 }
 
 void GbaSystem::tickNormalSerial(uint32_t cycles) {
@@ -3069,9 +2845,9 @@ void GbaSystem::tickNormalSerial(uint32_t cycles) {
                 // peer ACK. Emerald's empty 0x28 implies all slots succeeded;
                 // an explicit mask of zero instead selects its 0x37 retry
                 // path and releases the main loop while WAN delivery waits.
-                // See docs/gba-rfu-protocol.md: Local parent completion polls.
+                // See docs/gba-rfu-implementation-reference.en.md:
+                // Local parent completion.
                 const bool localPoll = rfuIsParent_ &&
-                    rfuCompletionMode_ != RfuCompletionMode::RemoteReply &&
                     rfuParentAttemptPending_;
                 rfuDataAckPayloadPending_ = localPoll;
                 rfuDataAckMask_ = rfuParentReplyReady_
@@ -3141,6 +2917,8 @@ void GbaSystem::tickNormalSerial(uint32_t cycles) {
         storeIo16(REG_SIOMULTI0, static_cast<uint16_t>(adapterWord));
         storeIo16(REG_SIOMULTI0 + 2,
                   static_cast<uint16_t>(adapterWord >> 16));
+        EventCounters::guard(EventCounters::EdgeSerialToIrq,
+            (control & SIO_IRQ_ENABLE) != 0, EventCounters::NodeIrq);
         if (control & SIO_IRQ_ENABLE)
             storeIo16(REG_IF, read16Impl(REG_IF) | IRQ_SERIAL);
         return;
@@ -3224,6 +3002,8 @@ void GbaSystem::tickNormalSerial(uint32_t cycles) {
                   static_cast<uint16_t>((read16Impl(REG_SIODATA8) & 0xFF00) |
                                         0x00FF));
     }
+    EventCounters::guard(EventCounters::EdgeSerialToIrq,
+        (control & SIO_IRQ_ENABLE) != 0, EventCounters::NodeIrq);
     if (control & SIO_IRQ_ENABLE)
         storeIo16(REG_IF, read16Impl(REG_IF) | IRQ_SERIAL);
 }
@@ -3277,8 +3057,18 @@ void GbaSystem::tick(uint32_t cycles) {
             renderedOamInitialized_ = true;
 
             if (line < SCREEN_HEIGHT) {
-                for (unsigned channel = 0; channel < 4; ++channel)
+                for (unsigned channel = 0; channel < 4; ++channel) {
+                    const uint16_t dmaControl =
+                        loadIo16(0x040000B0 + channel * 12 + 10);
+                    EventCounters::guard(EventCounters::EdgeDisplayToDma,
+                        (dmaControl & 0x8000) != 0 &&
+                            ((dmaControl >> 12) & 3) == 2,
+                        EventCounters::NodeDma);
                     triggerDma(channel, 2);
+                }
+                EventCounters::guard(EventCounters::EdgeDisplayToIrq,
+                    (loadIo16(REG_DISPSTAT) & (1u << 4)) != 0,
+                    EventCounters::NodeIrq);
                 if ((read16(REG_DISPSTAT) & (1u << 4)) != 0)
                     requestInterrupt(IRQ_HBLANK);
             }
@@ -3290,11 +3080,25 @@ void GbaSystem::tick(uint32_t cycles) {
         if (nextLine == SCREEN_HEIGHT) {
             // A frontend run can end mid-scanout while waiting for a link peer.
             completedFrameBuffer_ = frameBuffer_;
+            EventCounters::guard(EventCounters::EdgeDisplayToIrq,
+                (loadIo16(REG_DISPSTAT) & (1u << 3)) != 0,
+                EventCounters::NodeIrq);
             if ((read16(REG_DISPSTAT) & (1u << 3)) != 0)
                 requestInterrupt(IRQ_VBLANK);
-            for (unsigned channel = 0; channel < 4; ++channel)
+            for (unsigned channel = 0; channel < 4; ++channel) {
+                const uint16_t dmaControl =
+                    loadIo16(0x040000B0 + channel * 12 + 10);
+                EventCounters::guard(EventCounters::EdgeDisplayToDma,
+                    (dmaControl & 0x8000) != 0 &&
+                        ((dmaControl >> 12) & 3) == 1,
+                    EventCounters::NodeDma);
                 triggerDma(channel, 1);
+            }
         }
+        EventCounters::guard(EventCounters::EdgeDisplayToIrq,
+            nextLine == static_cast<uint8_t>(loadIo16(REG_DISPSTAT) >> 8) &&
+                (loadIo16(REG_DISPSTAT) & (1u << 5)) != 0,
+            EventCounters::NodeIrq);
         if (nextLine == static_cast<uint8_t>(read16(REG_DISPSTAT) >> 8) &&
             (read16(REG_DISPSTAT) & (1u << 5)) != 0)
             requestInterrupt(IRQ_VCOUNT);
@@ -3305,8 +3109,13 @@ void GbaSystem::flushCurrentScanline() {
     const uint16_t scanline = static_cast<uint16_t>(
         frameCycle_ / CYCLES_PER_SCANLINE);
     const uint32_t lineCycle = frameCycle_ % CYCLES_PER_SCANLINE;
-    if (scanline >= SCREEN_HEIGHT || lineCycle >= HDRAW_CYCLES)
+    if (scanline >= SCREEN_HEIGHT || lineCycle >= HDRAW_CYCLES) {
+        EventCounters::guard(
+            dmaActive_ ? EventCounters::EdgeDmaWriteToDisplay
+                       : EventCounters::EdgeCpuWriteToDisplay,
+            false, EventCounters::NodeDisplay);
         return;
+    }
 
     if (renderedScanline_ != scanline) {
         renderedScanline_ = scanline;
@@ -3315,9 +3124,18 @@ void GbaSystem::flushCurrentScanline() {
 
     const unsigned pixel = std::min<unsigned>(
         lineCycle / (HDRAW_CYCLES / SCREEN_WIDTH), SCREEN_WIDTH);
-    if (pixel <= renderedPixel_)
+    if (pixel <= renderedPixel_) {
+        EventCounters::guard(
+            dmaActive_ ? EventCounters::EdgeDmaWriteToDisplay
+                       : EventCounters::EdgeCpuWriteToDisplay,
+            false, EventCounters::NodeDisplay);
         return;
+    }
 
+    EventCounters::guard(
+        dmaActive_ ? EventCounters::EdgeDmaWriteToDisplay
+                   : EventCounters::EdgeCpuWriteToDisplay,
+        true, EventCounters::NodeDisplay);
     renderScanline(scanline, renderedPixel_, pixel);
     renderedPixel_ = pixel;
 }
@@ -3355,10 +3173,18 @@ void GbaSystem::incrementTimer(unsigned timer, uint32_t ticks) {
         ticks -= ticksUntilOverflow;
         timerCounter_[timer] = timerReload_[timer];
         const uint8_t refillMask = audio_.onTimerOverflow(timer);
+        EventCounters::guard(EventCounters::EdgeTimersToAudio,
+                             refillMask != 0, EventCounters::NodeAudio);
         for (unsigned fifo = 0; fifo < 2; ++fifo) {
+            EventCounters::guard(EventCounters::EdgeAudioToDma,
+                (refillMask & (1u << fifo)) != 0,
+                EventCounters::NodeDma);
             if ((refillMask & (1u << fifo)) != 0)
                 requestSoundDma(fifo);
         }
+        EventCounters::guard(EventCounters::EdgeTimersToIrq,
+                             (control & 0x0040) != 0,
+                             EventCounters::NodeIrq);
         if ((control & 0x0040) != 0) {
             const uint32_t interrupt = 1u << (3 + timer);
             const size_t offset = REG_IF - 0x04000000;
@@ -3372,6 +3198,9 @@ void GbaSystem::incrementTimer(unsigned timer, uint32_t ticks) {
         if (timer < 3) {
             const uint16_t nextControl =
                 loadIo16(TIMER_BASE + (timer + 1) * 4 + 2);
+            EventCounters::guard(EventCounters::EdgeTimerCascade,
+                (nextControl & 0x0084) == 0x0084,
+                EventCounters::NodeTimers);
             if ((nextControl & 0x0084) == 0x0084)
                 incrementTimer(timer + 1, 1);
         }
@@ -3553,46 +3382,98 @@ void GbaSystem::renderTextBackground(unsigned background, unsigned y,
     const unsigned sourceY = (sampleY + scrollY) & (heightPixels - 1);
     const unsigned tileY = sourceY >> 3;
     const unsigned localY = sourceY & 7;
-    for (unsigned x = firstPixel; x < endPixel; ++x) {
-        if ((windows[x].layers & (1u << background)) == 0)
-            continue;
-        const unsigned sampleX = mosaicEnabled ? x - x % mosaicWidth : x;
-        const unsigned sourceX = (sampleX + scrollX) & (widthPixels - 1);
+    const unsigned windowBit = 1u << background;
+    const unsigned blocksWide = widthTiles >> 5;
+    const uint32_t mapRowOffset = screenBase +
+        ((tileY >> 5) * blocksWide) * 0x800 + (tileY & 31) * 64;
+    if (mosaicEnabled) {
+        // Mosaic resamples x in groups, so tile spans do not line up
+        // with screen x; keep the per-pixel path.
+        for (unsigned x = firstPixel; x < endPixel; ++x) {
+            if ((windows[x].layers & windowBit) == 0)
+                continue;
+            const unsigned sampleX = x - x % mosaicWidth;
+            const unsigned sourceX = (sampleX + scrollX) & (widthPixels - 1);
+            const unsigned tileX = sourceX >> 3;
+            const uint32_t mapOffset = mapRowOffset +
+                (tileX >> 5) * 0x800 + (tileX & 31) * 2;
+            const uint16_t entry = readVideoRam16ForRendering(mapOffset);
+            const unsigned tile = entry & 0x03FF;
+            unsigned localX = sourceX & 7;
+            unsigned sampleTileY = localY;
+            if ((entry & (1u << 10)) != 0)
+                localX = 7 - localX;
+            if ((entry & (1u << 11)) != 0)
+                sampleTileY = 7 - sampleTileY;
+            const uint32_t tileOffset = characterBase +
+                tile * (eightBit ? 64u : 32u);
+            unsigned colorIndex = 0;
+            if (eightBit) {
+                colorIndex = readVideoRamForRendering(
+                    tileOffset + sampleTileY * 8 + localX);
+            } else {
+                const uint8_t packed = readVideoRamForRendering(
+                    tileOffset + sampleTileY * 4 + localX / 2);
+                colorIndex = (packed >> ((localX & 1) * 4)) & 0x0F;
+            }
+            if (colorIndex == 0)
+                continue;
+            const unsigned paletteIndex = eightBit
+                ? colorIndex
+                : (((entry >> 12) & 0x0F) * 16 + colorIndex);
+            const uint16_t color = readPaletteForRendering(paletteIndex * 2);
+            offerPixel(pixels, x, color, priority, background + 1);
+        }
+        return;
+    }
+
+    // Tile-span path: fetch the map entry and tile row once per tile
+    // (up to 8 screen pixels) instead of once per pixel. Spans are
+    // clamped to the tile boundary, so non-8-aligned scroll and
+    // mid-scanline firstPixel/endPixel cuts produce partial spans at
+    // the edges; map wrap is handled by masking sourceX per span.
+    // Window masking, transparency, palette bank, flip, and
+    // offerPixel priority semantics stay per pixel, unchanged.
+    for (unsigned x = firstPixel; x < endPixel;) {
+        const unsigned sourceX = (x + scrollX) & (widthPixels - 1);
         const unsigned tileX = sourceX >> 3;
-        const unsigned blockX = tileX >> 5;
-        const unsigned blockY = tileY >> 5;
-        const unsigned blocksWide = widthTiles >> 5;
-        const uint32_t blockOffset = (blockX + blockY * blocksWide) * 0x800;
-        const uint32_t mapOffset = screenBase + blockOffset +
-            ((tileY & 31) * 32 + (tileX & 31)) * 2;
+        const unsigned span = std::min(8u - (sourceX & 7), endPixel - x);
+        const uint32_t mapOffset = mapRowOffset +
+            (tileX >> 5) * 0x800 + (tileX & 31) * 2;
         const uint16_t entry = readVideoRam16ForRendering(mapOffset);
         const unsigned tile = entry & 0x03FF;
-        unsigned localX = sourceX & 7;
-        unsigned sampleTileY = localY;
-        if ((entry & (1u << 10)) != 0)
-            localX = 7 - localX;
-        if ((entry & (1u << 11)) != 0)
-            sampleTileY = 7 - sampleTileY;
-
+        const bool flipX = (entry & (1u << 10)) != 0;
+        const unsigned sampleTileY =
+            (entry & (1u << 11)) != 0 ? 7 - localY : localY;
         const uint32_t tileOffset = characterBase +
             tile * (eightBit ? 64u : 32u);
-        unsigned colorIndex = 0;
+        const unsigned paletteBase =
+            eightBit ? 0 : ((entry >> 12) & 0x0F) * 16;
+        uint8_t rowBytes[8];
         if (eightBit) {
-            colorIndex = readVideoRamForRendering(
-                tileOffset + sampleTileY * 8 + localX);
+            for (unsigned i = 0; i < 8; ++i)
+                rowBytes[i] = readVideoRamForRendering(
+                    tileOffset + sampleTileY * 8 + i);
         } else {
-            const uint8_t packed = readVideoRamForRendering(
-                tileOffset + sampleTileY * 4 + localX / 2);
-            colorIndex = (packed >> ((localX & 1) * 4)) & 0x0F;
+            for (unsigned i = 0; i < 4; ++i)
+                rowBytes[i] = readVideoRamForRendering(
+                    tileOffset + sampleTileY * 4 + i);
         }
-        if (colorIndex == 0)
-            continue;
-
-        const unsigned paletteIndex = eightBit
-            ? colorIndex
-            : (((entry >> 12) & 0x0F) * 16 + colorIndex);
-        const uint16_t color = readPaletteForRendering(paletteIndex * 2);
-        offerPixel(pixels, x, color, priority, background + 1);
+        for (unsigned i = 0; i < span; ++i, ++x) {
+            if ((windows[x].layers & windowBit) == 0)
+                continue;
+            unsigned localX = (sourceX + i) & 7;
+            if (flipX)
+                localX = 7 - localX;
+            const unsigned colorIndex = eightBit
+                ? rowBytes[localX]
+                : (rowBytes[localX / 2] >> ((localX & 1) * 4)) & 0x0F;
+            if (colorIndex == 0)
+                continue;
+            const uint16_t color =
+                readPaletteForRendering((paletteBase + colorIndex) * 2);
+            offerPixel(pixels, x, color, priority, background + 1);
+        }
     }
 }
 
@@ -4320,10 +4201,150 @@ uint32_t GbaSystem::haltFastForwardCycles() const {
     return jump;
 }
 
+
+// --- Event-driven scheduler prototype -------------------------------------
+// Deadline slots + dirty mask decide when tick() runs; tick() order and all
+// synchronous side effects (timer->audio FIFO pop->DMA refill, display
+// boundary DMA, bus-write effects) stay exactly where they were. A deferred
+// span contains no deadline event, so bulk tick(N) equals the per-instruction
+// tick sequence: timers only count, serial only counts down, audio advances
+// with a constant Direct Sound sample and no frame-sequencer edge, display
+// status derives from frameCycle_. Bus accesses that can observe subsystem
+// state flush first, so reads never see stale state and writes keep their
+// original position relative to tick().
+
+void GbaSystem::setDeadlineSlot(size_t slot, uint32_t distance) const {
+    // Cache invalidation (spec section 4): overwriting the cached nearest
+    // slot with a later deadline or cancelling it invalidates the cache;
+    // it is recomputed by linear scan before the next query. A nearer
+    // deadline updates the cache directly.
+    deadlineSlots_[slot] = distance;
+    if (!deadlineCacheValid_)
+        return;
+    if (static_cast<int>(slot) == cachedDeadlineSlot_) {
+        if (distance < cachedDeadline_) {
+            cachedDeadline_ = distance;
+        } else if (distance > cachedDeadline_) {
+            deadlineCacheValid_ = false;
+        }
+    } else if (distance < cachedDeadline_) {
+        cachedDeadline_ = distance;
+        cachedDeadlineSlot_ = static_cast<int>(slot);
+    }
+}
+
+void GbaSystem::recomputeDeadlines(uint32_t elapsedPending) const {
+    const auto slotDistance = [elapsedPending](uint32_t distance) {
+        return distance > elapsedPending ? distance - elapsedPending : 0;
+    };
+    const uint32_t lineCycle = frameCycle_ % CYCLES_PER_SCANLINE;
+    setDeadlineSlot(0, slotDistance(lineCycle < HDRAW_CYCLES
+        ? HDRAW_CYCLES - lineCycle
+        : CYCLES_PER_SCANLINE - lineCycle));
+    constexpr uint32_t PRESCALERS[] = {1, 64, 256, 1024};
+    for (unsigned timer = 0; timer < 4; ++timer) {
+        const uint16_t control = loadIo16(TIMER_BASE + timer * 4 + 2);
+        if ((control & 0x0080) == 0 ||
+            (timer != 0 && (control & 0x0004) != 0)) {
+            setDeadlineSlot(1 + timer, SCHED_NO_DEADLINE);
+            continue;
+        }
+        const uint64_t cycles =
+            static_cast<uint64_t>(0x10000u - timerCounter_[timer]) *
+                PRESCALERS[control & 3] -
+            timerPrescalerCycles_[timer];
+        setDeadlineSlot(1 + timer, slotDistance(
+            cycles > SCHED_NO_DEADLINE ? SCHED_NO_DEADLINE
+                                       : static_cast<uint32_t>(cycles)));
+    }
+    setDeadlineSlot(5, multiplayerBusy_ && multiplayerCycles_ != 0
+        ? slotDistance(multiplayerCycles_) : SCHED_NO_DEADLINE);
+    setDeadlineSlot(6, normalSerialBusy_ && normalSerialCycles_ != 0
+        ? slotDistance(normalSerialCycles_) : SCHED_NO_DEADLINE);
+    setDeadlineSlot(7, slotDistance(audio_.cyclesUntilFrameSequencerEdge()));
+
+    if (!deadlineCacheValid_) {
+        cachedDeadline_ = SCHED_NO_DEADLINE;
+        cachedDeadlineSlot_ = -1;
+        for (size_t slot = 0; slot < SCHED_SLOT_COUNT; ++slot) {
+            if (deadlineSlots_[slot] < cachedDeadline_) {
+                cachedDeadline_ = deadlineSlots_[slot];
+                cachedDeadlineSlot_ = static_cast<int>(slot);
+            }
+        }
+        deadlineCacheValid_ = true;
+    }
+#ifndef NDEBUG
+    // Invariant: a valid cache equals min(slot).
+    for (size_t slot = 0; slot < SCHED_SLOT_COUNT; ++slot)
+        assert(cachedDeadline_ <= deadlineSlots_[slot]);
+    assert(cachedDeadlineSlot_ < 0 ||
+           deadlineSlots_[static_cast<size_t>(cachedDeadlineSlot_)] ==
+               cachedDeadline_);
+#endif
+    // Threshold in pending-cycle units: flush once the accumulated span
+    // reaches the nearest deadline.
+    cyclesUntilEvent_ = cachedDeadline_ == SCHED_NO_DEADLINE
+        ? SCHED_NO_DEADLINE
+        : elapsedPending + cachedDeadline_;
+    schedulerDirty_ = false;
+}
+
+void GbaSystem::flushPendingTick() const {
+    if (pendingTickCycles_ == 0 || flushingTick_)
+        return;
+    const uint32_t cycles = pendingTickCycles_;
+    pendingTickCycles_ = 0;
+    flushingTick_ = true;
+    const_cast<GbaSystem *>(this)->tick(cycles);
+    flushingTick_ = false;
+    recomputeDeadlines(0);
+}
+
+void GbaSystem::maybeFlushBeforeBusAccess(uint32_t address,
+                                          bool isWrite) const {
+    // Observable regions: IO, palette/VRAM/OAM (scanline flush), EEPROM and
+    // save RAM, RTC GPIO. BIOS/RAM/ROM accesses cannot observe subsystem
+    // timing state and do not cut the segment.
+    const bool gpio = address >= 0x080000C4 && address <= 0x080000C9;
+    const bool observable = gpio ||
+        (address >= 0x04000000 &&
+         (address < 0x08000000 || address >= 0x0D000000));
+    if (!observable)
+        return;
+    if (!flushingTick_ && !dmaActive_)
+        flushPendingTick();
+    // Mark dirty after flushing: flushPendingTick() recomputes deadlines
+    // from pre-write state and clears schedulerDirty_, so marking before
+    // the flush would lose the invalidation for the write that follows
+    // (e.g. enabling a timer would keep its old no-deadline slot until
+    // the next unrelated deadline). Writes inside tick()/DMA skip the
+    // flush and stay dirty; the recompute after that tick() then reads
+    // post-write state.
+    if (isWrite)
+        schedulerDirty_ = true;
+}
+
+void GbaSystem::schedulerFrameBoundaryCheck() const {
+    // Development full check at the frame boundary: nothing may still be
+    // deferred, and the deadline cache must match a fresh linear scan of
+    // the slots.
+    flushPendingTick();
+#ifndef NDEBUG
+    assert(pendingTickCycles_ == 0);
+    uint32_t nearest = SCHED_NO_DEADLINE;
+    for (size_t slot = 0; slot < SCHED_SLOT_COUNT; ++slot)
+        nearest = std::min(nearest, deadlineSlots_[slot]);
+    assert(!deadlineCacheValid_ || cachedDeadline_ == nearest);
+#endif
+}
+
 Arm7Tdmi::StepResult GbaSystem::stepCpu() {
     // These internal checks read the stored registers without a CPU bus access.
     const uint16_t flags = loadIo16(REG_IF) & 0x3FFF;
     const uint16_t enable = loadIo16(REG_IE) & 0x3FFF;
+    EventCounters::guard(EventCounters::EdgeIrqToCpu,
+                         (flags & enable) != 0, EventCounters::NodeCpu);
     cpu_.wakeFromInterrupts(flags, enable);
     if ((io_[REG_IME - 0x04000000] & 1) != 0 && (flags & enable) != 0 &&
         !cpu_.irqDisabled()) {
@@ -4340,15 +4361,36 @@ Arm7Tdmi::StepResult GbaSystem::stepCpu() {
     // exact one-cycle cadence.
     if (cpu_.halted() && cpu_.fault().empty() && !linkPeer_ &&
         !remoteLinkEnabled_ && !remoteRfuEnabled_) {
+        flushPendingTick();
         const uint32_t cycles = haltFastForwardCycles();
         tick(cycles);
+        recomputeDeadlines(0);
         emulatedCycles_ += cycles;
+        EventCounters::segmentEnd(cycles);
         return {true, cycles};
     }
     const Arm7Tdmi::StepResult result = cpu_.step(*this);
     if (result.success) {
-        tick(result.cycles);
         emulatedCycles_ += result.cycles;
+        static const bool schedulerDisabled =
+            std::getenv("LOTUSGBA_DISABLE_EVENT_SCHEDULER") != nullptr;
+        if (schedulerDisabled || linkPeer_ || remoteLinkEnabled_ ||
+            remoteRfuEnabled_) {
+            // Link checkpoints keep the exact per-instruction cadence.
+            flushPendingTick();
+            tick(result.cycles);
+            recomputeDeadlines(0);
+        } else {
+            pendingTickCycles_ += result.cycles;
+            if (schedulerDirty_)
+                recomputeDeadlines(pendingTickCycles_);
+            if (pendingTickCycles_ >= cyclesUntilEvent_) {
+                // Nearest deadline reached: run tick() in the original
+                // order before the next instruction.
+                flushPendingTick();
+            }
+        }
+        EventCounters::segmentEnd(result.cycles);
     }
     return result;
 }
@@ -4375,8 +4417,17 @@ GbaSystem::FrameResult GbaSystem::runFrame() {
             remoteFrameStalled_ = true;
             return {true, elapsed};
         }
-        beginRemoteMultiplayerTransfer();
-        applyPendingRemoteWord();
+        // Early-out: with no remote session these checks are no-ops every
+        // instruction (applyPendingRemoteWord and shouldPaceRemoteFrame
+        // both require remoteLinkEnabled_). Pending starts are kept
+        // across disconnect, so a non-empty queue still runs the checks
+        // exactly as before.
+        const bool remoteChecksActive =
+            remoteLinkEnabled_ || !remotePendingStarts_.empty();
+        if (remoteChecksActive) {
+            beginRemoteMultiplayerTransfer();
+            applyPendingRemoteWord();
+        }
 
         // Do not let guest code run past a completed local SIO clock while
         // the remote word is still in transit unless the frame-credit window
@@ -4425,7 +4476,7 @@ GbaSystem::FrameResult GbaSystem::runFrame() {
                 return {true, elapsed};
             }
         }
-        if (shouldPaceRemoteFrame()) {
+        if (remoteChecksActive && shouldPaceRemoteFrame()) {
             remoteFrameStalled_ = true;
             return {true, elapsed};
         }
@@ -4436,6 +4487,8 @@ GbaSystem::FrameResult GbaSystem::runFrame() {
         remoteFrameCycles_ += result.cycles;
         elapsed += result.cycles;
     }
+    schedulerFrameBoundaryCheck();
+    EventCounters::frameEnd();
     remoteFrameCycles_ = 0;
     remoteFrameStalled_ = false;
     remoteInputLatch_ = 0;
@@ -4466,6 +4519,8 @@ GbaSystem::FrameResult GbaSystem::runLinkedFrame() {
             return {false, std::min(parentTime, childTime)};
         (runParent ? parentTime : childTime) += result.cycles;
     }
+    schedulerFrameBoundaryCheck();
+    linkPeer_->schedulerFrameBoundaryCheck();
     const uint32_t elapsed = parentTime - linkedFrameCarry_;
     linkedFrameCarry_ = parentTime - CYCLES_PER_FRAME;
     linkPeer_->linkedFrameCarry_ = childTime - CYCLES_PER_FRAME;

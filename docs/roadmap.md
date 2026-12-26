@@ -47,8 +47,8 @@ implementation when a concrete Emerald or licensed homebrew discrepancy is
 reproduced, rather than adding speculative timing changes.
 
 The GBA core has separate multiplayer SIO and experimental RFU paths.
-The RFU Netpacket transport keeps each guest running independently, with
-parent-triggered reference modes and an asynchronous adapter frontend.
+The RFU Netpacket transport keeps each guest running independently, with an
+asynchronous adapter carrying each direction as its own ordered stream.
 Original two-system tests cover NI identity,
 local adapter IDs, delayed traffic/credit, retries and immutable packet
 snapshots. These tests do not establish general game or WAN compatibility.

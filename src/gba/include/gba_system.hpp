@@ -151,22 +151,15 @@ public:
     RemoteMultiplayerDataBlockResult receiveRemoteMultiplayerDataBlockDetailed(
         uint32_t sequence, const MultiplayerDataWords &words,
         uint16_t checksum);
-    // RemoteReply models one completed network exchange per parent event.
-    // LocalPoll also reports unsuccessful attempts with an explicit zero ACK
-    // mask, permitting guest 0x37 retries while preserving real peer delivery.
-    // Unguarded LocalPoll is a reference mode: application handoffs can race.
-    // GuardedLocalPoll retains data-phase synchronization; GroupedCommands
-    // pipelines bounded UNI prefixes and waits at peer-confirmed group fences.
-    // AsyncAdapter has independent TX/RX streams and locally owned TX completion.
-    enum class RfuCompletionMode { RemoteReply, LocalPoll, GuardedLocalPoll, GroupedCommands, AsyncAdapter };
+    // RFU data uses independent TX/RX streams with locally owned TX
+    // completion: a send completes once the bounded transport owns its
+    // immutable bytes, and peer packets publish RX independently.
     void configureRemoteRfuLink(uint16_t localId, uint16_t peerId,
                                 RfuAdvertisementSender sendAdvertisement,
                                 RfuConnectionSender sendConnection,
                                 RfuDataSender sendData,
                                 RfuDataAcceptedSender sendDataAccepted = {},
-                                RfuDisconnectSender sendDisconnect = {},
-                                RfuCompletionMode completionMode =
-                                    RfuCompletionMode::RemoteReply);
+                                RfuDisconnectSender sendDisconnect = {});
     void setRfuDiagnosticLogger(
         std::function<void(const std::string &)> logger, bool detailed = false);
     void setRemoteRfuEventPump(std::function<void()> pump);
@@ -295,9 +288,29 @@ private:
 
     static uint32_t videoRamOffset(uint32_t address);
     uint16_t readOamForRendering(uint32_t address) const;
-    uint8_t readVideoRamForRendering(uint32_t offset) const;
-    uint16_t readVideoRam16ForRendering(uint32_t offset) const;
-    uint16_t readPaletteForRendering(uint32_t offset) const;
+    // Renderer reads VRAM/palette directly instead of via the CPU bus
+    // path, which re-ran bookkeeping and decoding per pixel. Results are
+    // identical: same 0x18000 mirror fold, halfword alignment, and 1 KiB
+    // palette mask as read8/read16. CPU and DMA still use the bus.
+    // Inlined: these run per pixel in the text-background loop.
+    uint8_t readVideoRamForRendering(uint32_t offset) const {
+        uint32_t folded = offset & 0x1FFFF;
+        if (folded >= 0x18000)
+            folded = 0x10000 + (folded - 0x18000);
+        return videoRam_[folded];
+    }
+    uint16_t readVideoRam16ForRendering(uint32_t offset) const {
+        uint32_t folded = (offset & ~1u) & 0x1FFFF;
+        if (folded >= 0x18000)
+            folded = 0x10000 + (folded - 0x18000);
+        return static_cast<uint16_t>(videoRam_[folded] |
+            (static_cast<uint16_t>(videoRam_[folded + 1]) << 8));
+    }
+    uint16_t readPaletteForRendering(uint32_t offset) const {
+        const uint32_t masked = offset & 0x3FE;
+        return static_cast<uint16_t>(paletteRam_[masked] |
+            (static_cast<uint16_t>(paletteRam_[masked + 1]) << 8));
+    }
     static SaveType detectSaveType(const std::vector<uint8_t> &rom);
     static bool hasRtcMarker(const std::vector<uint8_t> &rom);
     static bool isEepromAddress(uint32_t address);
@@ -327,13 +340,7 @@ private:
                               const std::vector<uint32_t> &words,
                               bool senderParent);
     void logRfuFrameDiagnostic();
-    void observeRfuSyncPayload(bool senderParent, uint8_t payloadBytes,
-                               const std::vector<uint32_t> &words);
     bool rfuParentPollReady() const;
-    bool rfuParentCanDispatch() const;
-    bool dispatchRfuParent(uint32_t sequence, uint8_t payloadBytes,
-                           const std::vector<uint32_t> &words,
-                           bool clockChange, bool buffered);
     bool dispatchRfuAsync(uint32_t sequence, uint8_t payloadBytes,
                            const std::vector<uint32_t> &words, bool clockChange);
     void abortMultiplayerTransfer();
@@ -367,6 +374,23 @@ private:
                                  unsigned object, bool semiTransparent);
     void tick(uint32_t cycles);
     uint32_t haltFastForwardCycles() const;
+    // Event-driven scheduler prototype (docs/gba-event-driven-scheduler.zh-TW.md):
+    // tick() itself is unchanged; the scheduler only decides when to call it.
+    // Instructions accumulate into pendingTickCycles_ and tick() runs in one
+    // bulk advance when the nearest deadline slot expires or before a bus
+    // access that can observe subsystem state. The accumulated span never
+    // crosses a deadline, so no event fires inside it and the bulk advance
+    // is chunk-invariant per subsystem (same argument as halt fast-forward).
+    // One slot per event source: display boundary, timer 0-3 overflow,
+    // multiplayer completion, normal serial completion, audio
+    // frame-sequencer edge.
+    static constexpr size_t SCHED_SLOT_COUNT = 8;
+    static constexpr uint32_t SCHED_NO_DEADLINE = 0xFFFFFFFFu;
+    void setDeadlineSlot(size_t slot, uint32_t distance) const;
+    void recomputeDeadlines(uint32_t elapsedPending) const;
+    void flushPendingTick() const;
+    void maybeFlushBeforeBusAccess(uint32_t address, bool isWrite) const;
+    void schedulerFrameBoundaryCheck() const;
     void tickTimers(uint32_t cycles);
     void incrementTimer(unsigned timer, uint32_t ticks);
     void updateDisplayStatus();
@@ -526,23 +550,16 @@ private:
         uint8_t payloadBytes = 0;
         std::vector<uint32_t> frameWords;
     };
+    // Retained TX bytes back the parent's one-byte ghost send prefix.
     std::optional<RemoteRfuData> rfuRetainedTxData_;
-    // Parent: replaceable TX register awaiting exchange admission.
-    // Child: immutable reply snapshot; live scheduled TX is retained above.
+    // One immutable write awaiting transport admission; it cannot be
+    // overwritten by a later guest send.
     std::optional<RemoteRfuData> rfuPendingTxData_;
     bool rfuPendingTxClockChange_ = false;
-    bool rfuPendingTxBuffered_ = false;
-    struct RfuRadioRound { uint32_t sequence; bool clockChange; bool buffered; };
-    std::deque<RfuRadioRound> rfuGroupedRounds_;
-    GbaRfuCommandGroup rfuCommandGroup_;
-    RfuCompletionMode rfuCompletionMode_ = RfuCompletionMode::RemoteReply;
-    bool rfuGuestSyncRequired_ = true;
     bool rfuParentAttemptPending_ = false;
     bool rfuParentReplyReady_ = false;
     bool rfuDataAckPayloadPending_ = false;
     uint8_t rfuDataAckMask_ = 0;
-    bool rfuRadioAwaitingReply_ = false;
-    bool rfuRadioReplyClockChange_ = false;
     uint32_t rfuPendingRadioEvents_ = 0;
     bool rfuPeerAdvertisementKnown_ = false;
     bool rfuConnectionPending_ = false;
@@ -578,6 +595,14 @@ private:
     uint16_t remoteInputLatch_ = 0;
     bool remoteFrameStalled_ = false;
     uint32_t frameCycle_ = 0;
+    mutable uint32_t pendingTickCycles_ = 0;
+    mutable uint32_t cyclesUntilEvent_ = 0;
+    mutable std::array<uint32_t, SCHED_SLOT_COUNT> deadlineSlots_{};
+    mutable uint32_t cachedDeadline_ = SCHED_NO_DEADLINE;
+    mutable int cachedDeadlineSlot_ = -1;
+    mutable bool deadlineCacheValid_ = false;
+    mutable bool schedulerDirty_ = true;
+    mutable bool flushingTick_ = false;
     bool renderedOamInitialized_ = false;
     uint16_t renderedScanline_ = 0xFFFF;
     unsigned renderedPixel_ = 0;

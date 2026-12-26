@@ -4,7 +4,7 @@
 // version when a
 // build bypasses the Makefiles or has no release version.
 #ifndef LOTUS_CORE_VERSION
-#define LOTUS_CORE_VERSION "0.1.13"
+#define LOTUS_CORE_VERSION "0.2.0"
 #endif
 
 #include <algorithm>
@@ -355,9 +355,9 @@ enum class PacketType : uint8_t {
     RfuDataAccepted, RfuDisconnect, DataBlockAccepted
 };
 
-// Grouped commands retain a bounded immutable pipeline. Transport credits
-// mean adapter admission; the final radio fence additionally waits for all
-// ordered replies. Neither kind of credit synthesizes a guest NI ACK.
+// RFU data retains a bounded immutable pipeline. Transport credits mean
+// adapter admission, not peer or game completion; neither kind of credit
+// synthesizes a guest NI ACK.
 constexpr size_t RFU_DATA_WINDOW = LOTUSGBA::GbaRfuDataChannel::MAX_QUEUED_MESSAGES;
 constexpr size_t DATA_BLOCK_WINDOW = 32;
 constexpr uint64_t POKEMON_EMERALD_US_ROM_FINGERPRINT = 0xf2380811e03f0662ull;
@@ -1210,7 +1210,7 @@ void startRemoteEmulation() {
     gbaSystem->configureRemoteRfuLink(
         rfuId(net.localId), rfuId(net.peerId), sendRfuAdvertisement,
         sendRfuConnectionRequest, sendRfuData, sendRfuDataAccepted,
-        sendRfuDisconnect, GbaSystem::RfuCompletionMode::AsyncAdapter);
+        sendRfuDisconnect);
     gbaSystem->setRemoteRfuEventPump(pollActiveLink);
     const char *detailedTrace = std::getenv("LOTUSGBA_RFU_TRACE");
     gbaSystem->setRfuDiagnosticLogger([](const std::string &message) {

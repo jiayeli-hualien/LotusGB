@@ -1338,8 +1338,9 @@ RfuCommandResult runRfuCommand(LOTUSGBA::GbaSystem &system,
     result.acknowledgement = runRfuTransfer(system, 0x80000000);
     const uint8_t responseWords = static_cast<uint8_t>(
         (result.acknowledgement >> 8) & 0xFF);
-    if ((result.acknowledgement & 0xFFFF0000) == 0x99660000 &&
-        static_cast<uint8_t>(result.acknowledgement) != 0xEE) {
+    if ((result.acknowledgement & 0xFFFF0000) == 0x99660000) {
+        // A rejected command (0xEE) still carries its one error word; drain
+        // it so the next command starts on a clean session boundary.
         for (uint8_t index = 0; index < responseWords; ++index)
             result.response.push_back(runRfuTransfer(system, 0x80000000));
     }
@@ -1485,9 +1486,19 @@ void runEmeraldRfuRadioProgressCheck() {
     assert(system.receiveRemoteRfuConnectionRequest(1, 2, 1));
     constexpr uint32_t data = 0x04000120, control = 0x04000128;
     constexpr uint32_t irq = 0x04000202;
+    const auto clockAdapterWord = [&](uint32_t guestWord) {
+        system.write16(control, 0x500A);
+        system.write16(control, 0x5002);
+        system.write32(data, guestWord);
+        system.write16(control, 0x5082);
+        assert(system.runFrame().success);
+        return system.read32(data);
+    };
     for (uint32_t sequence = 1; sequence <= 2; ++sequence) {
-        // Starting a parent send is not the same as completing its radio
-        // exchange: await a child reply while the guest CPU keeps progressing.
+        // Transport ownership completes the parent send locally: the event
+        // carries an explicit slot mask and the guest CPU keeps progressing
+        // without waiting for a peer reply. That completion fabricates no
+        // peer data; RX is published independently when it actually arrives.
         assert(runRfuCommand(system, 0x26).response.empty());
         assert(runRfuCommand(system, 0x25, {1, 0xA0u + sequence})
                    .acknowledgement == 0x996600A5);
@@ -1495,21 +1506,16 @@ void runEmeraldRfuRadioProgressCheck() {
         system.write16(irq, 1u << 7);
         system.write16(control, 0x5082);
         assert(system.runFrame().success);
-        assert((system.read16(control) & 0x80) != 0);
-        assert((system.read16(irq) & (1u << 7)) == 0);
-        assert(system.receiveRemoteRfuData(sequence, 1, {sequence}) ==
-               GbaSystem::RfuDataReceiveResult::Accepted);
-        assert(system.runFrame().success);
         assert((system.read16(control) & 0x80) == 0);
         assert((system.read16(irq) & (1u << 7)) != 0);
-        assert(system.read32(data) == 0x99660028);
-        system.write16(control, 0x500A);
-        system.write32(data, 0x996600A8);
-        system.write16(control, 0x5082);
-        assert(system.runFrame().success);
-        assert(system.read32(data) == 0x80000000);
+        assert(system.read32(data) == 0x99660128);
+        assert(clockAdapterWord(0x80000000) == 1); // Slot 0 mask.
+        assert(clockAdapterWord(0x996600A8) == 0x80000000);
         system.write16(control, 0x500A);
         system.write16(control, 0x5003);
+        assert(runRfuCommand(system, 0x26).response.empty());
+        assert(system.receiveRemoteRfuData(sequence, 1, {sequence}) ==
+               GbaSystem::RfuDataReceiveResult::Accepted);
         assert(runRfuCommand(system, 0x26).response ==
                makeExpectedRfuReceivePacket({sequence}));
     }
@@ -1536,23 +1542,57 @@ void runEmeraldRfuChildSnapshotCheck() {
     assert(child.receiveRemoteRfuAdvertisement(1, 1, {}));
     assert(runRfuCommand(child, 0x1C).acknowledgement == 0x9966009C);
     assert(runRfuCommand(child, 0x1F, {1}).acknowledgement == 0x9966009F);
+    // The child uplink is one immutable pending write. Until transport
+    // admits it, a second write cannot replace it and new RX cannot be
+    // admitted over it (so no admission credit is falsely emitted).
     assert(runRfuCommand(child, 0x24, {4u << 8, 0x11111111}).acknowledgement == 0x996600A4);
-    assert(replies.empty()); // No independent child radio transmission.
-    assert(child.receiveRemoteRfuData(1, 1, {0}) == GbaSystem::RfuDataReceiveResult::Accepted);
-    assert(admissions == std::vector<uint32_t>{1}); // Not waiting for ROM 0x26.
-    assert(runRfuCommand(child, 0x24, {4u << 8, 0x22222222}).acknowledgement == 0x996600A4);
-    assert(child.receiveRemoteRfuData(2, 1, {0}) == GbaSystem::RfuDataReceiveResult::QueueFull);
-    assert(admissions.size() == 1); // Cannot falsely ACK an unbuffered exchange.
+    assert(replies.empty());
+    assert(child.receiveRemoteRfuData(1, 1, {0}) == GbaSystem::RfuDataReceiveResult::QueueFull);
+    assert(admissions.empty());
+    const auto rejected = runRfuCommand(child, 0x24, {4u << 8, 0x22222222});
+    assert(rejected.acknowledgement == 0x996601EE);
+    assert(rejected.response == std::vector<uint32_t>{1});
     credit = true;
     assert(child.runFrame().success);
     assert(replies == std::vector<std::vector<uint32_t>>{{0x11111111}});
-    assert(child.receiveRemoteRfuData(2, 1, {0}) == GbaSystem::RfuDataReceiveResult::Accepted);
-    assert(replies.size() == 2 && replies.back() == std::vector<uint32_t>{0x22222222});
-    assert(child.receiveRemoteRfuData(3, 1, {0}) == GbaSystem::RfuDataReceiveResult::Accepted);
-    assert(replies.size() == 3 && replies.back().empty()); // Consume scheduled TX once.
-    assert(admissions == (std::vector<uint32_t>{1, 2, 3}));
-    assert(runRfuCommand(child, 0x26).response == makeExpectedRfuReceivePacket({0}, 1, false));
-    assert(admissions.size() == 3); // ROM consumption never emits another credit.
+    assert(child.runFrame().success);
+    assert(replies.size() == 1); // Dispatched exactly once.
+
+    constexpr uint32_t data = 0x04000120, control = 0x04000128;
+    const auto finishChildEvent = [&] {
+        assert(runRfuCommand(child, 0x27).acknowledgement == 0x996600A7);
+        child.write16(control, 0x5002);
+        child.write32(data, 0x80000000);
+        child.write16(control, 0x5082);
+        assert(child.runFrame().success);
+        assert(child.read32(data) == 0x99660028);
+        child.write16(control, 0x500A);
+        child.write16(control, 0x5002);
+        child.write32(data, 0x996600A8);
+        child.write16(control, 0x5082);
+        assert(child.runFrame().success);
+        assert(child.read32(data) == 0x80000000);
+        child.write16(control, 0x500A);
+        child.write16(control, 0x5003);
+    };
+    for (uint32_t sequence = 1; sequence <= 3; ++sequence) {
+        if (sequence == 2) {
+            // With credit available the next uplink is admitted at once,
+            // independently of any parent exchange.
+            assert(runRfuCommand(child, 0x24, {4u << 8, 0x22222222}).acknowledgement == 0x996600A4);
+            assert(replies.size() == 2 && replies.back() == std::vector<uint32_t>{0x22222222});
+        }
+        assert(child.receiveRemoteRfuData(sequence, 1, {0}) ==
+               GbaSystem::RfuDataReceiveResult::Accepted);
+        assert(admissions.size() == sequence); // Credit at admission, not at 0x26.
+        // Receiving parent data never synthesizes a child reply, empty or
+        // otherwise: only guest writes enter the uplink stream.
+        assert(replies.size() == (sequence == 1 ? 1u : 2u));
+        assert(runRfuCommand(child, 0x26).response ==
+               makeExpectedRfuReceivePacket({0}, 1, false));
+        assert(admissions.size() == sequence); // ROM consumption emits no credit.
+        finishChildEvent();
+    }
 }
 
 void runEmeraldRfuTransmitBackpressureCheck() {
@@ -1577,26 +1617,31 @@ void runEmeraldRfuTransmitBackpressureCheck() {
     assert(runRfuCommand(system, 0x24, {4, 0x11111111}).acknowledgement == 0x996600A4);
     for (unsigned i = 0; i < 16; ++i) assert(system.runFrame().success);
     assert(snapshots.empty());
-    // A not-yet-admitted parent register can be updated; it is not a FIFO.
-    assert(runRfuCommand(system, 0x24, {4, 0x22222222}).acknowledgement == 0x996600A4);
+    // A not-yet-admitted write is immutable: it cannot be updated in place,
+    // so a second write is rejected as backpressure instead of replacing it.
+    const auto rejected = runRfuCommand(system, 0x24, {4, 0x22222222});
+    assert(rejected.acknowledgement == 0x996601EE);
+    assert(rejected.response == std::vector<uint32_t>{1});
     hasSendCredit = true;
     assert(system.runFrame().success);
-    assert(snapshots == std::vector<std::vector<uint32_t>>{{0x22222222}});
+    assert(snapshots == std::vector<std::vector<uint32_t>>{{0x11111111}});
     assert(system.runFrame().success);
     assert(snapshots.size() == 1);
-    // The in-flight snapshot is immutable. Later writes wait for its reply.
+    // The next write is admitted independently; it does not wait for a peer
+    // reply to the previous packet.
     assert(runRfuCommand(system, 0x24, {4, 0x33333333}).acknowledgement == 0x996600A4);
+    assert(snapshots.size() == 2 && snapshots.back() == std::vector<uint32_t>{0x33333333});
     assert(system.runFrame().success);
-    assert(snapshots.size() == 1);
+    assert(snapshots.size() == 2);
     assert(system.receiveRemoteRfuData(1, 0, {}) == GbaSystem::RfuDataReceiveResult::Accepted);
     assert(admissions == std::vector<uint32_t>{1});
-    assert(system.runFrame().success);
-    assert(snapshots.size() == 2 && snapshots.back() == std::vector<uint32_t>{0x33333333});
     assert(system.receiveRemoteRfuData(2, 0, {}) == GbaSystem::RfuDataReceiveResult::Accepted);
     assert(runRfuCommand(system, 0x26).response.empty());
     assert(admissions == (std::vector<uint32_t>{1, 2}));
 
-    // A5 is local, but its 0x28 must wait for the actual child response.
+    // A clock-changing send held by backpressure completes locally, with an
+    // explicit slot mask, once transport admits it. Peer data is still only
+    // readable after it actually arrives.
     hasSendCredit = false;
     assert(runRfuCommand(system, 0x25, {4, 0x44444444}).acknowledgement == 0x996600A5);
     constexpr uint32_t data = 0x04000120, control = 0x04000128;
@@ -1604,23 +1649,27 @@ void runEmeraldRfuTransmitBackpressureCheck() {
     system.write32(data, 0x80000000);
     system.write16(control, 0x5082);
     for (unsigned i = 0; i < 16; ++i) assert(system.runFrame().success);
-    assert((system.read16(control) & 0x80) != 0);
+    assert((system.read16(control) & 0x80) != 0); // Unowned TX gets no success.
     hasSendCredit = true;
     assert(system.runFrame().success);
     assert(snapshots.size() == 3);
-    assert((system.read16(control) & 0x80) != 0); // Sent, not radio-complete.
-    assert(system.receiveRemoteRfuData(3, 1, {0x5A}) == GbaSystem::RfuDataReceiveResult::Accepted);
-    assert(admissions == (std::vector<uint32_t>{1, 2, 3})); // Before 0x26.
-    assert(system.runFrame().success);
-    assert(system.read32(data) == 0x99660028);
-    system.write16(control, 0x500A);
-    system.write16(control, 0x5002);
-    system.write32(data, 0x996600A8);
-    system.write16(control, 0x5082);
-    assert(system.runFrame().success);
-    assert(system.read32(data) == 0x80000000);
+    assert((system.read16(control) & 0x80) == 0);
+    assert(system.read32(data) == 0x99660128);
+    const auto clockAdapterWord = [&](uint32_t guestWord) {
+        system.write16(control, 0x500A);
+        system.write16(control, 0x5002);
+        system.write32(data, guestWord);
+        system.write16(control, 0x5082);
+        assert(system.runFrame().success);
+        return system.read32(data);
+    };
+    assert(clockAdapterWord(0x80000000) == 1); // Slot 0 mask.
+    assert(clockAdapterWord(0x996600A8) == 0x80000000);
     system.write16(control, 0x500A);
     system.write16(control, 0x5003);
+    assert(runRfuCommand(system, 0x26).response.empty());
+    assert(system.receiveRemoteRfuData(3, 1, {0x5A}) == GbaSystem::RfuDataReceiveResult::Accepted);
+    assert(admissions == (std::vector<uint32_t>{1, 2, 3})); // Before 0x26.
     assert(runRfuCommand(system, 0x26).response == makeExpectedRfuReceivePacket({0x5A}, 1, true));
     assert(admissions.size() == 3); // No second credit when ROM reads data.
     hasSendCredit = false;
@@ -1706,7 +1755,7 @@ void runEmeraldRfuParentCandidateCheck() {
            "RIKU");
 }
 
-void runEmeraldRfuHostDrivenCycleCheck() {
+void runEmeraldRfuAsyncStreamCheck() {
     using LOTUSGBA::GbaSystem;
     GbaSystem parent(makeJapaneseEmeraldProfileProbeRom());
     GbaSystem child(makeJapaneseEmeraldProfileProbeRom());
@@ -1764,49 +1813,52 @@ void runEmeraldRfuHostDrivenCycleCheck() {
 
     constexpr uint32_t serialData = 0x04000120;
     constexpr uint32_t serialControl = 0x04000128;
+    // A parent clock-changing send completes locally with an explicit slot
+    // mask word; a child radio event has no mask word. Both end with A8.
     const auto finishAdapterEvent = [&](GbaSystem &system) {
-        system.write16(serialControl, 0x5002);
-        system.write32(serialData, 0x80000000);
-        system.write16(serialControl, 0x5082);
-        assert(system.runFrame().success);
-        assert(system.read32(serialData) == 0x99660028);
-        system.write16(serialControl, 0x500A);
-        system.write16(serialControl, 0x5002);
-        system.write32(serialData, 0x996600A8);
-        system.write16(serialControl, 0x5082);
-        assert(system.runFrame().success);
-        assert(system.read32(serialData) == 0x80000000);
-        system.write16(serialControl, 0x500A);
+        const auto clockWord = [&](uint32_t guestWord) {
+            system.write16(serialControl, 0x5002);
+            system.write32(serialData, guestWord);
+            system.write16(serialControl, 0x5082);
+            assert(system.runFrame().success);
+            const uint32_t adapterWord = system.read32(serialData);
+            system.write16(serialControl, 0x500A);
+            return adapterWord;
+        };
+        const uint32_t header = clockWord(0x80000000);
+        assert(header == 0x99660028 || header == 0x99660128);
+        if (header == 0x99660128)
+            assert(clockWord(0x80000000) == 1); // Slot 0 mask.
+        assert(clockWord(0x996600A8) == 0x80000000);
         system.write16(serialControl, 0x5003);
     };
 
     // Emerald's leader sends this idle request before any real TX frame.
-    // An initialized zero prefix is still a one-byte radio payload.
-    assert(runRfuCommand(parent, 0x24, {1}).acknowledgement == 0x996600A4);
-    assert(runRfuCommand(child, 0x26).response ==
-           makeExpectedRfuReceivePacket({0}, 1, false));
-    assert(runRfuCommand(parent, 0x24, {1}).acknowledgement == 0x996600A4);
-    assert(runRfuCommand(child, 0x26).response ==
-           makeExpectedRfuReceivePacket({0}, 1, false));
+    // An initialized zero prefix is still a one-byte radio payload. The
+    // child clocks each radio event before the next packet is admitted.
+    for (unsigned round = 0; round < 2; ++round) {
+        assert(runRfuCommand(child, 0x27).acknowledgement == 0x996600A7);
+        assert(runRfuCommand(parent, 0x24, {1}).acknowledgement == 0x996600A4);
+        finishAdapterEvent(child);
+        assert(runRfuCommand(child, 0x26).response ==
+               makeExpectedRfuReceivePacket({0}, 1, false));
+    }
 
-    // Before finalization, Emerald's parent uses 0x24 without changing its
-    // clock. That exchange must release the child's scheduled name/data too.
+    // The two directions are independent streams: a child uplink is
+    // readable by the parent without a parent exchange releasing it.
     assert(runRfuCommand(child, 0x25, {4u << 8, 0x00AA0001})
                .acknowledgement == 0x996600A5);
-    assert(runRfuCommand(parent, 0x26).response.empty());
-    assert(runRfuCommand(parent, 0x24, {1}).acknowledgement == 0x996600A4);
-    finishAdapterEvent(child);
     assert(runRfuCommand(parent, 0x26).response ==
            makeExpectedRfuReceivePacket({0x00AA0001}, 4, true));
+    assert(runRfuCommand(parent, 0x24, {1}).acknowledgement == 0x996600A4);
+    finishAdapterEvent(child);
     assert(runRfuCommand(child, 0x26).response ==
            makeExpectedRfuReceivePacket({0}, 1, false));
 
-    const std::vector<uint32_t> childData = {0x00AA0001};
+    const std::vector<uint32_t> childData = {0x00CC0001};
     const std::vector<uint32_t> parentData = {0x00BB0001};
     assert(runRfuCommand(child, 0x25, {4u << 8, childData.front()})
                .acknowledgement == 0x996600A5);
-    // Child has only scheduled its uplink. Parent cannot receive it yet.
-    assert(runRfuCommand(parent, 0x26).response.empty());
     assert(runRfuCommand(parent, 0x25, {3, parentData.front()})
                .acknowledgement == 0x996600A5);
     finishAdapterEvent(parent);
@@ -1816,11 +1868,11 @@ void runEmeraldRfuHostDrivenCycleCheck() {
     assert(runRfuCommand(child, 0x26).response ==
            makeExpectedRfuReceivePacket(parentData, 3, false));
 
-    const std::vector<uint32_t> nextChildData = {0x00CC0001};
+    const std::vector<uint32_t> nextChildData = {0x00DD0001};
     assert(runRfuCommand(child, 0x25, {4u << 8, nextChildData.front()})
                .acknowledgement == 0x996600A5);
-    // A one-byte ghost send reuses the first retained parent byte (0x01),
-    // drives another exchange, and is not represented as an empty packet.
+    // A one-byte ghost send reuses the first retained parent byte (0x01)
+    // and is not represented as an empty packet.
     assert(runRfuCommand(parent, 0x25, {1}).acknowledgement == 0x996600A5);
     finishAdapterEvent(parent);
     finishAdapterEvent(child);
@@ -1829,8 +1881,8 @@ void runEmeraldRfuHostDrivenCycleCheck() {
     assert(runRfuCommand(child, 0x26).response ==
            makeExpectedRfuReceivePacket({1}, 1, false));
 
-    // Radio completion is an event in its own right. Parent must wake even
-    // when the child did not schedule a new payload for this cycle.
+    // Local parent completion is an event in its own right, and it does not
+    // fabricate a child payload for the parent to read.
     assert(runRfuCommand(child, 0x27).acknowledgement == 0x996600A7);
     assert(runRfuCommand(parent, 0x25, {1}).acknowledgement == 0x996600A5);
     finishAdapterEvent(parent);
@@ -3054,7 +3106,7 @@ int main() {
     runEmeraldRfuRadioProgressCheck();
     runEmeraldRfuChildSnapshotCheck();
     runEmeraldRfuTransmitBackpressureCheck();
-    runEmeraldRfuHostDrivenCycleCheck();
+    runEmeraldRfuAsyncStreamCheck();
     runEmeraldRfuParentCandidateCheck();
     runHleVBlankWaitDuringSerialInterruptCheck();
     runHleNestedSerialInterruptCheck();
