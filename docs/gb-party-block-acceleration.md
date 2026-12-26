@@ -200,14 +200,21 @@ aggregate results are recorded here.
   no clone started and entry fell back to the byte stream, with zero
   sequence errors. The candidate-plus-paired-preamble confirmation
   is covered by synthetic regression tests (4:12, 47:2, 2:47,
-  late-sync timing and negative cases); a real relay retest of the
-  detector fix is still pending manual testing.
+  late-sync timing and negative cases).
+- The final build (`5e9bbeb`) passed manual real-relay verification
+  in both host directions (Yellow host / Red client and Red host /
+  Yellow client): both clones started, the four block audits for
+  menu entry and exit passed, and sequence errors were zero. CI
+  checks including the sanitizers passed; the macOS job was
+  skipped.
 
 Known limitation: after a completed trade, the next trade-menu entry
 (the post-trade resynchronisation round) is not accelerated yet, so
-at high latency that wait still runs at ordinary byte-stream speed.
-This is tracked in issue #65 and left for a follow-up change; the
-first menu entry is the accelerated path measured above.
+at high latency that wait still runs at ordinary byte-stream speed;
+leaving the trade menu still took about 86 seconds in the relay
+session above. This is tracked in issue #65 and left for a
+follow-up change; the first menu entry is the accelerated path
+measured above.
 
 Battle acceleration is verified within the following scope. One-turn
 Colosseum checks passed for Crystal/Crystal at 0, 50 and 75 ms
