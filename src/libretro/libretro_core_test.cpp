@@ -2513,6 +2513,15 @@ void testPartyBlockCodecDetectorAndValidator() {
                gen1Detector.phaseLength() == kGen1PhaseLength &&
                gen1Detector.observeOutgoing(kPreambleByte),
            "bidirectional Gen 1 sync confirms and starts the phase");
+    PairedWindow gen1Window;
+    for (int i = 0; i < 32; ++i)
+        gen1Window.observe(0xD0, 0xD0);
+    gen1Window.observe(kPreambleByte, 0);
+    expect(!gen1Window.seedStarted(), "Gen 1 room traffic cannot launch a clone");
+    gen1Window.observe(kPreambleByte, kPreambleByte);
+    expect(gen1Window.seedStarted() && gen1Window.prefix.size() == 1 &&
+               gen1Window.prefix.front() == kPreambleByte,
+           "Gen 1 clone starts with the first paired seed byte");
     std::vector<uint8_t> gen1Collected = {0x60, 0x00};
     const auto appendGen1 = [&gen1Collected](size_t run, size_t payload,
                                              uint8_t fill) {

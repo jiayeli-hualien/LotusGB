@@ -314,6 +314,8 @@ struct PairedWindow {
     bool consumed = false; // A matching tail must never offer the same segment twice.
     std::vector<uint8_t> prefix;
 
+    bool seedStarted() const { return segment == 1; }
+
     void observe(uint8_t local, uint8_t peer) {
         const uint8_t marker = segment >= 3 ? kMailPreambleByte : kPreambleByte;
         if (local == marker && peer == marker) {

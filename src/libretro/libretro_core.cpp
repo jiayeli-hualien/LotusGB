@@ -520,6 +520,13 @@ void createPartyClone() {
         const auto snapshot = emulatorSystem->saveState();
         clone->system->loadState(snapshot.data(), snapshot.size());
         PartyClone *raw = clone.get();
+        if (partyGeneration == 1) {
+            // The Gen 1 snapshot follows the first paired preamble.
+            // Preserve the observed local prefix for canonicalization.
+            raw->collected = partyWindow.prefix;
+            raw->preambleSeen = true;
+            raw->previousOutgoing = LOTUSGB::PartyBlock::kPreambleByte;
+        }
         // Mirror loopback: the clone receives its own outgoing byte.
         // Its received buffers therefore hold its own party data, which
         // passes the game's own validation, while the outgoing stream
@@ -857,7 +864,7 @@ void publishLocalNetworkByte() {
     // action/ack exchange, where it stalls offering the no-data
     // sentinel; after confirmation only the ack/clock-sync tail and
     // the bulk segments remain.
-    if (partyDetectorConfirmed() &&
+    if (partyGeneration != 1 && partyDetectorConfirmed() &&
         partyAccelerationEnabled() && partyBlockCartridgeGate &&
         !partyBlockFailed && !partyClone && !partyPhaseActive)
         partyClonePending = true;
@@ -959,7 +966,7 @@ bool completeLocalNetworkTransferFromQueue() {
     // action/ack exchange, where it stalls offering the no-data
     // sentinel; after confirmation only the ack/clock-sync tail and
     // the bulk segments remain.
-    if (partyDetectorConfirmed() &&
+    if (partyGeneration != 1 && partyDetectorConfirmed() &&
         partyAccelerationEnabled() && partyBlockCartridgeGate &&
         !partyBlockFailed && !partyClone && !partyPhaseActive)
         partyClonePending = true;
@@ -976,6 +983,10 @@ bool completeLocalNetworkTransferFromQueue() {
     } else if (partyDetectorConfirmed() && partyAccelerationEnabled() &&
                partyBlockCartridgeGate && !partyBlockFailed) {
         partyWindow.observe(outgoing, incoming);
+        // Gen 1 also exchanges 0x60 on room entry. Wait for both games
+        // to start the seed before cloning, or the clone waits for input.
+        if (partyGeneration == 1 && partyWindow.seedStarted() && !partyClone)
+            partyClonePending = true;
         if (partyOffer && peerByte.offer) {
             partyWindow.consumed = true;
             partyRemaining = std::min(partyOffer, peerByte.offer);
