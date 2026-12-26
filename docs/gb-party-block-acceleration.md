@@ -184,6 +184,12 @@ aggregate results are recorded here.
   regression test simulates that callback order. Real RetroArch
   Netplay verification of the fix is still pending manual testing.
 
+Known limitation: after a completed trade, the next trade-menu entry
+(the post-trade resynchronisation round) is not accelerated yet, so
+at high latency that wait still runs at ordinary byte-stream speed.
+This is tracked separately and left for a follow-up change; the
+first menu entry is the accelerated path measured above.
+
 Battle acceleration is verified within the following scope. One-turn
 Colosseum checks passed for Crystal/Crystal at 0, 50 and 75 ms
 injected delay and for a Gen 1 pairing, with both clones active and
