@@ -32,6 +32,14 @@ else
 $(error Unsupported TARGET '$(TARGET)'; choose ubuntu-x86_64, mac-m1, windows-x86_64, or steamdeck)
 endif
 
+SANITIZE ?= 0
+ifeq ($(SANITIZE),1)
+# Keep sanitizer objects apart from normal objects: toggling SANITIZE does not
+# change Makefile timestamps, so a shared build dir could reuse stale objects
+# (or load an uninstrumented core into an instrumented runner).
+override build_dir := $(build_dir)-sanitize
+endif
+
 # PHONY: non file targets
 .PHONY: build test test-roms test-mooneye test-mooneye-visual test-homebrew test-cgb-homebrew \
 	test-gbmicrotest-ppu-latch test-tobu-input test-tobu-input-vblank test-tobu-input-fixed test-vblank test-tobudx install-retroarch-core-macos package-retroarch-macos package-retroarch-steam-deck clean
