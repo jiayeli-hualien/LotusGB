@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1240" height="880" viewBox="0 0 1240 880" role="img" aria-labelledby="title desc">
+<title id="title">DoubleTeamPrefetch in five panels</title><desc id="desc">Detect, clone, loopback record, bulk send, digest and audit.</desc>
+<style>text{font-family:system-ui,-apple-system,Segoe UI,sans-serif;fill:#1f2430}.h{font-size:25px;font-weight:700}.cap{font-size:16px}.small{font-size:13px;fill:#4a5160}.lbl{font-size:14px;font-weight:600}.mono{font-family:ui-monospace,Menlo,monospace;font-size:13px}</style>
+<rect width="1240" height="880" fill="#f7f5ef"/>
+<text x="620" y="42" text-anchor="middle" class="h">DoubleTeamPrefetch — five panels</text>
+<text x="620" y="68" text-anchor="middle" class="small">ShadowPrefetch: predict locally, send once, replay the real bytes, audit every output byte</text>
+<rect x="20" y="90" width="390" height="370" rx="14" fill="#ffffff" stroke="#1f2430" stroke-width="2.5"/>
+<text x="38" y="124" class="h" font-size="21">1. Detect</text>
+<text x="215.0" y="402" text-anchor="middle" class="cap">Both sides sit down and sync.</text>
+<text x="215.0" y="422" text-anchor="middle" class="cap">Detector confirms the party phase.</text>
+<rect x="425" y="90" width="390" height="370" rx="14" fill="#ffffff" stroke="#1f2430" stroke-width="2.5"/>
+<text x="443" y="124" class="h" font-size="21">2. Clone</text>
+<text x="620.0" y="402" text-anchor="middle" class="cap">Snapshot the machine.</text>
+<text x="620.0" y="422" text-anchor="middle" class="cap">Main plays on; shadow runs ahead.</text>
+<rect x="830" y="90" width="390" height="370" rx="14" fill="#ffffff" stroke="#1f2430" stroke-width="2.5"/>
+<text x="848" y="124" class="h" font-size="21">3. Loopback + record</text>
+<text x="1025.0" y="402" text-anchor="middle" class="cap">Clone feeds its own output back</text>
+<text x="1025.0" y="422" text-anchor="middle" class="cap">(delayed mirror) and records</text>
+<text x="1025.0" y="442" text-anchor="middle" class="cap">the predicted segments (not the RNG).</text>
+<rect x="220" y="480" width="390" height="370" rx="14" fill="#ffffff" stroke="#1f2430" stroke-width="2.5"/>
+<text x="238" y="514" class="h" font-size="21">4. Send in bulk</text>
+<text x="415.0" y="792" text-anchor="middle" class="cap">Segment blocks each way,</text>
+<text x="415.0" y="812" text-anchor="middle" class="cap">after a short offer exchange —</text>
+<text x="415.0" y="832" text-anchor="middle" class="cap">a few round trips, not one per byte.</text>
+<rect x="630" y="480" width="390" height="370" rx="14" fill="#ffffff" stroke="#1f2430" stroke-width="2.5"/>
+<text x="648" y="514" class="h" font-size="21">5. Digest + audit</text>
+<text x="825.0" y="792" text-anchor="middle" class="cap">Main reads the peer block, replays it fast.</text>
+<text x="825.0" y="812" text-anchor="middle" class="cap">Its output is audited, not sent —</text>
+<text x="825.0" y="832" text-anchor="middle" class="cap">audited against the recording.</text>
+<defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#1f2430"/></marker></defs>
+<rect x="73" y="197" width="84" height="116" rx="10" fill="#dfe8ff" stroke="#1f2430" stroke-width="2.5"/>
+<rect x="85" y="209" width="60" height="48" rx="4" fill="#fff" stroke="#1f2430" stroke-width="2"/>
+<circle cx="133" cy="279" r="8" fill="#e4572e"/><circle cx="97" cy="279" r="8" fill="#2e86ab"/>
+<text x="115" y="335" text-anchor="middle" class="lbl">Player A</text>
+<rect x="273" y="197" width="84" height="116" rx="10" fill="#ffe3d3" stroke="#1f2430" stroke-width="2.5"/>
+<rect x="285" y="209" width="60" height="48" rx="4" fill="#fff" stroke="#1f2430" stroke-width="2"/>
+<circle cx="333" cy="279" r="8" fill="#e4572e"/><circle cx="297" cy="279" r="8" fill="#2e86ab"/>
+<text x="315" y="335" text-anchor="middle" class="lbl">Player B</text>
+<line x1="165" y1="230" x2="260" y2="230" stroke="#1f2430" stroke-width="2.5" marker-end="url(#arr)"/>
+<line x1="260" y1="275" x2="165" y2="275" stroke="#1f2430" stroke-width="2.5" marker-end="url(#arr)"/>
+<text x="215" y="218" text-anchor="middle" class="mono">0x60 0x60 0x60…</text>
+<text x="215" y="302" text-anchor="middle" class="mono">…0x75 0x76 0x76</text>
+<rect x="140" y="342" width="150" height="34" rx="17" fill="#fff3bf" stroke="#1f2430" stroke-width="2"/><text x="215" y="364" text-anchor="middle" class="lbl">detector ✓</text>
+<rect x="488" y="202" width="84" height="116" rx="10" fill="#dfe8ff" stroke="#1f2430" stroke-width="2.5"/>
+<rect x="500" y="214" width="60" height="48" rx="4" fill="#fff" stroke="#1f2430" stroke-width="2"/>
+<circle cx="548" cy="284" r="8" fill="#e4572e"/><circle cx="512" cy="284" r="8" fill="#2e86ab"/>
+<text x="530" y="340" text-anchor="middle" class="lbl">Main A</text>
+<line x1="585" y1="240" x2="650" y2="240" stroke="#1f2430" stroke-width="2.5" marker-end="url(#arr)"/>
+<line x1="585" y1="280" x2="650" y2="280" stroke="#1f2430" stroke-width="2.5" marker-end="url(#arr)"/>
+<rect x="678" y="202" width="84" height="116" rx="10" fill="#e7f5e9" stroke="#1f2430" stroke-width="2.5" stroke-dasharray="7 5"/>
+<rect x="690" y="214" width="60" height="48" rx="4" fill="#fff" stroke="#1f2430" stroke-width="2"/>
+<circle cx="738" cy="284" r="8" fill="#e4572e"/><circle cx="702" cy="284" r="8" fill="#2e86ab"/>
+<text x="720" y="340" text-anchor="middle" class="lbl">Shadow A′</text>
+<text x="620" y="218" text-anchor="middle" class="small">snapshot</text>
+<text x="530" y="352" text-anchor="middle" class="small">plays on</text>
+<text x="720" y="352" text-anchor="middle" class="small">runs ahead, no network</text>
+<rect x="908" y="202" width="84" height="116" rx="10" fill="#e7f5e9" stroke="#1f2430" stroke-width="2.5" stroke-dasharray="7 5"/>
+<rect x="920" y="214" width="60" height="48" rx="4" fill="#fff" stroke="#1f2430" stroke-width="2"/>
+<circle cx="968" cy="284" r="8" fill="#e4572e"/><circle cx="932" cy="284" r="8" fill="#2e86ab"/>
+<text x="950" y="340" text-anchor="middle" class="lbl">Shadow A′</text>
+<path d="M 995 210 C 1080 160, 1080 340, 998 305" fill="none" stroke="#1f2430" stroke-width="2.5" marker-end="url(#arr)"/>
+<text x="1092" y="250" class="small">own bytes</text><text x="1092" y="270" class="small">fed back</text>
+<rect x="885" y="342" width="280" height="36" rx="6" fill="#1f2430"/>
+<text x="1025" y="365" text-anchor="middle" class="mono" fill="#fff" style="fill:#fff">FD … party … patch/mail ● REC</text>
+<rect x="263" y="587" width="84" height="116" rx="10" fill="#dfe8ff" stroke="#1f2430" stroke-width="2.5"/>
+<rect x="275" y="599" width="60" height="48" rx="4" fill="#fff" stroke="#1f2430" stroke-width="2"/>
+<circle cx="323" cy="669" r="8" fill="#e4572e"/><circle cx="287" cy="669" r="8" fill="#2e86ab"/>
+<text x="305" y="725" text-anchor="middle" class="lbl">Player A</text>
+<rect x="483" y="587" width="84" height="116" rx="10" fill="#ffe3d3" stroke="#1f2430" stroke-width="2.5"/>
+<rect x="495" y="599" width="60" height="48" rx="4" fill="#fff" stroke="#1f2430" stroke-width="2"/>
+<circle cx="543" cy="669" r="8" fill="#e4572e"/><circle cx="507" cy="669" r="8" fill="#2e86ab"/>
+<text x="525" y="725" text-anchor="middle" class="lbl">Player B</text>
+<text x="415" y="600" text-anchor="middle" class="mono" style="fill:#2e86ab;font-weight:700">segment blocks</text>
+<line x1="355" y1="618" x2="475" y2="618" stroke="#2e86ab" stroke-width="4" marker-end="url(#arr)"/>
+<line x1="475" y1="662" x2="355" y2="662" stroke="#e4572e" stroke-width="4" marker-end="url(#arr)"/>
+<text x="415" y="688" text-anchor="middle" class="mono" style="fill:#e4572e;font-weight:700">segment blocks</text>
+<text x="415" y="742" text-anchor="middle" class="lbl">few RTTs, not ~1,000</text>
+<rect x="693" y="587" width="84" height="116" rx="10" fill="#dfe8ff" stroke="#1f2430" stroke-width="2.5"/>
+<rect x="705" y="599" width="60" height="48" rx="4" fill="#fff" stroke="#1f2430" stroke-width="2"/>
+<circle cx="753" cy="669" r="8" fill="#e4572e"/><circle cx="717" cy="669" r="8" fill="#2e86ab"/>
+<text x="735" y="725" text-anchor="middle" class="lbl">Main A</text>
+<rect x="790" y="585" width="115" height="30" rx="6" fill="#d32f2f"/><text x="847" y="605" text-anchor="middle" class="mono" style="fill:#fff">peer block</text>
+<path d="M 847 615 V 640 H 782" fill="none" stroke="#d32f2f" stroke-width="3" marker-end="url(#arr)"/>
+<text x="858" y="644" class="small">fast replay</text>
+<line x1="780" y1="685" x2="855" y2="685" stroke="#1f2430" stroke-width="2.5" marker-end="url(#arr)"/>
+<rect x="862" y="668" width="92" height="36" rx="6" fill="#eceff4" stroke="#1f2430" stroke-width="2"/><text x="908" y="691" text-anchor="middle" class="lbl">NULL</text>
+<text x="825" y="742" text-anchor="middle" class="lbl">output == recording? ✓ audit</text>
+</svg>
