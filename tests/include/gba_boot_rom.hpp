@@ -9,18 +9,6 @@
 
 // Original minimal ARM-mode test cartridge fixture. MIT licensed with LotusGB.
 
-// Writes the GBA header fixed byte (0xB2 = 0x96) and complement check
-// (0xBD) so synthetic fixtures pass the core's content validation.
-// Call after any game-code bytes at 0xAC..0xAF are final.
-inline void finalizeGbaHeader(std::vector<uint8_t> &rom) {
-    if (rom.size() < 0xC0)
-        rom.resize(0xC0, 0);
-    rom[0xB2] = 0x96;
-    uint8_t complement = 0x19;
-    for (size_t i = 0xA0; i <= 0xBC; ++i)
-        complement = static_cast<uint8_t>(complement + rom[i]);
-    rom[0xBD] = static_cast<uint8_t>(-complement);
-}
 inline std::vector<uint8_t> makeGbaMode3BootRom(uint16_t color = 0x001F) {
     std::vector<uint8_t> rom(0x100, 0);
     const auto put32 = [&rom](size_t offset, uint32_t value) {
@@ -51,7 +39,6 @@ inline std::vector<uint8_t> makeGbaMode3BootRom(uint16_t color = 0x001F) {
     };
     for (size_t i = 0; i < sizeof(code) / sizeof(code[0]); ++i)
         put32(0xC0 + i * 4, code[i]);
-    finalizeGbaHeader(rom);
     return rom;
 }
 
@@ -95,7 +82,6 @@ inline std::vector<uint8_t> makeGbaThumbMode3BootRom(
     put32(0x128, 0x06000000);
     put32(0x12C, color);
     put32(0x130, 240 * 160);
-    finalizeGbaHeader(rom);
     return rom;
 }
 
@@ -183,7 +169,6 @@ inline std::vector<uint8_t> makeGbaMode0TileSpriteHomebrewRom() {
     }
 
     write32(codeOffset + blocks.size() * 4 * sizeof(uint32_t), 0xEAFFFFFE);
-    finalizeGbaHeader(rom);
     return rom;
 }
 

@@ -125,8 +125,6 @@ $(build_dir)/gba_libretro_core_test: gba_libretro_core_test.cpp libretro_gba_cor
 		../../tests/roms/gba-arm-tests/arm.gba \
 		../../tests/roms/gba-thumb-tests/thumb.gba \
 		../../tests/roms/gba-pong/pong.gba \
-		../../tests/roms/gba-audio-check/audio-check.gba \
-		../../tests/roms/gba-audio-check/direct-sound-check.gba \
 		../gba/include/arm7tdmi.hpp ../gba/include/gba_system.hpp \
 		../gba/include/gba_rfu_protocol.hpp \
 		../gba/include/gba_cartridge_rtc.hpp \
@@ -152,20 +150,12 @@ $(build_dir)/gba_audio_test: gba_audio_test.cpp $(gba_objects) \
 		../gba/include/gba_audio.hpp ../lib/include/dmg_apu.hpp | $(build_dir_stamp)
 	$(CXX) $(CPPFLAGS) -o $@ gba_audio_test.cpp $(gba_objects)
 
-# Regenerate unconditionally: a stale committed binary must not mask a
-# generator change (the header validation in #58 rejected these ROMs
-# while the direct-system audio test kept passing). Output is
-# deterministic, so this only rewrites identical bytes once committed.
-.PHONY: lotus-regenerate-audio-roms
-lotus-regenerate-audio-roms:
 ../../tests/roms/gba-audio-check/audio-check.gba: \
-		../../tests/roms/gba-audio-check/generate.py \
-		lotus-regenerate-audio-roms
+		../../tests/roms/gba-audio-check/generate.py
 	python3 $<
 
 ../../tests/roms/gba-audio-check/direct-sound-check.gba: \
-		../../tests/roms/gba-audio-check/generate.py \
-		lotus-regenerate-audio-roms
+		../../tests/roms/gba-audio-check/generate.py
 	python3 $<
 
 $(build_dir)/gba_rtc_test: gba_rtc_test.cpp $(gba_objects) | $(build_dir_stamp)

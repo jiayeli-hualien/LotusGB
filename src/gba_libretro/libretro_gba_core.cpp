@@ -1832,35 +1832,28 @@ static bool validGame(const retro_game_info *game) {
         logMessage(RETRO_LOG_ERROR, "GBA content must contain at least 0xC4 bytes and be at most 32 MiB");
         return false;
     }
-    const auto *data = static_cast<const uint8_t *>(game->data);
-    // Reject Game Boy / Game Boy Color content explicitly instead of
-    // running it as GBA code (issue #58). The GB header logo sits at
-    // 0x104; its first bytes are enough to identify the format.
-    static constexpr uint8_t gbLogoPrefix[] = {
-        0xCE, 0xED, 0x66, 0x66, 0xCC, 0x0D, 0x00, 0x0B,
-    };
-    if (game->size >= 0x104 + sizeof(gbLogoPrefix) &&
-        std::equal(std::begin(gbLogoPrefix), std::end(gbLogoPrefix),
-                   data + 0x104)) {
-        logMessage(RETRO_LOG_ERROR,
-                   "Game Boy content is not supported by LotusGBA; "
-                   "load it with the LotusGB core");
-        return false;
-    }
-    // GBA header fixed byte and complement check. The Nintendo logo at
-    // 0x04 is deliberately not checked: homebrew often leaves it zero.
-    if (data[0xB2] != 0x96) {
-        logMessage(RETRO_LOG_ERROR,
-                   "Not a GBA cartridge image (header fixed byte is not 0x96)");
-        return false;
-    }
-    uint8_t complement = 0x19;
-    for (size_t i = 0xA0; i <= 0xBC; ++i)
-        complement = static_cast<uint8_t>(complement + data[i]);
-    if (static_cast<uint8_t>(complement + data[0xBD]) != 0) {
-        logMessage(RETRO_LOG_ERROR,
-                   "Not a GBA cartridge image (header complement check failed)");
-        return false;
+    // Extension only (issue #58): a .gb/.gbc path is Game Boy content
+    // loaded into the wrong core. No path (or no extension) keeps the
+    // size check above as the only gate; the header is not inspected,
+    // so homebrew with a zeroed/invalid header still loads.
+    if (game->path && *game->path) {
+        const std::string path(game->path);
+        const size_t slash = path.find_last_of("/\\");
+        const size_t dot = path.find_last_of('.');
+        if (dot != std::string::npos &&
+            (slash == std::string::npos || dot > slash) &&
+            dot + 1 < path.size()) {
+            std::string extension = path.substr(dot + 1);
+            for (char &c : extension)
+                if (c >= 'A' && c <= 'Z')
+                    c = static_cast<char>(c - 'A' + 'a');
+            if (extension == "gb" || extension == "gbc") {
+                logMessage(RETRO_LOG_ERROR,
+                           "Game Boy content is not supported by LotusGBA; "
+                           "load it with the LotusGB core");
+                return false;
+            }
+        }
     }
     return true;
 }
