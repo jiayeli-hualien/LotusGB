@@ -76,7 +76,7 @@ These guidelines apply to AI-assisted development and review. Human contributors
 ### Priorities and severity
 
 - Identify essential outcomes and behavior to preserve. Balance correctness, hardware accuracy, compatibility, player experience, and development effort.
-- Assess impact and likelihood separately from confidence. Reproduction, tests, or verifiable reasoning can establish a risk. Explain the trigger, consequences, and evidence. Investigate credible severe risks even when rare. Missing evidence alone establishes neither safety nor a blocker.
+- Assess impact and likelihood separately from confidence. Support findings with direct evidence or, when that is unavailable, verifiable indirect evidence and a convincing causal explanation linking a concrete trigger to the impact. Investigate credible severe risks even when rare. Speculation alone merits neither a finding nor a merge block.
 - **P0 Critical** — Save corruption, data loss, or severe systemic failure. Block merge and address immediately.
 - **P1 Major** — Unmet essential requirements, significant functional errors, or major compatibility regressions. Block merge.
 - **P2 Minor** (limited impact) and **P3 Suggestion** (optional improvement) are non-blocking. Weigh the benefit against implementation, maintenance, and opportunity costs.
