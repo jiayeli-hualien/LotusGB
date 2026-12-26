@@ -187,7 +187,7 @@ aggregate results are recorded here.
 Known limitation: after a completed trade, the next trade-menu entry
 (the post-trade resynchronisation round) is not accelerated yet, so
 at high latency that wait still runs at ordinary byte-stream speed.
-This is tracked separately and left for a follow-up change; the
+This is tracked in issue #65 and left for a follow-up change; the
 first menu entry is the accelerated path measured above.
 
 Battle acceleration is verified within the following scope. One-turn
