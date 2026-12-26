@@ -109,36 +109,38 @@ Cartridge::Cartridge(std::vector<uint8_t> rom,
                      std::shared_ptr<std::vector<uint8_t>> saveRam,
                      std::shared_ptr<std::vector<uint8_t>> saveRtc,
                      RtcNowFunction rtcNow)
-    : Cartridge(std::move(rom), std::move(saveRam), std::move(saveRtc),
-                std::move(rtcNow), nullptr) {}
+    : Cartridge(std::make_shared<const RomImage>(std::move(rom)),
+                std::move(saveRam), std::move(saveRtc), std::move(rtcNow)) {}
 
-Cartridge::Cartridge(std::vector<uint8_t> rom,
+Cartridge::RomImage::RomImage(std::vector<uint8_t> data)
+    : bytes(std::move(data)) {
+    if (bytes.empty())
+        throw std::invalid_argument("cartridge ROM cannot be empty");
+    hash = StateInternal::sha256(bytes.data(), bytes.size());
+}
+
+Cartridge::Cartridge(std::shared_ptr<const RomImage> image,
                      std::shared_ptr<std::vector<uint8_t>> saveRam,
                      std::shared_ptr<std::vector<uint8_t>> saveRtc,
-                     RtcNowFunction rtcNow,
-                     const std::array<uint8_t, 32> *knownRomHash)
-    : rom(std::move(rom)), rtcNow(std::move(rtcNow)) {
-    if (this->rom.empty())
-        throw std::invalid_argument("cartridge ROM cannot be empty");
-    romHash = knownRomHash
-                  ? *knownRomHash
-                  : StateInternal::sha256(this->rom.data(), this->rom.size());
+                     RtcNowFunction rtcNow)
+    : romImage(std::move(image)), rtcNow(std::move(rtcNow)) {
+    const auto &rom = romImage->bytes;
     if (!this->rtcNow)
         this->rtcNow = getUnixTimeNow;
 
-    const uint8_t type = this->rom.size() > CARTRIDGE_TYPE_OFFSET
-                             ? this->rom[CARTRIDGE_TYPE_OFFSET]
+    const uint8_t type = rom.size() > CARTRIDGE_TYPE_OFFSET
+                             ? rom[CARTRIDGE_TYPE_OFFSET]
                              : 0x00;
     switch (type) {
     case 0x00:
-        if (this->rom.size() > 0x8000)
+        if (rom.size() > 0x8000)
             throw std::invalid_argument("ROM-only cartridge exceeds 32 KiB");
         return;
     case 0x05:
     case 0x06:
-        if (this->rom.size() < MINIMUM_BANKED_ROM_SIZE ||
-            this->rom.size() > MAXIMUM_MBC2_ROM_SIZE ||
-            this->rom.size() % ROM_BANK_SIZE != 0)
+        if (rom.size() < MINIMUM_BANKED_ROM_SIZE ||
+            rom.size() > MAXIMUM_MBC2_ROM_SIZE ||
+            rom.size() % ROM_BANK_SIZE != 0)
             throw std::invalid_argument("MBC2 cartridge must contain 32 KiB to 256 KiB of banked ROM");
         mapper = Mapper::Mbc2;
         battery = type == 0x06;
@@ -154,16 +156,16 @@ Cartridge::Cartridge(std::vector<uint8_t> rom,
     case 0x01:
     case 0x02:
     case 0x03:
-        if (this->rom.size() < MINIMUM_BANKED_ROM_SIZE ||
-            this->rom.size() > MAXIMUM_MBC_ROM_SIZE ||
-            this->rom.size() % ROM_BANK_SIZE != 0)
+        if (rom.size() < MINIMUM_BANKED_ROM_SIZE ||
+            rom.size() > MAXIMUM_MBC_ROM_SIZE ||
+            rom.size() % ROM_BANK_SIZE != 0)
             throw std::invalid_argument("MBC1 cartridge must contain 32 KiB to 2 MiB of banked ROM");
         mapper = Mapper::Mbc1;
-        mbc1Multicart = isMbc1Multicart(this->rom);
+        mbc1Multicart = isMbc1Multicart(rom);
         battery = type == 0x03;
         if (type == 0x02 || type == 0x03) {
-            const uint8_t sizeCode = this->rom.size() > RAM_SIZE_OFFSET
-                                         ? this->rom[RAM_SIZE_OFFSET]
+            const uint8_t sizeCode = rom.size() > RAM_SIZE_OFFSET
+                                         ? rom[RAM_SIZE_OFFSET]
                                          : 0x00;
             const size_t ramSize = getMbc1RamSize(sizeCode);
             if (battery && saveRam) {
@@ -181,19 +183,19 @@ Cartridge::Cartridge(std::vector<uint8_t> rom,
     case 0x11:
     case 0x12:
     case 0x13:
-        if (this->rom.size() < MINIMUM_BANKED_ROM_SIZE ||
-            this->rom.size() > MAXIMUM_MBC30_ROM_SIZE ||
-            this->rom.size() % ROM_BANK_SIZE != 0)
+        if (rom.size() < MINIMUM_BANKED_ROM_SIZE ||
+            rom.size() > MAXIMUM_MBC30_ROM_SIZE ||
+            rom.size() % ROM_BANK_SIZE != 0)
             throw std::invalid_argument("MBC3/MBC30 cartridge must contain 32 KiB to 4 MiB of banked ROM");
         mapper = Mapper::Mbc3;
         // The header has no separate MBC30 type. Expanded geometry selects
         // the variant; no game-title or ROM-hash special case is involved.
-        mbc30 = this->rom.size() > MAXIMUM_MBC_ROM_SIZE;
+        mbc30 = rom.size() > MAXIMUM_MBC_ROM_SIZE;
         mbc3HasRtc = type == 0x0F || type == 0x10;
         battery = mbc3HasRtc || type == 0x13;
         if (type == 0x10 || type == 0x12 || type == 0x13) {
-            const uint8_t sizeCode = this->rom.size() > RAM_SIZE_OFFSET
-                                         ? this->rom[RAM_SIZE_OFFSET]
+            const uint8_t sizeCode = rom.size() > RAM_SIZE_OFFSET
+                                         ? rom[RAM_SIZE_OFFSET]
                                          : 0x00;
             const size_t ramSize = getMbc3RamSize(sizeCode);
             mbc30 = mbc30 || ramSize > 0x8000;
@@ -224,9 +226,9 @@ Cartridge::Cartridge(std::vector<uint8_t> rom,
     case 0x1C:
     case 0x1D:
     case 0x1E: {
-        if (this->rom.size() < MINIMUM_BANKED_ROM_SIZE ||
-            this->rom.size() > MAXIMUM_MBC5_ROM_SIZE ||
-            this->rom.size() % ROM_BANK_SIZE != 0)
+        if (rom.size() < MINIMUM_BANKED_ROM_SIZE ||
+            rom.size() > MAXIMUM_MBC5_ROM_SIZE ||
+            rom.size() % ROM_BANK_SIZE != 0)
             throw std::invalid_argument("MBC5 cartridge must contain 32 KiB to 8 MiB of banked ROM");
         mapper = Mapper::Mbc5;
         mbc5HasRumble = type >= 0x1C;
@@ -234,8 +236,8 @@ Cartridge::Cartridge(std::vector<uint8_t> rom,
         const bool hasRam = type == 0x1A || type == 0x1B ||
                             type == 0x1D || type == 0x1E;
         if (hasRam) {
-            const uint8_t sizeCode = this->rom.size() > RAM_SIZE_OFFSET
-                                         ? this->rom[RAM_SIZE_OFFSET]
+            const uint8_t sizeCode = rom.size() > RAM_SIZE_OFFSET
+                                         ? rom[RAM_SIZE_OFFSET]
                                          : 0x00;
             const size_t ramSize = getMbc5RamSize(sizeCode, mbc5HasRumble);
             if (battery && saveRam) {
@@ -250,9 +252,9 @@ Cartridge::Cartridge(std::vector<uint8_t> rom,
         return;
     }
     case 0x22:
-        if (this->rom.size() < MINIMUM_BANKED_ROM_SIZE ||
-            this->rom.size() > MAXIMUM_MBC_ROM_SIZE ||
-            this->rom.size() % ROM_BANK_SIZE != 0)
+        if (rom.size() < MINIMUM_BANKED_ROM_SIZE ||
+            rom.size() > MAXIMUM_MBC_ROM_SIZE ||
+            rom.size() % ROM_BANK_SIZE != 0)
             throw std::invalid_argument("MBC7 cartridge must contain 32 KiB to 2 MiB of banked ROM");
         mapper = Mapper::Mbc7;
         battery = true;
@@ -588,6 +590,7 @@ void Cartridge::writeRtcRegister(uint8_t registerIndex, uint8_t value) {
 }
 
 uint8_t Cartridge::readRom(uint16_t address) const {
+    const auto &rom = romImage->bytes;
     if (mapper == Mapper::RomOnly)
         return address < rom.size() ? rom[address] : 0xFF;
 
@@ -904,7 +907,7 @@ void Cartridge::completeMbc7EepromWrite(uint16_t value, bool allWords) {
 }
 
 size_t Cartridge::getRomBankCount() const {
-    return rom.size() / ROM_BANK_SIZE;
+    return romImage->bytes.size() / ROM_BANK_SIZE;
 }
 
 size_t Cartridge::getSelectedRomBank(uint16_t address) const {

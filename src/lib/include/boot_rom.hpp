@@ -17,6 +17,7 @@ enum class HardwareModel { Dmg, CgbE };
 // CGB images use an address-indexed 0x900-byte layout; $0100-$01FF is ignored.
 class BootRom final : public IAddressRegion {
     friend class StateCodec;
+    friend class GameBoySystem;
 public:
     BootRom(Cartridge &cartridge, std::vector<uint8_t> bootRom,
             HardwareModel model = HardwareModel::Dmg);

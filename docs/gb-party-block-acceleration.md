@@ -13,6 +13,8 @@ output and sends it in bulk:
 1. **A clone runs ahead.** A temporary local copy of the machine, built
    from a snapshot with private copies of SRAM and RTC storage, runs the
    exchange locally and produces the bytes the game is about to send.
+   The clone and snapshot validator share the original cartridge's immutable
+   ROM image and SHA-256 identity. Mapper registers remain private to each machine.
 2. **The bulk goes in one packet.** Once both sides agree the prediction
    is trustworthy, the agreed span is sent as a single block instead of
    hundreds of round trips.
