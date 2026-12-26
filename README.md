@@ -10,34 +10,6 @@ and Wireless Adapter sessions let you trade and
 battle across supported versions in Generations 1–3 without sharing save
 files, running both players' games on one computer, or using rollback.
 
-## Why reinvent the wheel?
-
-Running both games on one computer keeps the link cable local, so trades
-can start quickly even when the players live far apart. But if Player 2
-controls the host's second game remotely, every button press has to reach
-the host first. Loading Player 2's save there also gives the host a copy
-they can keep.
-
-With LotusGB, both players' devices handle input locally and each player
-keeps their own save. The trade-off is that the link cable now crosses
-the network. Waiting for a round trip for every byte can turn opening
-the trade menu into a long wait.
-
-### Trading over high-latency connections (GB)
-
-[DoubleTeamPrefetch](docs/gb-party-block-acceleration.md)
-sends data in blocks to reduce round trips during supported Gen 1 and 2 trades. In a
-headless Gen 1 test with 75 ms of simulated one-way delay, the trade
-menu opened in **19.6 seconds instead of 112.6**. Actual times vary by
-game and connection.
-
-If you are looking for online Game Boy or Game Boy Advance Pokémon trading,
-remote Link Cable play, Wireless Adapter trades, or a way for two players
-to use different game versions and separate saves without running two
-instances on the same computer, start with the
-[GB link play guide](docs/gb-link-play.md) and the
-[GBA link play guide](docs/gba-link-play.md).
-
 ## Quick start
 
 1. **Download** the LotusGB / LotusGBA zip for your platform from
@@ -66,6 +38,13 @@ between Android and Mac, but the core version and network path were not
 recorded, and the Android install flow has not yet been verified end to
 end. Treat Android Netplay as a preview, not a broad compatibility claim.
 
+If you are looking for online Game Boy or Game Boy Advance Pokémon trading,
+remote Link Cable play, Wireless Adapter trades, or a way for two players
+to use different game versions and separate saves without running two
+instances on the same computer, start with the
+[GB link play guide](docs/gb-link-play.md) and the
+[GBA link play guide](docs/gba-link-play.md).
+
 ## What works now
 
 The tables in the [GB guide](docs/gb-link-play.md) and
@@ -77,8 +56,8 @@ pair was individually verified.
 
 | Generation | Link mode | Games | Support / verification summary |
 | --- | --- | --- | --- |
-| Gen 1 | Cable Club (Link Cable) | Red, Blue, Yellow | Red ↔ Blue LAN trade and battle, plus relay trade observed at around 100 ms ping through a Southeast Asia relay. Red ↔ Yellow, Blue ↔ Yellow, and Yellow ↔ Yellow local trades verified; selected pairs passed local tests at up to 75 ms simulated one-way delay. Relay battle unverified. |
-| Gen 2 | Cable Club (Link Cable) | Gold, Silver, Crystal | Gold ↔ Silver LAN trade and battle, plus relay trade. Gold/Silver ↔ Crystal, Crystal ↔ Crystal, Gold ↔ Gold, and Silver ↔ Silver local trades verified; selected pairs passed local tests at up to 75 ms simulated one-way delay. |
+| Gen 1 | Cable Club (Link Cable) | Red, Blue, Yellow | Red ↔ Blue LAN trade and battle, plus relay trade observed at around 100 ms ping through a Southeast Asia relay. Red ↔ Yellow, Blue ↔ Yellow, and Yellow ↔ Yellow local trades verified; all three cross-version pairs passed local trade tests at 75 ms simulated one-way delay with core-v0.3.0. Relay battle unverified. |
+| Gen 2 | Cable Club (Link Cable) | Gold, Silver, Crystal | Gold ↔ Silver LAN trade and battle, plus relay trade. Gold/Silver ↔ Crystal, Crystal ↔ Crystal, Gold ↔ Gold, and Silver ↔ Silver local trades verified; all three cross-version pairs passed local trade tests at 75 ms simulated one-way delay with core-v0.3.0. |
 | Gen 1 ↔ Gen 2 | Time Capsule | Red / Blue / Yellow ↔ Gold / Silver / Crystal | Not yet verified. |
 | Gen 3 (Hoenn) | Link Cable | Ruby / Sapphire (Rev 0 / Rev 1 / Rev 2), Emerald (Rev 0) | Sapphire Rev 0 ↔ Emerald LAN trade verified. Sapphire Rev 1/2 and Ruby Rev 0/1/2 ↔ Emerald passed local automated trades with save reload checks for each revision; all nine Ruby × Sapphire revision pairs passed the same local checks. Representative Emerald ↔ Ruby/Sapphire local trades passed at 100 ms simulated one-way delay. Mixed-pair relay play remains unverified. |
 | Gen 3 (Hoenn) | Wireless Adapter | Emerald ↔ Emerald | LAN and relay trades and single battles verified, with saves reopened offline after trades. Local trade also passed at 100 ms simulated one-way delay. |
@@ -90,6 +69,27 @@ Simulated one-way delay is a local test condition. It is not a ping or
 round-trip-time guarantee for real Netplay. Relay ping values above are
 observed session conditions, not a guaranteed supported range or limit;
 relay sessions without a ping value did not record one.
+
+## Why reinvent the wheel?
+
+Running both games on one computer keeps the link cable local, so trades
+can start quickly even when the players live far apart. But if Player 2
+controls the host's second game remotely, every button press has to reach
+the host first. Loading Player 2's save there also gives the host a copy
+they can keep.
+
+With LotusGB, both players' devices handle input locally and each player
+keeps their own save. The trade-off is that the link cable now crosses
+the network. Waiting for a round trip for every byte can turn opening
+the trade menu into a long wait.
+
+### Trading over high-latency connections (GB)
+
+[DoubleTeamPrefetch](docs/gb-party-block-acceleration.md)
+sends data in blocks to reduce round trips during supported Gen 1 and 2 trades. In a
+headless Gen 1 test with 75 ms of simulated one-way delay, the trade
+menu opened in **19.6 seconds instead of 112.6**. Actual times vary by
+game and connection.
 
 ## FAQ
 
