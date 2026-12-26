@@ -354,7 +354,8 @@ bool GbaAudio::writeFifo(uint32_t address, uint8_t value) {
     DirectSoundChannel &channel = directSound_[id];
     if (channel.size < channel.fifo.size()) {
         channel.fifo[channel.writePosition] = static_cast<int8_t>(value);
-        channel.writePosition = (channel.writePosition + 1) % channel.fifo.size();
+        channel.writePosition = static_cast<unsigned>(
+            (channel.writePosition + 1) % channel.fifo.size());
         ++channel.size;
     }
     return true;
@@ -370,7 +371,8 @@ uint8_t GbaAudio::onTimerOverflow(unsigned timer) {
         DirectSoundChannel &channel = directSound_[id];
         if (channel.size != 0) {
             channel.currentSample = channel.fifo[channel.readPosition];
-            channel.readPosition = (channel.readPosition + 1) % channel.fifo.size();
+            channel.readPosition = static_cast<unsigned>(
+                (channel.readPosition + 1) % channel.fifo.size());
             --channel.size;
         }
         if (channel.size <= 16)
