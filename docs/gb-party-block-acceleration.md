@@ -58,7 +58,9 @@ output and sends it in bulk:
    one round trip per byte.
 5. **Digest + audit** — the main instance replays the peer's real block
    locally at speed. Its own output is not sent; it is audited byte by
-   byte against the recording; a mismatch aborts to the normal path.
+   byte against the recording. A mismatch after suppression has begun
+   takes the cable-disconnect path rather than falling back to the
+   normal byte stream (see the failure semantics in Stage 4).
 
 The same flow as a sequence diagram:
 
@@ -248,11 +250,12 @@ aggregate results are recorded here.
 
 Known limitation: after a completed trade, the next trade-menu entry
 (the post-trade resynchronisation round) is not accelerated yet, so
-at high latency that wait still runs at ordinary byte-stream speed;
-leaving the trade menu still took about 86 seconds in the relay
-session above. This is tracked in issue #65 and left for a
-follow-up change; the first menu entry is the accelerated path
-measured above.
+at high latency that wait still runs at ordinary byte-stream speed.
+The roughly 86-second trade-menu exit figure comes from the earlier
+relay session on build `8e8d50b`, before the Gen 1 detector fix; it
+is not a timing from the final `5e9bbeb` verification above. This is
+tracked in issue #65 and left for a follow-up change; the first menu
+entry is the accelerated path measured above.
 
 Battle acceleration is verified within the following scope. One-turn
 Colosseum checks passed for Crystal/Crystal at 0, 50 and 75 ms
