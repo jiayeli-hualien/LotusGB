@@ -36,7 +36,32 @@ endif
 
 all: build
 
-build: $(build_dir)/lotusgb_libretro.so $(build_dir)/lotusgb_libretro.info $(macos_core)
+ifeq ($(platform),ios-arm64)
+core_output := $(build_dir)/lotusgb_libretro_ios.dylib
+core_flags := -isysroot "$(shell xcrun --sdk iphoneos --show-sdk-path)" -arch arm64 -miphoneos-version-min=15.0 -dynamiclib
+build: $(core_output)
+else ifeq ($(platform),android-arm64)
+# libretro buildbot (ci-templates android-make): the template runs
+# `make -C src/libretro platform=android-arm64` and collects
+# lotusgb_libretro_android.so from this directory (build_dir=. via job
+# variables). It exports ANDROID_NDK_ROOT; ANDROID_NDK_HOME is the
+# fallback for local runs. API level and link flags match the top-level
+# `make android-arm64` release build.
+ANDROID_API ?= 24
+android_ndk_root := $(if $(ANDROID_NDK_ROOT),$(ANDROID_NDK_ROOT),$(ANDROID_NDK_HOME))
+ifeq ($(android_ndk_root),)
+$(error platform=android-arm64 needs ANDROID_NDK_ROOT or ANDROID_NDK_HOME set to the NDK directory)
+endif
+android_host := $(if $(filter Darwin,$(shell uname -s)),darwin,linux)-x86_64
+CXX := $(android_ndk_root)/toolchains/llvm/prebuilt/$(android_host)/bin/clang++ --target=aarch64-linux-android$(ANDROID_API) -static-libstdc++ -Wl,--no-undefined -Wl,-z,max-page-size=16384
+core_output := $(build_dir)/lotusgb_libretro_android.so
+core_flags := -shared
+build: $(core_output)
+else
+core_output := $(build_dir)/lotusgb_libretro.so
+core_flags := -shared
+build: $(core_output) $(build_dir)/lotusgb_libretro.info $(macos_core)
+endif
 
 # Separate targets let make -j schedule both suites and track each exit status.
 # Under SANITIZE=1 the fixed-input suite is skipped: its 4096-byte netpacket
@@ -60,10 +85,10 @@ rom-test-runner: $(build_dir)/libretro_rom_runner
 $(generated_tables): $(csv_sources) ../../tools/generate_decode_tables.py
 	python3 ../../tools/generate_decode_tables.py
 
-$(build_dir)/lotusgb_libretro.so: libretro_core.cpp $(core_sources) \
+$(core_output): libretro_core.cpp $(core_sources) \
 		$(core_headers) $(libretro_header) $(libretro_headers) $(generated_tables) \
 		$(core_version_stamp) | $(build_dir_stamp)
-	$(CXX) $(CPPFLAGS) -o $@ libretro_core.cpp $(core_sources) -shared
+	$(CXX) $(CPPFLAGS) -o $@ libretro_core.cpp $(core_sources) $(core_flags)
 
 $(build_dir)/lotusgb_libretro.dylib: $(build_dir)/lotusgb_libretro.so
 	cp $< $@
