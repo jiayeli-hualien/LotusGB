@@ -2517,20 +2517,91 @@ void testPartyBlockCodecDetectorAndValidator() {
     expect(!early.offer(*battleCanonical, layout, 0x22, a),
            "ordinary tail bytes cannot re-offer an audited block");
 
-    // Gen 1: 0x60 sync run both ways, then the 641-byte phase.
+    // Gen 1: 0x60 sync repeats while one player waits, so the runs
+    // are asymmetric (real Netplay measured 4:12 and 47:2). Sync
+    // evidence from both directions only raises a candidate; the
+    // first paired preamble confirms, on the same pair that starts
+    // the seed segment.
+    const auto gen1Sync = [](Gen1Detector &detector, unsigned out,
+                             unsigned in) {
+        // Interleave like paired transfers: the waiting side repeats
+        // while the other side mostly sends other traffic.
+        unsigned sentOut = 0, sentIn = 0;
+        while (sentOut < out || sentIn < in) {
+            if (sentOut < out) {
+                detector.observeOutgoing(0x60);
+                ++sentOut;
+            } else {
+                detector.observeOutgoing(0xD0);
+            }
+            if (sentIn < in) {
+                detector.observeIncoming(0x60);
+                ++sentIn;
+            }
+        }
+    };
     Gen1Detector gen1Detector;
-    for (int i = 0; i < 8; ++i) gen1Detector.observeOutgoing(0x60);
-    expect(!gen1Detector.confirmed(),
-           "one-sided Gen 1 sync does not confirm");
+    gen1Sync(gen1Detector, 47, 0);
+    expect(!gen1Detector.candidate() && !gen1Detector.confirmed() &&
+               !gen1Detector.confirmPairedPreamble(),
+           "one-sided Gen 1 sync never confirms, even at the preamble");
     gen1Detector.reset();
-    for (int i = 0; i < 8; ++i) {
-        gen1Detector.observeOutgoing(0x60);
+    gen1Sync(gen1Detector, 1, 1);
+    expect(!gen1Detector.candidate() &&
+               !gen1Detector.confirmPairedPreamble(),
+           "a single Gen 1 sync byte each way is not a candidate");
+    gen1Detector.reset();
+    gen1Sync(gen1Detector, 47, 2);
+    expect(gen1Detector.candidate() && !gen1Detector.confirmed(),
+           "asymmetric 47:2 Gen 1 sync raises a candidate only");
+    expect(!gen1Detector.observeOutgoing(kPreambleByte) &&
+               !gen1Detector.confirmed(),
+           "one-sided preamble does not confirm a Gen 1 candidate");
+    expect(gen1Detector.confirmPairedPreamble() &&
+               gen1Detector.confirmed() &&
+               gen1Detector.phaseLength() == kGen1PhaseLength &&
+               !gen1Detector.confirmPairedPreamble(),
+           "paired preamble confirms asymmetric 47:2 Gen 1 sync once");
+    gen1Detector.reset();
+    gen1Sync(gen1Detector, 2, 47);
+    expect(gen1Detector.candidate() && !gen1Detector.confirmed() &&
+               gen1Detector.confirmPairedPreamble() &&
+               gen1Detector.confirmed(),
+           "paired preamble confirms asymmetric 2:47 Gen 1 sync");
+    gen1Detector.reset();
+    gen1Sync(gen1Detector, 4, 12);
+    expect(gen1Detector.confirmed() &&
+               gen1Detector.observeOutgoing(kPreambleByte),
+           "symmetric Gen 1 sync still confirms before the preamble");
+    // Player timing: the late side's sync bytes arrive after long
+    // stretches of menu/room traffic, refreshed by the waiting
+    // side's repeats in the other direction.
+    gen1Detector.reset();
+    for (int i = 0; i < 40; ++i) {
+        gen1Detector.observeOutgoing(0xD0);
         gen1Detector.observeIncoming(0x60);
     }
-    expect(gen1Detector.confirmed() &&
-               gen1Detector.phaseLength() == kGen1PhaseLength &&
-               gen1Detector.observeOutgoing(kPreambleByte),
-           "bidirectional Gen 1 sync confirms and starts the phase");
+    gen1Detector.observeOutgoing(0x60);
+    for (int i = 0; i < 18; ++i) {
+        gen1Detector.observeOutgoing(0xD0);
+        gen1Detector.observeIncoming(0x60);
+    }
+    gen1Detector.observeOutgoing(0x60);
+    expect(gen1Detector.candidate() && !gen1Detector.confirmed() &&
+               gen1Detector.confirmPairedPreamble(),
+           "late Gen 1 sync bytes still confirm at the paired preamble");
+    // Room entry: candidate sync followed by room traffic and a
+    // one-sided preamble must not confirm or launch a clone; a
+    // candidate left without sync activity expires.
+    gen1Detector.reset();
+    gen1Sync(gen1Detector, 47, 2);
+    for (int i = 0; i < 32; ++i) gen1Detector.observeOutgoing(0xD0);
+    expect(gen1Detector.candidate() && !gen1Detector.confirmed(),
+           "Gen 1 room traffic does not confirm a candidate");
+    for (int i = 0; i < 5000; ++i) gen1Detector.observeOutgoing(0xD0);
+    expect(!gen1Detector.candidate() &&
+               !gen1Detector.confirmPairedPreamble(),
+           "stale Gen 1 candidate expires without sync activity");
     PairedWindow gen1Window;
     for (int i = 0; i < 32; ++i)
         gen1Window.observe(0xD0, 0xD0);
@@ -2540,6 +2611,21 @@ void testPartyBlockCodecDetectorAndValidator() {
     expect(gen1Window.seedStarted() && gen1Window.prefix.size() == 1 &&
                gen1Window.prefix.front() == kPreambleByte,
            "Gen 1 clone starts with the first paired seed byte");
+    // Asymmetric candidate plus window: confirmation and the seed
+    // start land on the same paired preamble byte, so the clone
+    // snapshot prefix is exactly that byte.
+    gen1Detector.reset();
+    gen1Sync(gen1Detector, 2, 47);
+    PairedWindow gen1CandidateWindow;
+    gen1CandidateWindow.observe(kPreambleByte, 0);
+    expect(gen1Detector.candidate() && !gen1Detector.confirmed() &&
+               !gen1CandidateWindow.seedStarted(),
+           "Gen 1 candidate waits through a one-sided preamble");
+    gen1CandidateWindow.observe(kPreambleByte, kPreambleByte);
+    expect(gen1CandidateWindow.seedStarted() &&
+               gen1Detector.confirmPairedPreamble() &&
+               gen1CandidateWindow.prefix.size() == 1,
+           "Gen 1 candidate confirms on the first paired seed byte");
     std::vector<uint8_t> gen1Collected = {0x60, 0x00};
     const auto appendGen1 = [&gen1Collected](size_t run, size_t payload,
                                              uint8_t fill) {

@@ -998,14 +998,23 @@ bool completeLocalNetworkTransferFromQueue() {
                 resetPartyBlockPhase();
             logMessage(RETRO_LOG_INFO, "Party segment audited; resuming byte stream");
         }
-    } else if (partyDetectorConfirmed() && partyAccelerationEnabled() &&
-               partyBlockCartridgeGate && !partyBlockFailed) {
+    } else if ((partyDetectorConfirmed() ||
+                (partyGeneration == 1 &&
+                 partyGen1Detector.candidate())) &&
+               partyAccelerationEnabled() && partyBlockCartridgeGate &&
+               !partyBlockFailed) {
         partyWindow.observe(outgoing, incoming);
-        // Gen 1 also exchanges 0x60 on room entry. Wait for both games
-        // to start the seed before cloning, or the clone waits for input.
-        if (partyGeneration == 1 && partyWindow.seedStarted() && !partyClone)
+        // Gen 1 also exchanges 0x60 on room entry, and its sync runs
+        // are asymmetric when one player confirms earlier. A sync
+        // candidate therefore only arms the window; the first paired
+        // seed preamble confirms the phase and schedules the clone on
+        // that same pair, before the seed segment can be missed.
+        if (partyGeneration == 1 && partyWindow.seedStarted() &&
+            !partyClone &&
+            (partyGen1Detector.confirmPairedPreamble() ||
+             partyGen1Detector.confirmed()))
             partyClonePending = true;
-        if (partyOffer && peerByte.offer) {
+        if (partyDetectorConfirmed() && partyOffer && peerByte.offer) {
             partyWindow.consumed = true;
             partyRemaining = std::min(partyOffer, peerByte.offer);
             partyBlockStartSequence = netpacketLocalTransferSequence + 1;

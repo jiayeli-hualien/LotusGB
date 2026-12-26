@@ -204,11 +204,24 @@ private:
 };
 
 // Bidirectional passive pattern detector for the Gen 1 party phase.
-// The game exchanges a 0x60 sync action run in both directions, then
-// starts the bulk segments with a 0xFD preamble.
+//
+// The 0x60 sync action repeats while one player waits for the other,
+// so the two directions are routinely asymmetric: real Netplay
+// sessions measured 4:12 and 47:2 repeats before the seed preamble.
+// Requiring four repeats in each direction therefore misses legal
+// flows whenever one player confirms much earlier than the other.
+// Instead, sync evidence from both directions (at least one repeat
+// each, at least four in total) only raises a candidate; the phase is
+// confirmed either by the symmetric four-each run or by the first
+// paired 0xFD preamble byte. A candidate alone never launches a
+// clone, which keeps the 0x60 traffic seen while entering the room
+// from being mistaken for the party phase: room traffic has no
+// paired preamble, and the clone snapshot is taken on that first
+// paired preamble byte, so confirmation cannot arrive after the
+// seed has started.
 class Gen1Detector {
 public:
-    enum class State { Idle, Confirmed, InPhase, Done };
+    enum class State { Idle, SyncCandidate, Confirmed, InPhase, Done };
 
     bool observeOutgoing(uint8_t value) {
         ++bytesSinceSync_;
@@ -219,8 +232,9 @@ public:
         if (value == 0x60) {
             ++outSync_;
             outgoingSinceSync_ = 0;
+            bytesSinceSync_ = 0;
         }
-        updateConfirmed();
+        updateCandidate();
         if (state_ == State::Confirmed && value == kPreambleByte) {
             state_ = State::InPhase;
             phaseBytes_ = 1;
@@ -232,18 +246,42 @@ public:
                 (value & 0xF0) == 0x60)
                 state_ = State::Done;
         }
-        if (state_ == State::Confirmed && bytesSinceSync_ > 4096)
+        if ((state_ == State::SyncCandidate ||
+             state_ == State::Confirmed) &&
+            bytesSinceSync_ > 4096)
             reset();
         return false;
     }
 
     void observeIncoming(uint8_t value) {
-        if (value == 0x60)
+        if (value == 0x60) {
             ++inSync_;
-        updateConfirmed();
+            // Sync activity in either direction keeps the candidate
+            // alive: the waiting side repeats 0x60 while the other
+            // side mostly sends menu/room traffic.
+            outgoingSinceSync_ = 0;
+            bytesSinceSync_ = 0;
+        }
+        updateCandidate();
+    }
+
+    // Confirm on the first paired preamble byte. Returns true when
+    // this pair starts the phase, so the caller can schedule the
+    // clone snapshot on the same pair that starts the seed segment.
+    bool confirmPairedPreamble() {
+        if (state_ != State::SyncCandidate &&
+            state_ != State::Confirmed)
+            return false;
+        state_ = State::InPhase;
+        if (phaseBytes_ == 0)
+            phaseBytes_ = 1;
+        return true;
     }
 
     State state() const { return state_; }
+    bool candidate() const {
+        return state_ == State::SyncCandidate || confirmed();
+    }
     bool confirmed() const {
         return state_ == State::Confirmed || state_ == State::InPhase;
     }
@@ -252,8 +290,14 @@ public:
     void reset() { *this = Gen1Detector{}; }
 
 private:
-    void updateConfirmed() {
-        if (state_ == State::Idle && outSync_ >= 4 && inSync_ >= 4) {
+    void updateCandidate() {
+        if (state_ == State::Idle && outSync_ >= 1 && inSync_ >= 1 &&
+            outSync_ + inSync_ >= 4) {
+            state_ = State::SyncCandidate;
+            bytesSinceSync_ = 0;
+        }
+        if ((state_ == State::Idle || state_ == State::SyncCandidate) &&
+            outSync_ >= 4 && inSync_ >= 4) {
             state_ = State::Confirmed;
             bytesSinceSync_ = 0;
         }

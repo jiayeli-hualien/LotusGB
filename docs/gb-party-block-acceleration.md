@@ -51,14 +51,24 @@ clock; the clone uses the local clock role observed during link traffic.
 
 | Link flow | Required bidirectional actions | When to schedule a local snapshot |
 | --- | --- | --- |
-| Gen 1 | At least four 0x60 values in each direction | First paired 0xFD after confirmation |
+| Gen 1 | 0x60 in both directions, at least four in total (candidate), confirmed by four each way or the first paired 0xFD | First paired 0xFD |
 | Gen 2 trade | At least two 0x75 values each way, then at least two 0x76 each way | On confirmation |
 | Gen 2 battle | Same order and counts with 0x85 and 0x86 | On confirmation |
 
 Gen 1 also sends 0x60 while entering the room. Cloning there left the
 clone waiting for player input, so the snapshot waits for a paired
 preamble and keeps the observed local prefix, letting the clone start
-inside the exchange. Gen 2 action runs shorten with latency: a
+inside the exchange. The 0x60 action repeats while one player waits
+for the other, so the two directions are routinely asymmetric when
+one player confirms earlier: real Netplay sessions measured 4:12 and
+47:2 repeats before the seed preamble, and requiring four repeats in
+each direction missed the 47:2 flow entirely. Sync evidence from
+both directions therefore only raises a candidate; confirmation
+comes from the symmetric run or from the first paired preamble byte
+itself, on the same pair that starts the seed segment, so the
+snapshot cannot be scheduled after the seed has begun. A candidate
+without a paired preamble (room entry, room traffic) never clones,
+and a candidate with no further sync activity expires. Gen 2 action runs shorten with latency: a
 five-frame one-way delay test observed three repeats per action, which
 the earlier four-repeat threshold missed. The detector discards earlier
 second-action counts when the first action qualifies.
@@ -181,8 +191,17 @@ aggregate results are recorded here.
   covers the RetroArch callback order where the client sends its
   hello from `start()` before the host's `connected()` registers the
   peer, so the first hello can be filtered out. A synthetic
-  regression test simulates that callback order. Real RetroArch
-  Netplay verification of the fix is still pending manual testing.
+  regression test simulates that callback order.
+- Real RetroArch Netplay (Red/Yellow, Singapore relay at roughly
+  120–130 ms ping) verified the hello fix in both host directions,
+  and exposed the Gen 1 detector false negative above: with Red as
+  host the 4:12 sync confirmed, both clones validated and menu entry
+  took seconds; with Yellow as host the 47:2 sync never confirmed,
+  no clone started and entry fell back to the byte stream, with zero
+  sequence errors. The candidate-plus-paired-preamble confirmation
+  is covered by synthetic regression tests (4:12, 47:2, 2:47,
+  late-sync timing and negative cases); a real relay retest of the
+  detector fix is still pending manual testing.
 
 Known limitation: after a completed trade, the next trade-menu entry
 (the post-trade resynchronisation round) is not accelerated yet, so
