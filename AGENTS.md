@@ -90,6 +90,8 @@ These guidelines apply to AI-assisted development and review. Human contributors
 
 ### Follow-up and completion
 
+- Label unverified hypotheses clearly. State the basis, the predicted outcome, what observation would refute it, and why investigation is worthwhile.
+- Established engineering practices can support non-blocking suggestions. Explain their relevance, benefits, and trade-offs. Convention alone does not establish a defect.
 - Exercise independent judgment. Change conclusions when evidence or requirements change. A review may have zero findings.
 - Verify earlier fixes and inspect new changes and their effects. Expand review when new evidence calls earlier conclusions into question. Raise missed major problems promptly and record missed minor ones separately.
 - Recommend merging once essential outcomes are met, no blockers remain, verification matches the risk, and remaining concerns are accepted or deferred. Stop unless there is a concrete reason for another pass.
