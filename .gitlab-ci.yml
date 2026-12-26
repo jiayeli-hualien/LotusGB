@@ -109,11 +109,15 @@ libretro-build-osx-x64:
   extends:
     - .libretro-osx-x64-make-default
     - .lotusgb-defs
+  variables:
+    MACOSX_DEPLOYMENT_TARGET: "10.15"
 
 libretro-build-osx-x64-lotusgba:
   extends:
     - .libretro-osx-x64-make-default
     - .lotusgba-defs
+  variables:
+    MACOSX_DEPLOYMENT_TARGET: "10.15"
 
 # MacOS ARM 64-bit
 libretro-build-osx-arm64:
