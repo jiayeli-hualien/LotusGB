@@ -68,3 +68,28 @@ Commit the generated header together with the CSV or generator change so builds 
 - Use hardware documentation and targeted tests to understand Game Boy behavior. GBIT is a useful integration check. When evidence shows a difference is needed for ROM compatibility or playability, a deliberate compatibility behavior is acceptable; explain the guest-visible difference and preserve it with a focused regression test.
 - Model CPU progress in M-cycle steps unless a demonstrated observable timing requirement needs finer clock detail.
 - Preserve the distinction between STOP and HALT state and test their wake-up behavior when changing those paths.
+
+## Code review
+
+These guidelines apply to AI-assisted development and review. Human contributors may use them as a reference.
+
+### Priorities and severity
+
+- Identify essential outcomes and behavior to preserve. Balance correctness, hardware accuracy, compatibility, player experience, and development effort.
+- Assess impact and likelihood separately from confidence. Reproduction, tests, or verifiable reasoning can establish a risk. Explain the trigger, consequences, and evidence. Investigate credible severe risks even when rare. Missing evidence alone establishes neither safety nor a blocker.
+- **P0 Critical** — Save corruption, data loss, or severe systemic failure. Block merge and address immediately.
+- **P1 Major** — Unmet essential requirements, significant functional errors, or major compatibility regressions. Block merge.
+- **P2 Minor** (limited impact) and **P3 Suggestion** (optional improvement) are non-blocking. Weigh the benefit against implementation, maintenance, and opportunity costs.
+
+### Verification and scope
+
+- Prefer regression tests that fail before the fix and pass afterward. A test that passes without the fix cannot demonstrate that fix. Require strong empirical evidence for high-risk changes.
+- For low-risk fixes, accept a verifiable explanation when effective testing costs disproportionately more than the risk warrants. Specific test requirements elsewhere in this file still apply.
+- If scope or cost grows substantially, reassess what is essential, what to defer, and what to drop. Consider a different approach, narrowing scope, or reverting risky changes. Record unresolved nonessential work for follow-up.
+- Focus merge decisions on problems introduced, worsened, or directly relied on by the change. Raise urgent pre-existing problems immediately. Record worthwhile unrelated improvements separately.
+
+### Follow-up and completion
+
+- Exercise independent judgment. Change conclusions when evidence or requirements change. A review may have zero findings.
+- Verify earlier fixes and inspect new changes and their effects. Expand review when new evidence calls earlier conclusions into question. Raise missed major problems promptly and record missed minor ones separately.
+- Recommend merging once essential outcomes are met, no blockers remain, verification matches the risk, and remaining concerns are accepted or deferred. Stop unless there is a concrete reason for another pass.
