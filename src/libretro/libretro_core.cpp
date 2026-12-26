@@ -578,6 +578,29 @@ void stepPartyClone() {
                             LOTUSGB::PartyBlock::kGen2PhaseLength));
                 if (!LOTUSGB::PartyBlock::validateGen2CloneStream(
                         clone->stream)) {
+                    // Aggregate-only diagnostics: offsets and counts,
+                    // never payload bytes.
+                    char message[512];
+                    size_t feCount = 0;
+                    for (uint8_t value : clone->stream)
+                        if (value == 0xFE)
+                            ++feCount;
+                    std::snprintf(
+                        message, sizeof(message),
+                        "Party clone stream invalid: collected=%zu "
+                        "start=%zu fe=%zu fd_at=%d,%d,%d mail_at=%d",
+                        clone->collected.size(), start, feCount,
+                        clone->stream[0] == 0xFD,
+                        clone->stream[LOTUSGB::PartyBlock::kGen2RnSegment] ==
+                            0xFD,
+                        clone->stream[LOTUSGB::PartyBlock::kGen2RnSegment +
+                                      LOTUSGB::PartyBlock::kGen2PartySegment] ==
+                            0xFD,
+                        clone->stream[LOTUSGB::PartyBlock::kGen2RnSegment +
+                                      LOTUSGB::PartyBlock::kGen2PartySegment +
+                                      LOTUSGB::PartyBlock::kGen2PatchSegment] ==
+                            0x20);
+                    logMessage(RETRO_LOG_WARN, message);
                     failPartyBlock("clone stream failed structural validation");
                     return;
                 }
@@ -590,6 +613,14 @@ void stepPartyClone() {
             if (clone->collected.size() > 8192 ||
                 clone->cyclesStepped >
                     20000ull * GameBoySystem::DMG_FRAME_T_CYCLES) {
+                char message[256];
+                std::snprintf(message, sizeof(message),
+                              "Party clone produced no stream: "
+                              "collected=%zu cycles=%llu",
+                              clone->collected.size(),
+                              static_cast<unsigned long long>(
+                                  clone->cyclesStepped));
+                logMessage(RETRO_LOG_WARN, message);
                 failPartyBlock("clone did not produce a party stream");
                 return;
             }
