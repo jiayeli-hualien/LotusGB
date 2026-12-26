@@ -3,16 +3,31 @@
 English | [繁體中文](README.zh-TW.md)
 
 **LotusGB and LotusGBA are RetroArch cores for remote Pokémon link play**.
-Open, connect, trade — no save-file swapping, no dual instances, and no
-rollback. Two players can trade or battle over a network using their own
-ROMs and saves, including supported cross-version pairs across Gen 1,
-Gen 2, and Gen 3.
+**Your game. Your save. Your controls.**
 
-The cores are designed for Link Cable and Wireless Adapter sessions that
-are difficult to keep connected over higher-latency network links — for
-example, when your friend lives far away and ordinary link play freezes or
-drops. This is a design goal, not a guarantee for every game pairing or
-network; the guides below list the verified scope and known limits.
+Each player runs their own game on their own device. Supported Link Cable
+and Wireless Adapter sessions let you trade and
+battle across supported versions in Generations 1–3 without sharing save
+files, running both players' games on one computer, or using rollback.
+
+## Why reinvent the wheel?
+
+Running both games on one computer keeps the link cable local, so trades
+can start quickly even when the players live far apart. But if Player 2
+controls the host's second game remotely, every button press has to reach
+the host first. Loading Player 2's save there also gives the host a copy
+they can keep.
+
+With LotusGB, both players' devices handle input locally and each player
+keeps their own save. The trade-off is that the link cable now crosses
+the network. Waiting for a round trip for every byte can turn opening
+the trade menu into a long wait.
+
+[DoubleTeamPrefetch](docs/gb-party-block-acceleration.md)
+sends data in blocks to reduce round trips during supported Gen 1 and 2 trades. In a
+headless Gen 1 test with 75 ms of simulated one-way delay, the trade
+menu opened in **19.6 seconds instead of 112.6**. Actual times vary by
+game and connection.
 
 If you are looking for online Game Boy or Game Boy Advance Pokémon trading,
 remote Link Cable play, Wireless Adapter trades, or a way for two players
