@@ -1,20 +1,162 @@
-# libretro buildbot CI: desktop platforms first.
-# Android and console targets can be added later on demand.
+# DESCRIPTION: GitLab CI/CD for libRetro (NOT FOR GitLab-proper)
+#
+# Dual-core ci-templates version (LotusGB + LotusGBA in one repo).
+# Android arm64 uses the android-make template: it runs
+# `make -C ${MAKEFILE_PATH} platform=android-arm64` and collects
+# ${CORENAME}_libretro_android.so, so each core Makefile selects the NDK
+# toolchain itself when platform=android-arm64 (ANDROID_NDK_ROOT is
+# exported by the template). Other Android ABIs are not built.
+#
+# How the dual-core part works:
+# - One .<core>-defs hidden job per core carrying CORENAME / MAKEFILE_PATH.
+# - Every platform job extends [template, .<core>-defs]; in GitLab extends,
+#   the last member wins on duplicate keys, so the defs override the
+#   template's MAKEFILE_PATH=. default.
+# - build_dir=. is passed as a job variable (environment). Both Makefiles
+#   declare `build_dir ?= build`, and GNU make takes ?= values from the
+#   environment, so the core lands at ${MAKEFILE_PATH}/${CORENAME}_libretro.*
+#   where the template after_script expects it, instead of .../build/.
+#   Side effect in the ephemeral CI checkout: the generated .info is
+#   written over the tracked one in the Makefile directory. Harmless in CI.
+# - Windows: our Makefiles always name the output *_libretro.so even under
+#   MinGW, while the template collects *_libretro.dll, so the Windows jobs
+#   override after_script to rename .so -> .dll before stripping.
+# - Job names: the first core keeps the bare libretro-build-<platform>
+#   name and the second adds a -lotusgba suffix (job names must be
+#   unique). This follows existing dual-core repos (beetle-psx,
+#   bsnes-mercury), whose suffixed artifacts appear in the buildbot
+#   index; whether our pipeline output is collected the same way is
+#   verified only after this lands on main and a nightly runs.
+
+.lotusgb-defs:
+  variables:
+    CORENAME: lotusgb
+    MAKEFILE_PATH: src/libretro
+    build_dir: "."
+
+.lotusgba-defs:
+  variables:
+    CORENAME: lotusgba
+    MAKEFILE_PATH: src/gba_libretro
+    build_dir: "."
+
+include:
+  # Windows 64-bit
+  - project: 'libretro-infrastructure/ci-templates'
+    file: '/windows-x64-mingw.yml'
+
+  # Linux 64-bit
+  - project: 'libretro-infrastructure/ci-templates'
+    file: '/linux-x64.yml'
+
+  # Linux 64-bit (ARM)
+  - project: 'libretro-infrastructure/ci-templates'
+    file: '/linux-aarch64.yml'
+
+  # MacOS 64-bit
+  - project: 'libretro-infrastructure/ci-templates'
+    file: '/osx-x64.yml'
+
+  # MacOS ARM 64-bit
+  - project: 'libretro-infrastructure/ci-templates'
+    file: '/osx-arm64.yml'
+
+  # iOS ARM 64-bit
+  - project: 'libretro-infrastructure/ci-templates'
+    file: '/ios-arm64.yml'
+
+  # Android ARM 64-bit
+  - project: 'libretro-infrastructure/ci-templates'
+    file: '/android-make.yml'
+
 stages:
-  - build
+  - build-prepare
+  - build-shared
+  - build-static
 
-.build_template: &build_template
-  stage: build
-  script:
-    - make -C src/libretro build
-    - make -C src/gba_libretro build
-  artifacts:
-    paths:
-      - src/libretro/build/lotusgb_libretro.*
-      - src/gba_libretro/build/lotusgba_libretro.*
+# Windows 64-bit
+libretro-build-windows-x64:
+  extends:
+    - .libretro-windows-x64-mingw-make-default
+    - .lotusgb-defs
+  after_script:
+    - if [ ! -f ${CORENAME}_libretro.dll ]; then mv ${MAKEFILE_PATH}/${CORENAME}_libretro.so ${CORENAME}_libretro.dll; fi
+    - if [ $STRIP_CORE_LIB -eq 1 ]; then strip --strip-unneeded ${CORENAME}_libretro.dll; fi
 
-linux-x86_64:
-  <<: *build_template
-  image: gcc:13
-  before_script:
-    - apt-get update && apt-get install -y python3 make
+libretro-build-windows-x64-lotusgba:
+  extends:
+    - .libretro-windows-x64-mingw-make-default
+    - .lotusgba-defs
+  after_script:
+    - if [ ! -f ${CORENAME}_libretro.dll ]; then mv ${MAKEFILE_PATH}/${CORENAME}_libretro.so ${CORENAME}_libretro.dll; fi
+    - if [ $STRIP_CORE_LIB -eq 1 ]; then strip --strip-unneeded ${CORENAME}_libretro.dll; fi
+
+# Linux 64-bit
+libretro-build-linux-x64:
+  extends:
+    - .libretro-linux-x64-make-default
+    - .lotusgb-defs
+
+libretro-build-linux-x64-lotusgba:
+  extends:
+    - .libretro-linux-x64-make-default
+    - .lotusgba-defs
+
+# Linux 64-bit (ARM)
+libretro-build-linux-aarch64:
+  extends:
+    - .libretro-linux-aarch64-make-default
+    - .lotusgb-defs
+
+libretro-build-linux-aarch64-lotusgba:
+  extends:
+    - .libretro-linux-aarch64-make-default
+    - .lotusgba-defs
+
+# MacOS 64-bit
+libretro-build-osx-x64:
+  extends:
+    - .libretro-osx-x64-make-default
+    - .lotusgb-defs
+  variables:
+    MACOSX_DEPLOYMENT_TARGET: "10.15"
+
+libretro-build-osx-x64-lotusgba:
+  extends:
+    - .libretro-osx-x64-make-default
+    - .lotusgba-defs
+  variables:
+    MACOSX_DEPLOYMENT_TARGET: "10.15"
+
+# MacOS ARM 64-bit
+libretro-build-osx-arm64:
+  extends:
+    - .libretro-osx-arm64-make-default
+    - .lotusgb-defs
+
+libretro-build-osx-arm64-lotusgba:
+  extends:
+    - .libretro-osx-arm64-make-default
+    - .lotusgba-defs
+
+# iOS ARM 64-bit
+libretro-build-ios-arm64:
+  extends:
+    - .libretro-ios-arm64-make-default
+    - .lotusgb-defs
+
+libretro-build-ios-arm64-lotusgba:
+  extends:
+    - .libretro-ios-arm64-make-default
+    - .lotusgba-defs
+
+# Android ARM 64-bit
+android-arm64-v8a:
+  extends:
+    - .libretro-android-make-arm64-v8a
+    - .lotusgb-defs
+
+android-arm64-v8a-lotusgba:
+  extends:
+    - .libretro-android-make-arm64-v8a
+    - .lotusgba-defs
