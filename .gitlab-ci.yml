@@ -1,10 +1,11 @@
 # DESCRIPTION: GitLab CI/CD for libRetro (NOT FOR GitLab-proper)
 #
 # Dual-core ci-templates version (LotusGB + LotusGBA in one repo).
-# Android is excluded because
-# the core Makefiles do not handle platform=android-* yet (the android-make
-# template expects ${CORENAME}_libretro_android.so built with the NDK
-# toolchain selected by the Makefile, which ours do not do).
+# Android arm64 uses the android-make template: it runs
+# `make -C ${MAKEFILE_PATH} platform=android-arm64` and collects
+# ${CORENAME}_libretro_android.so, so each core Makefile selects the NDK
+# toolchain itself when platform=android-arm64 (ANDROID_NDK_ROOT is
+# exported by the template). Other Android ABIs are not built.
 #
 # How the dual-core part works:
 # - One .<core>-defs hidden job per core carrying CORENAME / MAKEFILE_PATH.
@@ -63,6 +64,10 @@ include:
   # iOS ARM 64-bit
   - project: 'libretro-infrastructure/ci-templates'
     file: '/ios-arm64.yml'
+
+  # Android ARM 64-bit
+  - project: 'libretro-infrastructure/ci-templates'
+    file: '/android-make.yml'
 
 stages:
   - build-prepare
@@ -143,4 +148,15 @@ libretro-build-ios-arm64:
 libretro-build-ios-arm64-lotusgba:
   extends:
     - .libretro-ios-arm64-make-default
+    - .lotusgba-defs
+
+# Android ARM 64-bit
+android-arm64-v8a:
+  extends:
+    - .libretro-android-make-arm64-v8a
+    - .lotusgb-defs
+
+android-arm64-v8a-lotusgba:
+  extends:
+    - .libretro-android-make-arm64-v8a
     - .lotusgba-defs
