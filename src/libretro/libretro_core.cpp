@@ -4,7 +4,7 @@
 // version when a
 // build bypasses the Makefiles or has no release version.
 #ifndef LOTUS_CORE_VERSION
-#define LOTUS_CORE_VERSION "0.2.0"
+#define LOTUS_CORE_VERSION "0.3.0"
 #endif
 
 #include <algorithm>
