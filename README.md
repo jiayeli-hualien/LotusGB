@@ -10,34 +10,6 @@ and Wireless Adapter sessions let you trade and
 battle across supported versions in Generations 1–3 without sharing save
 files, running both players' games on one computer, or using rollback.
 
-## Why reinvent the wheel?
-
-Running both games on one computer keeps the link cable local, so trades
-can start quickly even when the players live far apart. But if Player 2
-controls the host's second game remotely, every button press has to reach
-the host first. Loading Player 2's save there also gives the host a copy
-they can keep.
-
-With LotusGB, both players' devices handle input locally and each player
-keeps their own save. The trade-off is that the link cable now crosses
-the network. Waiting for a round trip for every byte can turn opening
-the trade menu into a long wait.
-
-### Trading over high-latency connections (GB)
-
-[DoubleTeamPrefetch](docs/gb-party-block-acceleration.md)
-sends data in blocks to reduce round trips during supported Gen 1 and 2 trades. In a
-headless Gen 1 test with 75 ms of simulated one-way delay, the trade
-menu opened in **19.6 seconds instead of 112.6**. Actual times vary by
-game and connection.
-
-If you are looking for online Game Boy or Game Boy Advance Pokémon trading,
-remote Link Cable play, Wireless Adapter trades, or a way for two players
-to use different game versions and separate saves without running two
-instances on the same computer, start with the
-[GB link play guide](docs/gb-link-play.md) and the
-[GBA link play guide](docs/gba-link-play.md).
-
 ## Quick start
 
 1. **Download** the LotusGB / LotusGBA zip for your platform from
@@ -66,6 +38,13 @@ between Android and Mac, but the core version and network path were not
 recorded, and the Android install flow has not yet been verified end to
 end. Treat Android Netplay as a preview, not a broad compatibility claim.
 
+If you are looking for online Game Boy or Game Boy Advance Pokémon trading,
+remote Link Cable play, Wireless Adapter trades, or a way for two players
+to use different game versions and separate saves without running two
+instances on the same computer, start with the
+[GB link play guide](docs/gb-link-play.md) and the
+[GBA link play guide](docs/gba-link-play.md).
+
 ## What works now
 
 The tables in the [GB guide](docs/gb-link-play.md) and
@@ -90,6 +69,27 @@ Simulated one-way delay is a local test condition. It is not a ping or
 round-trip-time guarantee for real Netplay. Relay ping values above are
 observed session conditions, not a guaranteed supported range or limit;
 relay sessions without a ping value did not record one.
+
+## Why reinvent the wheel?
+
+Running both games on one computer keeps the link cable local, so trades
+can start quickly even when the players live far apart. But if Player 2
+controls the host's second game remotely, every button press has to reach
+the host first. Loading Player 2's save there also gives the host a copy
+they can keep.
+
+With LotusGB, both players' devices handle input locally and each player
+keeps their own save. The trade-off is that the link cable now crosses
+the network. Waiting for a round trip for every byte can turn opening
+the trade menu into a long wait.
+
+### Trading over high-latency connections (GB)
+
+[DoubleTeamPrefetch](docs/gb-party-block-acceleration.md)
+sends data in blocks to reduce round trips during supported Gen 1 and 2 trades. In a
+headless Gen 1 test with 75 ms of simulated one-way delay, the trade
+menu opened in **19.6 seconds instead of 112.6**. Actual times vary by
+game and connection.
 
 ## FAQ
 
