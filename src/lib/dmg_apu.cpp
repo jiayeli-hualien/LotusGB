@@ -436,7 +436,8 @@ void DmgApu::triggerChannel1() {
     envelopeRunning = true;
     envelopeVolume = nr12 >> 4;
     const uint8_t envelopePeriod = nr12 & 0x07;
-    envelopeTimer = (envelopePeriod == 0 ? 8 : envelopePeriod) + (frameSequencerStep == 7);
+    envelopeTimer = static_cast<uint8_t>(
+        (envelopePeriod == 0 ? 8 : envelopePeriod) + (frameSequencerStep == 7));
 
     sweepShadowFrequency = channel1Frequency();
     const uint8_t sweepPeriod = (nr10 >> 4) & 0x07;
@@ -455,7 +456,8 @@ void DmgApu::triggerChannel2() {
     envelopeRunning2 = true;
     envelopeVolume2 = nr22 >> 4;
     const uint8_t envelopePeriod = nr22 & 0x07;
-    envelopeTimer2 = (envelopePeriod == 0 ? 8 : envelopePeriod) + (frameSequencerStep == 7);
+    envelopeTimer2 = static_cast<uint8_t>(
+        (envelopePeriod == 0 ? 8 : envelopePeriod) + (frameSequencerStep == 7));
 }
 
 void DmgApu::triggerChannel3() {
@@ -504,7 +506,8 @@ void DmgApu::triggerChannel4() {
     const uint8_t envelopePeriod = nr42 & 0x07;
     envelopeRunning4 = true;
     envelopeVolume4 = nr42 >> 4;
-    envelopeTimer4 = (envelopePeriod == 0 ? 8 : envelopePeriod) + (frameSequencerStep == 7);
+    envelopeTimer4 = static_cast<uint8_t>(
+        (envelopePeriod == 0 ? 8 : envelopePeriod) + (frameSequencerStep == 7));
     channel4Lfsr = 0;
     frequencyTimer4 = channel4Period();
 }
