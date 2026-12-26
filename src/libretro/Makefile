@@ -34,6 +34,23 @@ ifeq ($(platform),ios-arm64)
 core_output := $(build_dir)/lotusgb_libretro_ios.dylib
 core_flags := -isysroot "$(shell xcrun --sdk iphoneos --show-sdk-path)" -arch arm64 -miphoneos-version-min=15.0 -dynamiclib
 build: $(core_output)
+else ifeq ($(platform),android-arm64)
+# libretro buildbot (ci-templates android-make): the template runs
+# `make -C src/libretro platform=android-arm64` and collects
+# lotusgb_libretro_android.so from this directory (build_dir=. via job
+# variables). It exports ANDROID_NDK_ROOT; ANDROID_NDK_HOME is the
+# fallback for local runs. API level and link flags match the top-level
+# `make android-arm64` release build.
+ANDROID_API ?= 24
+android_ndk_root := $(if $(ANDROID_NDK_ROOT),$(ANDROID_NDK_ROOT),$(ANDROID_NDK_HOME))
+ifeq ($(android_ndk_root),)
+$(error platform=android-arm64 needs ANDROID_NDK_ROOT or ANDROID_NDK_HOME set to the NDK directory)
+endif
+android_host := $(if $(filter Darwin,$(shell uname -s)),darwin,linux)-x86_64
+CXX := $(android_ndk_root)/toolchains/llvm/prebuilt/$(android_host)/bin/clang++ --target=aarch64-linux-android$(ANDROID_API) -static-libstdc++ -Wl,--no-undefined -Wl,-z,max-page-size=16384
+core_output := $(build_dir)/lotusgb_libretro_android.so
+core_flags := -shared
+build: $(core_output)
 else
 core_output := $(build_dir)/lotusgb_libretro.so
 core_flags := -shared
