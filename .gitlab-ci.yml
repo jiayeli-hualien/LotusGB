@@ -1,7 +1,7 @@
 # DESCRIPTION: GitLab CI/CD for libRetro (NOT FOR GitLab-proper)
 #
 # Dual-core ci-templates version (LotusGB + LotusGBA in one repo).
-# Desktop platforms first; Android is excluded because
+# Android is excluded because
 # the core Makefiles do not handle platform=android-* yet (the android-make
 # template expects ${CORENAME}_libretro_android.so built with the NDK
 # toolchain selected by the Makefile, which ours do not do).
@@ -59,6 +59,10 @@ include:
   # MacOS ARM 64-bit
   - project: 'libretro-infrastructure/ci-templates'
     file: '/osx-arm64.yml'
+
+  # iOS ARM 64-bit
+  - project: 'libretro-infrastructure/ci-templates'
+    file: '/ios-arm64.yml'
 
 stages:
   - build-prepare
@@ -128,4 +132,15 @@ libretro-build-osx-arm64:
 libretro-build-osx-arm64-lotusgba:
   extends:
     - .libretro-osx-arm64-make-default
+    - .lotusgba-defs
+
+# iOS ARM 64-bit
+libretro-build-ios-arm64:
+  extends:
+    - .libretro-ios-arm64-make-default
+    - .lotusgb-defs
+
+libretro-build-ios-arm64-lotusgba:
+  extends:
+    - .libretro-ios-arm64-make-default
     - .lotusgba-defs
