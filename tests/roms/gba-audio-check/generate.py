@@ -34,6 +34,19 @@ DIRECT_SOUND_WRITES = (
 )
 
 
+def finalize_header(rom: bytearray) -> None:
+    """Write the GBA header fixed byte and complement check.
+
+    The libretro core rejects content without them (issue #58), so the
+    generated fixtures must carry a valid header like a real cartridge.
+    The Nintendo logo at 0x04 stays zero: homebrew often leaves it out
+    and the core deliberately does not check it.
+    """
+    rom[0xB2] = 0x96
+    complement = 0x19 + sum(rom[0xA0:0xBD])
+    rom[0xBD] = (-complement) & 0xFF
+
+
 def arm_ldr_literal(register: int, offset: int) -> int:
     if not 0 <= offset <= 0xFFF:
         raise ValueError("ARM literal load offset is out of range")
@@ -59,6 +72,7 @@ def build_rom() -> bytes:
         struct.pack_into("<I", rom, ROM_ENTRY + index * 4, instruction)
     for index, (address, value) in enumerate(WRITES):
         struct.pack_into("<II", rom, LITERAL_POOL + index * 8, address, value)
+    finalize_header(rom)
     return bytes(rom)
 
 
@@ -103,6 +117,7 @@ def build_direct_sound_rom() -> bytes:
             buffer_size // 4
         )
 
+    finalize_header(rom)
     return bytes(rom)
 
 

@@ -2934,6 +2934,13 @@ void runInvalidContentCheck() {
         return loaded;
     };
     assert(tryLoad(makeGbaMode3BootRom()));
+    // The bundled audio-check fixtures must also pass libretro loading,
+    // not just the direct GbaSystem path used by gba_audio_test: their
+    // generated headers regressed once when validation was added (#58).
+    assert(tryLoad(
+        readFile("../../tests/roms/gba-audio-check/audio-check.gba")));
+    assert(tryLoad(readFile(
+        "../../tests/roms/gba-audio-check/direct-sound-check.gba")));
     auto badFixed = makeGbaMode3BootRom();
     badFixed[0xB2] = 0;
     assert(!tryLoad(badFixed));
