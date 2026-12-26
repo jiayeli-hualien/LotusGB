@@ -271,9 +271,34 @@ void testCgbSeparatesCartridgeAndWorkRamBuses() {
     }
 }
 
+void testIdleAdvancePreservesMCyclePhase() {
+    InterruptRegisters interrupts;
+    DmgPpu ppu(interrupts);
+    AddressBus bus;
+    RamRegion ram(0xC000, 0x2000);
+    DmgOamDma dma(bus, ppu);
+    bus.map(0xC000, 0xDFFF, ram);
+    bus.map(0xFE00, 0xFE9F, ppu);
+    bus.map(0xFF46, 0xFF46, dma);
+    ram.write(0xC000, 0x42);
+
+    dma.advanceTCycles(1000003); // Idle phase ends three T-cycles into an M-cycle.
+    bus.write(0xFF46, 0xC0);
+    dma.advanceTCycles(1);
+    expect(!dma.isActive() && ppu.read(0xFE00) == 0,
+           "idle advance preserves phase through the first startup boundary");
+    dma.advanceTCycles(3);
+    expect(!dma.isActive() && ppu.read(0xFE00) == 0,
+           "DMA still waits for the second startup boundary after idle advance");
+    dma.advanceTCycles(1);
+    expect(dma.isActive() && ppu.read(0xFE00) == 0x42,
+           "first DMA byte lands on the preserved M-cycle phase");
+}
+
 }
 
 int main() {
+    testIdleAdvancePreservesMCyclePhase();
     testCgbSeparatesCartridgeAndWorkRamBuses();
     testCgbOamDmaCompletesIn160CpuCyclesAtBothSpeeds();
     testDmaProgressAndBusOwnership();
