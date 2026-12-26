@@ -1,5 +1,11 @@
 CC := g++
 CPPFLAGS := -Wall -Wextra -fPIC --std=c++17 -O2
+# UBSan+ASan spot check: make test-gb SANITIZE=1
+# Drop release optimization/LTO if present so reports stay readable; -O1 below wins over earlier -O flags.
+SANITIZE ?= 0
+ifeq ($(SANITIZE),1)
+CPPFLAGS := $(filter-out -O3 -flto,$(CPPFLAGS)) -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all
+endif
 LDFLAGS := -shared
 lotus_gb_lib_build_path := $(build_dir)/liblotusgb.so
 mooneye_runner := $(build_dir)/mooneye_rom_runner

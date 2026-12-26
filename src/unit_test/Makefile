@@ -1,5 +1,11 @@
 CXX ?= g++
 CPPFLAGS := -Wall -Wextra -std=c++17 -O2 -I../lib/include
+# UBSan+ASan spot check: make test-gb SANITIZE=1
+# Drop release optimization/LTO if present so reports stay readable; -O1 below wins over earlier -O flags.
+SANITIZE ?= 0
+ifeq ($(SANITIZE),1)
+CPPFLAGS := $(filter-out -O3 -flto,$(CPPFLAGS)) -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all
+endif
 build_dir ?= build
 
 test_source := cpu_cycle_test.cpp
@@ -124,7 +130,7 @@ $(build_dir)/ppu_video_memory_test: ppu_video_memory_test.cpp $(build_dir)/unit-
 $(build_dir)/cgb_system_test: cgb_system_test.cpp $(all_objects) $(test_headers) $(generated_tables) $(wildcard ../../tests/include/*.hpp) $(wildcard ../../tests/roms/cgb-acid2/*) | $(build_dir)
 	$(CXX) $(CPPFLAGS) -DLOTUSGB_CGB_ACID2_ASSET_DIR=\"../../tests/roms/cgb-acid2\" $< $(filter %.o,$^) -o $@
 
-$(build_dir)/cgb_hardware_test: cgb_hardware_test.cpp $(build_dir)/unit-cgb_hardware.o $(build_dir)/unit-dmg_ppu.o $(build_dir)/unit-dmg_oam_dma.o $(build_dir)/unit-cgb_memory.o $(build_dir)/unit-address_bus.o $(build_dir)/unit-memory_region.o $(build_dir)/unit-interrupt_registers.o $(build_dir)/unit-timer.o $(build_dir)/unit-dmg_serial.o $(build_dir)/unit-system_clock.o $(test_headers) | $(build_dir)
+$(build_dir)/cgb_hardware_test: cgb_hardware_test.cpp $(build_dir)/unit-cgb_hardware.o $(build_dir)/unit-boot_rom.o $(build_dir)/unit-cartridge.o $(build_dir)/unit-dmg_ppu.o $(build_dir)/unit-dmg_oam_dma.o $(build_dir)/unit-cgb_memory.o $(build_dir)/unit-address_bus.o $(build_dir)/unit-memory_region.o $(build_dir)/unit-interrupt_registers.o $(build_dir)/unit-timer.o $(build_dir)/unit-dmg_serial.o $(build_dir)/unit-system_clock.o $(test_headers) | $(build_dir)
 	$(CXX) $(CPPFLAGS) $< $(filter %.o,$^) -o $@
 
 $(build_dir)/cgb_ir_test: cgb_ir_test.cpp $(all_objects) $(test_headers) $(generated_tables) | $(build_dir)
