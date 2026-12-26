@@ -4,6 +4,22 @@
 
 LotusGB is a C++ DMG/CGB emulator with a RetroArch libretro core. The repository also contains LotusGBA, a separate experimental Game Boy Advance core with its own CPU, system and libretro adapter. The project prioritizes useful game ROM compatibility and a good play experience on modern hosts and networks, while leaving the game ROM itself untouched whenever possible. Hardware behavior remains an important reference and should be tested through public component, system and frontend interfaces, but exact hardware fidelity is not an absolute requirement when a documented emulator-side compatibility behavior better serves supported games. Any intentional divergence must be explained in a nearby code comment and in the relevant design/evidence document, with tests for its guest-visible behavior. Do not conflate focused tests or bounded game checkpoints with broad game compatibility; use the roadmap and per-system evidence documents for current scope.
 
+## Task scope and priorities
+
+- **Goal.** Identify the requested outcome, how to verify it and how it
+  aligns with the long-term objectives in the [roadmap](docs/roadmap.md).
+  Flag any conflict before editing. For emulator changes, name the affected
+  system and the behavior a game or frontend can observe.
+- **Non-goals.** When scope could expand, state what is out of scope before
+  editing. Leave unrelated refactors, other systems and broader compatibility
+  work untouched unless the user requests them or the goal depends on them.
+- **Incidental findings.** For each issue found along the way, ask what
+  it prevents, regardless of how small it looks. Check the current goal, its
+  verification and documented long-term objectives. You may defer any non-blocking
+  issue. Defer P3 by default unless explicitly requested. For a blocker, cite the evidence
+  and name the outcome it prevents. Fix what the current task requires and
+  flag blockers that affect only future work for separate prioritization.
+
 ## Build and checks
 
 From the repository root:
