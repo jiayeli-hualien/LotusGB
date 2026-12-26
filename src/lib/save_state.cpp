@@ -625,7 +625,8 @@ std::vector<uint8_t> StateCodec::save(GameBoySystem &v) {
     uint32_t length = static_cast<uint32_t>(HEADER_SIZE + payload.bytes.size());
     auto bootHash = StateInternal::sha256(v.bootRom.bootRom.data(), v.bootRom.bootRom.size());
     auto payloadHash = StateInternal::sha256(payload.bytes.data(), payload.bytes.size());
-    header(magic, version, model, length, v.cartridge.romHash, bootHash,
+    auto romHash = v.cartridge.romImage->hash;
+    header(magic, version, model, length, romHash, bootHash,
            payloadHash);
     header.bytes.insert(header.bytes.end(), payload.bytes.begin(), payload.bytes.end());
     requireState(header.bytes.size() <= GameBoySystem::MAX_STATE_SIZE, "Snapshot exceeds format size limit");
@@ -646,19 +647,13 @@ void StateCodec::load(GameBoySystem &v, const void *data, size_t size) {
         || (v.model == HardwareModel::CgbE && (version == 2 || version == 3 || version == 4 || version == 5 || version == 6 || version == 7 || version == 8 || version == 9 || version == 10 || version == 11 || version == 12 || version == CGB_STATE_VERSION) && model == 2),
         "Unsupported snapshot version or model");
     requireState(length >= HEADER_SIZE && length <= size && length <= GameBoySystem::MAX_STATE_SIZE, "Truncated snapshot payload");
-    requireState(romHash == v.cartridge.romHash, "Snapshot ROM mismatch");
+    requireState(romHash == v.cartridge.romImage->hash, "Snapshot ROM mismatch");
     requireState(bootHash == StateInternal::sha256(v.bootRom.bootRom.data(), v.bootRom.bootRom.size()), "Snapshot boot ROM mismatch");
     requireState(payloadHash == StateInternal::sha256(header.data + HEADER_SIZE, length - HEADER_SIZE), "Snapshot checksum mismatch");
     requireState(std::all_of(header.data + length, header.data + size, [](uint8_t x) { return x == 0; }), "Invalid snapshot padding");
 
-    // Parse and validate on an independently wired machine. Neither its storage
-    // nor its callbacks reference the running system.
-    GameBoySystem candidate(
-        v.cartridge.rom,
-        v.model == HardwareModel::CgbE
-            ? GameBoySystem::StartupProfile::CgbPostBoot
-            : GameBoySystem::StartupProfile::DmgPostBoot,
-        nullptr, nullptr, v.bootRom.bootRom, v.model, &v.cartridge.romHash);
+    // Only immutable ROM data is shared. Validate before touching live state.
+    GameBoySystem candidate(v, GameBoySystem::SnapshotTarget{});
     Reader payload{header.data + HEADER_SIZE, length - HEADER_SIZE};
     uint8_t kind = 0;
     payload(kind);
@@ -788,6 +783,20 @@ void StateCodec::load(GameBoySystem &v, const void *data, size_t size) {
     v.cpu.pInst = instruction;
     v.systemClock.currentStepTCyclesAdvanced = 0;
     v.systemClock.cpuStepInProgress = false;
+}
+
+GameBoySystem::GameBoySystem(const GameBoySystem &source, SnapshotTarget)
+    : GameBoySystem(source.cartridge.romImage,
+                    source.model == HardwareModel::CgbE
+                        ? StartupProfile::CgbPostBoot : StartupProfile::DmgPostBoot,
+                    nullptr, nullptr, source.bootRom.bootRom, source.model) {}
+
+std::unique_ptr<GameBoySystem> GameBoySystem::createSnapshotClone() {
+    const auto snapshot = saveState();
+    // Fresh storage is populated by loadState, including SRAM and RTC.
+    auto clone = std::unique_ptr<GameBoySystem>(new GameBoySystem(*this, SnapshotTarget{}));
+    clone->loadState(snapshot.data(), snapshot.size());
+    return clone;
 }
 
 std::vector<uint8_t> GameBoySystem::saveState() {

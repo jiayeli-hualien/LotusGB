@@ -525,18 +525,7 @@ void createPartyClone() {
         return;
     try {
         auto clone = std::make_unique<PartyClone>();
-        const auto copyStorage =
-            [](const std::shared_ptr<std::vector<uint8_t>> &storage) {
-                return storage
-                           ? std::make_shared<std::vector<uint8_t>>(*storage)
-                           : nullptr;
-            };
-        clone->system = std::make_unique<GameBoySystem>(
-            loadedRom, loadedHardwareModel,
-            copyStorage(emulatorSystem->getSaveRamStorage()),
-            copyStorage(emulatorSystem->getRtcStorage()), loadedBootRom);
-        const auto snapshot = emulatorSystem->saveState();
-        clone->system->loadState(snapshot.data(), snapshot.size());
+        clone->system = emulatorSystem->createSnapshotClone();
         PartyClone *raw = clone.get();
         if (partyGeneration == 1) {
             // The Gen 1 snapshot follows the first paired preamble.

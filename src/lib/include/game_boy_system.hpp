@@ -93,6 +93,8 @@ public:
     // Versioned, portable snapshot at an M-cycle boundary. Throws on invalid
     // input; failed loads leave the machine and frontend memory pointers intact.
     static constexpr size_t MAX_STATE_SIZE = 512 * 1024;
+    // Capture an independent machine with private mutable state and callbacks.
+    std::unique_ptr<GameBoySystem> createSnapshotClone();
     std::vector<uint8_t> saveState();
     void loadState(const void *data, size_t size);
 
@@ -155,8 +157,14 @@ private:
                   std::shared_ptr<std::vector<uint8_t>> saveRam,
                   std::shared_ptr<std::vector<uint8_t>> saveRtc,
                   std::vector<uint8_t> bootRom,
-                  HardwareModel model = HardwareModel::Dmg,
-                  const std::array<uint8_t, 32> *knownRomHash = nullptr);
+                  HardwareModel model = HardwareModel::Dmg);
+    GameBoySystem(std::shared_ptr<const Cartridge::RomImage> image,
+                  StartupProfile startupProfile,
+                  std::shared_ptr<std::vector<uint8_t>> saveRam,
+                  std::shared_ptr<std::vector<uint8_t>> saveRtc,
+                  std::vector<uint8_t> bootRom, HardwareModel model);
+    struct SnapshotTarget {};
+    GameBoySystem(const GameBoySystem &source, SnapshotTarget);
     void initializeDmgPostBootState();
     void initializeCgbPostBootState();
     void applyCgbMode();

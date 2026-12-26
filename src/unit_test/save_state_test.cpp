@@ -8,6 +8,19 @@
 #include <string>
 #include <vector>
 
+namespace LOTUSGB::Test {
+struct CartridgeTestAccess {
+    static bool sharesImage(const Cartridge &a, const Cartridge &b) {
+        return a.romImage == b.romImage;
+    }
+};
+struct GameBoySystemTestAccess {
+    static bool sharesImage(const GameBoySystem &a, const GameBoySystem &b) {
+        return CartridgeTestAccess::sharesImage(a.cartridge, b.cartridge);
+    }
+};
+}
+
 using namespace LOTUSGB;
 namespace {
 void expect(bool condition, const char *message) {
@@ -220,6 +233,32 @@ void testCpuAtEveryMachineCycle() {
         expect(a.saveState()==b.saveState(),"CPU fetch, CB, EI, HALT bug and interrupt-entry round trip");
     }
 }
+void testSnapshotClone() {
+    for (auto model : {HardwareModel::Dmg, HardwareModel::CgbE}) {
+        auto rom = makeRom(0x10, 3);
+        if (model == HardwareModel::CgbE)
+            rom[0x143] = 0x80;
+        auto source = std::make_unique<GameBoySystem>(rom, model);
+        cycles(*source, 20);
+        const auto snapshot = source->saveState();
+        auto clone = source->createSnapshotClone();
+        expect(Test::GameBoySystemTestAccess::sharesImage(*source, *clone),
+               "snapshot clone shares the cartridge image and ROM identity");
+        expect(clone->saveState() == snapshot, "clone restores the source snapshot");
+        expect(clone->getSaveRamData() != source->getSaveRamData() &&
+                   clone->getRtcData() != source->getRtcData(),
+               "clone has private battery RAM and RTC storage");
+        clone->getSaveRamData()[0] ^= 1;
+        clone->getRtcData()[0] ^= 1;
+        expect(source->saveState() == snapshot, "clone writes leave the source intact");
+        source.reset();
+        clone->loadState(snapshot.data(), snapshot.size());
+        GameBoySystem reference(rom, model);
+        reference.loadState(snapshot.data(), snapshot.size());
+        compareFuture(*clone, reference, 2000);
+    }
+}
+
 void testRtcAndRamRestore() {
     auto rom=makeRom(0x10,3);
     const uint8_t program[]={
@@ -683,6 +722,7 @@ int main() {
     testHashVectors();testRoundTripsAtCycleBoundaries();testMapperStorage();
     testCpuAtEveryMachineCycle();testRtcAndRamRestore();
     testStopAndBootState();testIllegalOpcodeLockupSnapshotReplay();
+    testSnapshotClone();
     testRejectedSnapshots();
     testLegacySnapshotMigrationAndPulseFlags();
     testMode2OamSnapshotReplay();
