@@ -151,10 +151,20 @@ aggregate results are recorded here.
   model. No measured wall-clock speedup or real Netplay latency limit is
   claimed.
 
-Battle acceleration has a detector and segment layout but still needs a
-real-ROM battle test. Time Capsule, long sessions, disconnect recovery,
-low-end device performance and real RetroArch Netplay under jitter or
-loss also need separate validation.
+Battle acceleration carries an error risk that is not yet excluded.
+One-turn Colosseum checks passed for Crystal/Crystal at 0, 50 and
+75 ms injected delay and for a Gen 1 pairing, with both clones active
+and no audit mismatch. A full Crystal/Crystal battle at 0 ms did not
+complete: after a faint forced a switch in turn 6, the driving script
+could not advance the switch menu, both sides stayed in wait with
+sequence numbers still aligned, and win/loss plus normal exit remain
+unverified. This does not prove a core bug — the stall may be in the
+script — but a timing or forced-switch synchronization risk from
+block replay has not been ruled out, so battle acceleration should be
+treated as error-prone until a complete battle passes. Time Capsule,
+long sessions, disconnect recovery, low-end device performance and
+real RetroArch Netplay under jitter or loss also need separate
+validation.
 
 ## References
 
