@@ -453,7 +453,8 @@ void maybeSendPartyHello() {
     partyHelloSent = true;
     sendLinkPacket({LinkPacketType::PartyHello, 0,
                     static_cast<uint8_t>(
-                        partyBlockMode == PartyBlockMode::On ? 1 : 0),
+                        partyBlockMode == PartyBlockMode::On &&
+                        partyBlockCartridgeGate ? 1 : 0),
                     std::nullopt});
 }
 
@@ -574,7 +575,9 @@ void createPartyClone() {
             }
             return std::optional<bool>(incomingBit);
         });
-        raw->externalRole = !netpacketHost;
+        // Link clock ownership is negotiated by the games independently
+        // of the frontend host ID. Use the last sync transfer.
+        raw->externalRole = !netpacketLocalInternalClock;
         raw->system->setSerialExternalArmCallback([raw] {
             // The internal-clock side also arms external briefly during
             // role arbitration and offers the no-data sentinel; those
