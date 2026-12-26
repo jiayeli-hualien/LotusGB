@@ -2377,7 +2377,7 @@ void testPartyBlockCodecDetectorAndValidator() {
            "oversized party block exceeds the bounded queue limit");
 
     // Cartridge identity gate: Crystal enables acceleration, other
-    // Gen 2 English titles are detector-only, unrelated titles neither.
+    // Gen 2 English titles share a detector, unrelated titles neither.
     std::vector<uint8_t> rom(0x8000, 0);
     std::memcpy(rom.data() + 0x134, "PM_CRYSTAL", 10);
     expect(isCrystalCartridge(rom) && isGen2Cartridge(rom),
@@ -2385,7 +2385,7 @@ void testPartyBlockCodecDetectorAndValidator() {
     std::memset(rom.data() + 0x134, 0, 16);
     std::memcpy(rom.data() + 0x134, "POKEMON_GLDAAUE", 15);
     expect(!isCrystalCartridge(rom) && isGen2Cartridge(rom),
-           "Gold is Gen 2 detector-only for now");
+           "Gold shares the Gen 2 detector");
     std::memset(rom.data() + 0x134, 0, 16);
     std::memcpy(rom.data() + 0x134, "POKEMON RED", 11);
     expect(isGen1Cartridge(rom) && !isGen2Cartridge(rom),
@@ -2451,6 +2451,36 @@ void testPartyBlockCodecDetectorAndValidator() {
                battleCanonical->size() == kGen2BattlePhaseLength &&
                validateCloneStream(*battleCanonical, gen2BattleSegments()),
            "battle clone stream canonicalizes without mail");
+
+    // The first FD can lead by a byte. Both endpoints must keep that
+    // crossing, the paired preamble and the timing-sensitive seed on wire.
+    PairedWindow early, late;
+    const auto pair = [&](uint8_t a, uint8_t b) {
+        early.observe(a, b);
+        late.observe(b, a);
+    };
+    pair(0xFD, 0x00);
+    expect(!early.segment && !late.segment, "one-sided FD stays on the byte stream");
+    for (int i = 0; i < 7; ++i) pair(0xFD, 0xFD);
+    for (int i = 0; i < 10; ++i) pair(0x11, 0x11);
+    size_t a = 0, b = 0;
+    const auto &layout = gen2BattleSegments();
+    expect(early.segment == 1 && !early.offer(*battleCanonical, layout, 0x11, a),
+           "the seed segment never offers a block");
+    for (int i = 0; i < 6; ++i) pair(0xFD, 0xFD);
+    pair(0x22, 0xFD);
+    for (int i = 0; i < 12; ++i) pair(0x22, 0x22);
+    const auto left = early.offer(*battleCanonical, layout, 0x22, a);
+    const auto right = late.offer(*battleCanonical, layout, 0x22, b);
+    expect(left == 433 && right == 434 && a == b + 1 &&
+               a + std::min(left, right) == 470,
+           "unequal preambles align at the shorter payload suffix");
+    expect(!late.offer(*battleCanonical, layout, 0x33, b),
+           "divergent real output cannot advertise a block");
+    early.consumed = true;
+    pair(0x22, 0x22);
+    expect(!early.offer(*battleCanonical, layout, 0x22, a),
+           "ordinary tail bytes cannot re-offer an audited block");
 
     // Gen 1: 0x60 sync run both ways, then the 641-byte phase.
     Gen1Detector gen1Detector;
@@ -2545,7 +2575,7 @@ void testLibretroNetpacketSerialExchange() {
            netpacketInterface->receive && netpacketInterface->stop &&
            netpacketInterface->poll && netpacketInterface->protocol_version &&
            std::string(netpacketInterface->protocol_version) ==
-               "LotusGB-serial-stream-v4",
+               "LotusGB-serial-stream-v5",
            "core registers a versioned RetroArch Netpacket interface");
     netpacketTraceOption = "off";
     logMessages.clear();
@@ -2569,7 +2599,7 @@ void testLibretroNetpacketSerialExchange() {
     netpacketInterface->start(1, mockNetpacketSend, mockNetpacketPollReceive);
     expect(std::any_of(logMessages.begin(), logMessages.end(), [](const std::string &message) {
                return message.find(
-                   "RetroArch serial Netpacket started as client; protocol=LotusGB-serial-stream-v4") !=
+                   "RetroArch serial Netpacket started as client; protocol=LotusGB-serial-stream-v5") !=
                    std::string::npos;
            }),
            "Netpacket startup log identifies the client protocol version");
@@ -2992,7 +3022,7 @@ void testLibretroNetpacketDisconnectKeepsFrontendResponsive() {
                               mockNetpacketDisconnectDuringPoll);
     expect(std::any_of(logMessages.begin(), logMessages.end(), [](const std::string &message) {
                return message.find(
-                   "RetroArch serial Netpacket started as host; protocol=LotusGB-serial-stream-v4") !=
+                   "RetroArch serial Netpacket started as host; protocol=LotusGB-serial-stream-v5") !=
                    std::string::npos;
            }),
            "Netpacket startup log identifies the host protocol version");

@@ -9,21 +9,14 @@ Technical name: **ShadowPrefetch**; this implementation is
 Entering the Pokémon trade menu exchanges roughly a thousand serial
 bytes in each direction. On the current byte-stream transport every
 byte costs one network round trip, so at about 140 ms ping each menu
-transition waits about three minutes (Issue #34). Party prefetch
-removes the per-byte round trips for that phase: a shadow clone of the
-local machine produces the outgoing stream locally, the stream crosses
-the network as one checksummed block, and the peer digests it locally
-while fast-forwarding emulation. The guest-visible serial byte order
-and interrupt semantics are unchanged; only timing and packetisation
-differ. This is an intentional, documented divergence from hardware
-timing, in line with the project scope in `AGENTS.md`.
+transition waits about three minutes (Issue #34). Party prefetch replaces round trips for matching
+payload suffixes with checksummed blocks. The game still performs each
+serial exchange and interrupt locally. Only transport timing and
+packetisation change.
 
-Status: prototype, protocol `LotusGB-serial-stream-v4`. Clone
-acceleration is gated to Pokémon Crystal (English) and the Gen 1
-English releases (Red/Blue/Yellow); Gold/Silver share the Gen 2
-pattern group for passive detection only until separately
-validated. Time Capsule and non-Pokémon content keep the byte-stream
-transport.
+Status: draft, protocol `LotusGB-serial-stream-v5`. The cartridge gate
+recognises English Gold, Silver, Crystal, Red, Blue and Yellow. A
+recognised title alone cannot start a block.
 
 ## Pattern inventory (measured)
 
@@ -32,7 +25,7 @@ contents stay on the test machine; only structure is recorded here):
 
 | Group | Sync pattern (both directions) | Segments after first preamble | Total/side |
 | --- | --- | --- | --- |
-| Gen 2 trade | `0x75` run, zero run, `0x76` run, zero run | 17 + 453 + 200 + 390 | 1060 from first preamble; about 1090 including sync |
+| Gen 2 trade | `0x75` run, zero run, `0x76` run, zero run | 17 + 453 + 200 + 390 | 1060 canonical; about 1090 including sync |
 | Gen 2 battle | `0x85` run, zero run, `0x86` run, zero run | 17 + 453 + 200 | 670 from first preamble; no mail segment |
 | Gen 1 trade | `0x60` run, zero run | 17 + 424 + 200 | 641 from first preamble; about 661 including sync |
 
@@ -72,8 +65,8 @@ SyncCandidate
 Confirmed ---- clone snapshot scheduled
   |  first outgoing 0xFD
   v
-InPhase ------ outgoing suppression starts, block may be sent
-  |  phase byte count passed and action byte 0x70-0x7F seen
+InPhase ------ track paired preambles, seed stays on byte stream
+  |  final block consumed or detector reaches Done
   v
 Done (detector resets for the post-trade resync phase)
 ```
@@ -81,7 +74,7 @@ Done (detector resets for the post-trade resync phase)
 Guards against false positives:
 
 - Cartridge identity plus pattern: clone acceleration requires an
-  English Crystal header title; the detector alone never accelerates.
+  eligible header title; the detector alone never accelerates.
 - Both directions must show each sync run; one-sided traffic (menu
   actions, battle nybbles) cannot confirm.
 - Stale sync counts expire after a long gap; an unconfirmed candidate
@@ -92,8 +85,7 @@ Guards against false positives:
   changes nothing on the wire.
 
 Core option `lotusgb_party_block`: `on` (default) or `off` (no clone
-or suppression; a peer block is still digested so a mixed-option
-session does not break). No player GUI step is required; the player
+or suppression on either side). No player GUI step is required; the player
 can simply turn it off. Passive detection logging is a debug facility,
 not a player option.
 
@@ -130,13 +122,11 @@ sentinel. Validation failure before suppression disables acceleration
 for the session and the byte stream continues; failure after
 suppression is treated as a pulled cable.
 
-Why the clone stream matches the main stream: party data preparation
-finishes before the sync pattern, so the outgoing payload is already
-determined at snapshot time. Mirror input only changes the clone's
-received buffers, not its outgoing payload. Remaining differences are
-sync/preamble repeat counts, which the receiving game tolerates by
-design. The main machine's outgoing bytes are audited against the
-block during digestion and the mismatch count is logged.
+The random seed can differ between the clone and the main machine.
+Keep it on the ordinary wire. Each side samples its own link clock
+role from the sync transfer, independently of the network host ID.
+A mismatch during replay terminates acceleration with cable-pull
+semantics. The clone never sends an SRAM image or a snapshot.
 
 ## Future work: clone as a reusable transaction sandbox
 
@@ -163,35 +153,28 @@ journal; it only keeps the boundaries clean:
 
 ## Block exchange and digestion
 
-Protocol v4 keeps the 15-byte byte packets and adds a block packet:
-magic, type, version, phase id, start sequence, length, FNV-1a
-checksum, payload (the guest stream). One outstanding block per phase
-bounds the receive queue (maximum payload 2048 bytes).
+Protocol v5 uses bytes 13 and 14 of each 15-byte clock packet for a
+big-endian count of predictable bytes **after** the current transfer.
+Both sides must run v5. The block header carries the block ID, start
+sequence, length and FNV-1a checksum.
 
-- Suppression starts at the first outgoing preamble byte. Covered
-  bytes are not published per-byte; the block carries them with
-  sequence numbers starting at that transfer.
-- The receiver queues block bytes in sequence order. Real byte
-  packets covered by the block are ignored as duplicates; bytes
-  already paired are never replaced.
-- Pairing is order-based in v4: the next peer byte in sequence order
-  pairs with the local transfer, regardless of the local transfer
-  counter, because each side's phase can cover a different number of
-  transfers. After the phase, the sender resumes the byte stream
-  right after the block's sequence range.
-- Digestion fast-forwards guest frames under a time budget while the
-  block queue is non-empty, discarding intermediate audio and
-  presenting only the final frame of each frontend frame. Normal
-  speed resumes when the queue drains.
-- Commit point: the block is sent only after structural validation.
-  Disconnect or checksum failure before digestion completes follows
-  cable-pull semantics; after the block is queued, a disconnect does
-  not stop local digestion of already-received data.
+1. Keep one-sided FD/00, paired preambles and the seed on the ordinary
+   byte stream. Track the next paired preamble independently of how
+   many markers each side sent. Mail uses 0x20.
+2. Compare the actual local payload prefix with the canonical clone
+   segment. Require at least 12 matching non-leading bytes and a matching
+   current byte. A missing prediction advertises zero.
+3. After both ordinary packets pair, take the smaller advertised count.
+   Send exactly that suffix starting at the next sequence. A zero count
+   leaves ordinary traffic running.
+4. Verify the received ID, start and length. Audit each local byte
+   against the prediction during bounded fast-forward. After the last
+   pair, resume ordinary transmission without rewriting either sequence.
+   A consumed segment cannot advertise its remaining tail again.
 
-Compatibility: the protocol version string changes to
-`LotusGB-serial-stream-v4`, so a v3 peer cannot silently desync; both
-peers must run a v4 core. Library version is unchanged by this
-prototype.
+Private headless checks at zero injected delay passed trade and SRAM
+assertions for Crystal/Crystal and Gold/Crystal. These checks cover the
+initial transfer and a completed trade, not real RetroArch Netplay.
 
 ## Risks and unverified scope
 
@@ -206,10 +189,7 @@ prototype.
   selects the battle phase length from the sync action high nybble.
   Battle acceleration is implemented but not yet validated on a
   real-ROM battle flow.
-- Gold/Silver and Time Capsule remain byte-stream until their own
-  qualified validation runs. Gen 1 acceleration is implemented
-  (0x60 sync, 641-byte phase) but not yet validated on a real-ROM
-  Gen 1 trade flow.
+- Time Capsule and Gen 1 trade acceleration need separate validation.
 - Relay/LAN behaviour with real RetroArch Netplay, jitter and packet
   loss is unverified; headless delay injection is the first gate.
 

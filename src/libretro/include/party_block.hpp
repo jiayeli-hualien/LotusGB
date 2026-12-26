@@ -5,8 +5,8 @@
 // Intentional hardware divergence: instead of exchanging the party-phase
 // serial stream one byte per network round trip, a shadow clone of the
 // local machine is fed its own outgoing bytes (mirror loopback) so it
-// produces the whole outgoing stream locally. The stream is sent to the
-// peer as one checksummed block packet and the peer digests it locally,
+// produces the whole outgoing stream locally. Matched payload suffixes cross the
+// link in checksummed blocks and the peer digests them locally,
 // fast-forwarding emulation while it does so. The guest-visible serial
 // byte order and interrupt semantics are unchanged; only the timing and
 // the network packetisation differ. See
@@ -14,7 +14,7 @@
 //
 // Scope: two pattern groups (Gen 2 and Gen 1 English releases). The
 // detector is passive and bidirectional; acceleration is gated per
-// cartridge and currently enabled for Pokémon Crystal only.
+// cartridge and requires both peers to opt in.
 
 #include <array>
 #include <cstdint>
@@ -51,8 +51,7 @@ constexpr uint8_t kPreambleByte = 0xFD;
 constexpr uint8_t kMailPreambleByte = 0x20;
 
 // Cartridge identity gate. The header title field is at 0x134; English
-// Crystal carries "PM_CRYSTAL". Other Gen 2 English titles are recognised
-// for the passive detector but do not enable clone acceleration yet.
+// Crystal carries "PM_CRYSTAL". Gold and Silver share the same detector.
 inline bool titleStartsWith(const std::vector<uint8_t> &rom, const char *title) {
     const size_t length = std::strlen(title);
     if (rom.size() < 0x134 + length)
@@ -301,6 +300,59 @@ inline const std::vector<SegmentSpec> &gen1Segments() {
     return segments;
 }
 
+// Track paired preambles, not either endpoint's first FD. The seed
+// depends on timing, so keep it and all segment boundaries on the wire.
+struct PairedWindow {
+    size_t segment = 0;
+    bool inRun = false;
+    bool consumed = false; // A matching tail must never offer the same segment twice.
+    std::vector<uint8_t> prefix;
+
+    void observe(uint8_t local, uint8_t peer) {
+        const uint8_t marker = segment >= 3 ? kMailPreambleByte : kPreambleByte;
+        if (local == marker && peer == marker) {
+            if (!inRun) {
+                ++segment;
+                consumed = false;
+                prefix.clear();
+            }
+            inRun = true;
+        } else {
+            inRun = false;
+        }
+        if (segment && prefix.size() < 512)
+            prefix.push_back(local);
+    }
+
+    // Both peers may repeat different numbers of markers. Match from
+    // the first non-marker and require a real payload prefix on each side.
+    size_t offer(const std::vector<uint8_t> &stream,
+                 const std::vector<SegmentSpec> &layout,
+                 uint8_t outgoing, size_t &offset) const {
+        if (consumed || segment < 2 || segment > layout.size() || prefix.size() >= 512)
+            return 0;
+        size_t begin = 0;
+        for (size_t i = 0; i < segment - 1; ++i)
+            begin += layout[i].canonicalPreamble + layout[i].payload;
+        const auto &spec = layout[segment - 1];
+        const size_t end = begin + spec.canonicalPreamble + spec.payload;
+        if (end > stream.size())
+            return 0;
+        size_t first = 0;
+        while (first < prefix.size() && prefix[first] == spec.preamble)
+            ++first;
+        while (begin < end && stream[begin] == spec.preamble)
+            ++begin;
+        const size_t count = prefix.size() - first;
+        if (count < 12 || begin + count + 1 >= end ||
+            !std::equal(prefix.begin() + first, prefix.end(), stream.begin() + begin) ||
+            stream[begin + count] != outgoing)
+            return 0;
+        offset = begin + count + 1;
+        return end - offset;
+    }
+};
+
 inline size_t segmentsPhaseLength(const std::vector<SegmentSpec> &segments) {
     size_t total = 0;
     for (const auto &segment : segments)
@@ -444,7 +496,7 @@ inline uint32_t fnv1a(const uint8_t *data, size_t size) {
     return hash;
 }
 
-// Block packet wire format (protocol v4, type 6):
+// Block packet wire format (protocol v5, type 6):
 //   0..3   magic "LGBL"
 //   4      type = 6
 //   5      version = 1
