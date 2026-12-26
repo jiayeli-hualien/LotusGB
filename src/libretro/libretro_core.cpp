@@ -30,6 +30,7 @@
 
 #include "game_boy_system.hpp"
 #include "callback_exception_boundary.hpp"
+#include "netpacket_protocol.hpp"
 #include "party_block.hpp"
 
 namespace {
@@ -371,7 +372,6 @@ uint64_t netpacketSessionElapsedUs() {
             netpacketDiagnostics.sessionStarted).count());
 }
 
-const char NETPACKET_PROTOCOL_VERSION[] = "LotusGB-serial-stream-v5";
 
 enum class LinkPacketType : uint8_t {
     ClockRequest = 4,
@@ -1124,7 +1124,7 @@ void netpacketStart(uint16_t clientId, retro_netpacket_send_t send,
     std::snprintf(startMessage, sizeof(startMessage),
                   "RetroArch serial Netpacket started as %s; protocol=%s",
                   clientId == 0 ? "host" : "client",
-                  NETPACKET_PROTOCOL_VERSION);
+                  LOTUSGB_NETPACKET_PROTOCOL_VERSION);
     logMessage(RETRO_LOG_INFO, startMessage);
     maybeSendPartyHello();
 }
@@ -1359,7 +1359,7 @@ void netpacketDisconnectedClient(uint16_t clientId) {
 const retro_netpacket_callback NETPACKET_CALLBACKS = {
     netpacketStart, netpacketReceive, netpacketStop, netpacketPoll,
     netpacketConnectedClient, netpacketDisconnectedClient,
-    NETPACKET_PROTOCOL_VERSION};
+    LOTUSGB_NETPACKET_PROTOCOL_VERSION};
 
 constexpr unsigned LINK_SUBSYSTEM = 0x100;
 constexpr unsigned LINK_SRAM[] = {0x100, 0x102};

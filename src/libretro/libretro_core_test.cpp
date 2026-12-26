@@ -1,5 +1,6 @@
 #include "libretro.h"
 #include "callback_exception_boundary.hpp"
+#include "netpacket_protocol.hpp"
 #include "party_block.hpp"
 #include "../../tests/include/lcd_cadence_rom.hpp"
 
@@ -2591,7 +2592,7 @@ void testLibretroNetpacketSerialExchange() {
            netpacketInterface->receive && netpacketInterface->stop &&
            netpacketInterface->poll && netpacketInterface->protocol_version &&
            std::string(netpacketInterface->protocol_version) ==
-               "LotusGB-serial-stream-v5",
+               LOTUSGB_NETPACKET_PROTOCOL_VERSION,
            "core registers a versioned RetroArch Netpacket interface");
     netpacketTraceOption = "off";
     logMessages.clear();
@@ -2615,7 +2616,7 @@ void testLibretroNetpacketSerialExchange() {
     netpacketInterface->start(1, mockNetpacketSend, mockNetpacketPollReceive);
     expect(std::any_of(logMessages.begin(), logMessages.end(), [](const std::string &message) {
                return message.find(
-                   "RetroArch serial Netpacket started as client; protocol=LotusGB-serial-stream-v5") !=
+                   "RetroArch serial Netpacket started as client; protocol=" LOTUSGB_NETPACKET_PROTOCOL_VERSION) !=
                    std::string::npos;
            }),
            "Netpacket startup log identifies the client protocol version");
@@ -3038,7 +3039,7 @@ void testLibretroNetpacketDisconnectKeepsFrontendResponsive() {
                               mockNetpacketDisconnectDuringPoll);
     expect(std::any_of(logMessages.begin(), logMessages.end(), [](const std::string &message) {
                return message.find(
-                   "RetroArch serial Netpacket started as host; protocol=LotusGB-serial-stream-v5") !=
+                   "RetroArch serial Netpacket started as host; protocol=" LOTUSGB_NETPACKET_PROTOCOL_VERSION) !=
                    std::string::npos;
            }),
            "Netpacket startup log identifies the host protocol version");
