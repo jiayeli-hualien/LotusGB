@@ -25,6 +25,12 @@ void DmgOamDma::write(uint16_t address, uint8_t value) {
 }
 
 void DmgOamDma::advanceTCycles(uint64_t tCycles) {
+    if (!active && startDelayMCycles == 0) {
+        // Idle DMA has no observable work; only the M-cycle phase advances.
+        mCycleTCycles =
+            (mCycleTCycles + static_cast<unsigned>(tCycles & 3)) & 3;
+        return;
+    }
     for (uint64_t cycle = 0; cycle < tCycles; ++cycle) {
         if (++mCycleTCycles < 4)
             continue;

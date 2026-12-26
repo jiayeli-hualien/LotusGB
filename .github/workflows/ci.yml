@@ -94,11 +94,17 @@ jobs:
 
   sanitizers:
     needs: scope
-    if: contains(needs.scope.outputs.suites, 'gba')
+    if: contains(needs.scope.outputs.suites, 'gb') || contains(needs.scope.outputs.suites, 'gba')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+      - name: Build and test GB core with UBSan and ASan
+        if: contains(needs.scope.outputs.suites, 'gb')
+        env:
+          ASAN_OPTIONS: detect_leaks=0:quarantine_size_mb=16
+        run: make -j"$(nproc)" test-gb SANITIZE=1
       - name: Build and test GBA core with UBSan and ASan
+        if: contains(needs.scope.outputs.suites, 'gba')
         env:
           ASAN_OPTIONS: detect_leaks=0:quarantine_size_mb=16
         run: make -j"$(nproc)" test-gba SANITIZE=1
@@ -120,7 +126,7 @@ jobs:
           test "$SCOPE" = success
           test "$REGRESSION" = success
           case "$SUITES" in
-            *gba*) test "$SANITIZERS" = success ;;
+            *gb*) test "$SANITIZERS" = success ;;
             *) test "$SANITIZERS" = skipped ;;
           esac
           case "$REQUIRED:$PLATFORMS" in

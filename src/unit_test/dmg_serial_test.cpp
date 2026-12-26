@@ -156,6 +156,55 @@ void testStartDoesNotResetSerialClockPhase() {
            "completion follows eight shared-clock edges rather than a new 4096-cycle countdown");
 }
 
+void testIdleAndExternalAdvancePreserveClockPhase() {
+    {
+        InterruptRegisters interrupts;
+        DmgSerial serial(interrupts);
+        serial.advanceTCycles(1000003); // Idle phase: 1000003 mod 512 = 67.
+        serial.write(0xFF01, 0x80);
+        serial.write(0xFF02, 0x80); // External transfer armed; time alone must not shift.
+        serial.advanceTCycles(444); // Phase reaches 511 without an external edge.
+        expect(serial.read(0xFF01) == 0x80 && serial.getBitsTransferred() == 0,
+               "external-armed advance does not supply serial edges");
+        serial.write(0xFF02, 0x81);
+        serial.advanceTCycles(1);
+        expect(serial.read(0xFF01) == 1,
+               "idle and external-armed advance preserve the serial divider phase");
+    }
+
+    {
+        InterruptRegisters interrupts;
+        DmgSerial serial(interrupts, true);
+        serial.advanceTCycles(100);
+        serial.write(0xFF01, 0x80);
+        serial.write(0xFF02, 0x82); // External + CGB fast select: period becomes 16.
+        serial.advanceTCycles(5);   // Existing phase normalizes 100 mod 16, then reaches 9.
+        serial.write(0xFF02, 0x83);
+        serial.advanceTCycles(6);
+        expect(serial.read(0xFF01) == 0x80,
+               "fast idle advance preserves phase before the first fast edge");
+        serial.advanceTCycles(1);
+        expect(serial.read(0xFF01) == 1,
+               "fast idle advance lands on the exact preserved divider phase");
+    }
+
+    {
+        InterruptRegisters interrupts;
+        DmgSerial serial(interrupts, true);
+        serial.advanceTCycles(100); // Slow idle phase reaches 100.
+        serial.write(0xFF01, 0x80);
+        serial.write(0xFF02, 0x82); // Fast external: idle advance normalizes phase to 16.
+        serial.advanceTCycles(5);   // (100 + 5) mod 16 = 9; high phase bits are dropped.
+        serial.write(0xFF02, 0x81); // Back to slow internal: first edge after 512 - 9.
+        serial.advanceTCycles(502);
+        expect(serial.read(0xFF01) == 0x80,
+               "slow internal waits for the fast-normalized phase, not the pre-fast phase");
+        serial.advanceTCycles(1);
+        expect(serial.read(0xFF01) == 1,
+               "first slow edge lands exactly on the fast-normalized divider phase");
+    }
+}
+
 void testStartupProfilesRestoreSerialClockPhase() {
     {
         InterruptRegisters interrupts;
@@ -319,6 +368,7 @@ int main() {
     testExternalClockWaitsAndAbortRetainsPartialData();
     testExternalEdgesRequireActiveExternalClock();
     testStartDoesNotResetSerialClockPhase();
+    testIdleAndExternalAdvancePreserveClockPhase();
     testStartupProfilesRestoreSerialClockPhase();
     std::cout << "DMG serial tests passed\n";
 }

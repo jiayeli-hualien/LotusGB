@@ -1,5 +1,7 @@
 #include "libretro.h"
 #include "callback_exception_boundary.hpp"
+#include "netpacket_protocol.hpp"
+#include "party_block.hpp"
 #include "../../tests/include/lcd_cadence_rom.hpp"
 
 #include <algorithm>
@@ -148,6 +150,14 @@ void mockNetpacketSend(int flags, const void *data, size_t size, uint16_t client
            "serial link sends reliable broadcast byte packets immediately");
     const auto *request = static_cast<const uint8_t *>(data);
     expect(size == 15, "core sends a fifteen-byte serial packet");
+    if (request[4] == 9) {
+        // Party block both-on hello; answer with our own hello so
+        // negotiation completes, then ignore it.
+        std::array<uint8_t, 15> hello{};
+        std::copy(request, request + size, hello.begin());
+        netpacketInterface->receive(hello.data(), hello.size(), 0);
+        return;
+    }
     expect(request[4] == 4, "internal clock sends a clock request");
     ++mockSerialRequests;
     std::array<uint8_t, 15> peerByte{};
@@ -159,15 +169,35 @@ void mockNetpacketSend(int flags, const void *data, size_t size, uint16_t client
 
 void mockNetpacketPollReceive() {}
 
+std::vector<std::array<uint8_t, 15>> capturedNetpacketPackets;
+
+void captureNetpacketSend(int, const void *data, size_t size, uint16_t) {
+    std::array<uint8_t, 15> packet{};
+    expect(size == packet.size(), "captured Netpacket packet is fifteen bytes");
+    std::copy_n(static_cast<const uint8_t *>(data), packet.size(), packet.begin());
+    capturedNetpacketPackets.push_back(packet);
+}
+
+std::array<uint8_t, 15> partyHelloPacket(bool ack) {
+    return {'L', 'G', 'B', 'L', 9, 0, 0, 0, 0,
+            static_cast<uint8_t>(ack ? 1 : 0), 1, 0, 0, 0, 0};
+}
+
+bool isPartyHello(const std::array<uint8_t, 15> &packet, bool ack) {
+    return packet[4] == 9 && packet[9] == (ack ? 1 : 0);
+}
+
 void mockNetpacketSendWithoutReply(int flags, const void *data, size_t size,
                                    uint16_t clientId) {
     expect((flags & RETRO_NETPACKET_RELIABLE) != 0 &&
                (flags & RETRO_NETPACKET_FLUSH_HINT) != 0 &&
                clientId == RETRO_NETPACKET_BROADCAST && data && size == 15 &&
                (static_cast<const uint8_t *>(data)[4] == 4 ||
-                static_cast<const uint8_t *>(data)[4] == 5),
+                static_cast<const uint8_t *>(data)[4] == 5 ||
+                static_cast<const uint8_t *>(data)[4] == 9),
            "core publishes a clock request or reply as a reliable byte packet");
-    ++mockSerialRequests;
+    if (static_cast<const uint8_t *>(data)[4] != 9)
+        ++mockSerialRequests;
 }
 
 void mockNetpacketDisconnectDuringPoll() {
@@ -2338,12 +2368,399 @@ void testLibretroLinkSubsystem() {
     retro_set_video_refresh(videoRefreshCallback);
 }
 
+
+void testPartyBlockCodecDetectorAndValidator() {
+    using namespace LOTUSGB::PartyBlock;
+    // Block codec round trip, checksum failure and length bounds.
+    BlockPacket block;
+    block.phaseId = 7;
+    block.startSequence = 1234;
+    block.payload.assign(kGen2PhaseLength, 0x42);
+    const auto encoded = encodeBlockPacket(block);
+    const auto decoded = decodeBlockPacket(encoded.data(), encoded.size());
+    expect(decoded && decoded->phaseId == 7 &&
+               decoded->startSequence == 1234 &&
+               decoded->payload == block.payload,
+           "party block codec round-trips phase, sequence and payload");
+    auto corrupted = encoded;
+    corrupted[kBlockHeaderSize + 10] ^= 0xFF;
+    expect(!decodeBlockPacket(corrupted.data(), corrupted.size()),
+           "party block checksum failure is rejected");
+    expect(!decodeBlockPacket(encoded.data(), encoded.size() - 1),
+           "truncated party block is rejected");
+    BlockPacket oversized;
+    oversized.payload.assign(kMaxBlockBytes + 1, 0);
+    const auto oversizedEncoded = encodeBlockPacket(oversized);
+    expect(!decodeBlockPacket(oversizedEncoded.data(),
+                              oversizedEncoded.size()),
+           "oversized party block exceeds the bounded queue limit");
+
+    // Cartridge identity gate: Crystal enables acceleration, other
+    // Gen 2 English titles share a detector, unrelated titles neither.
+    std::vector<uint8_t> rom(0x8000, 0);
+    std::memcpy(rom.data() + 0x134, "PM_CRYSTAL", 10);
+    expect(isCrystalCartridge(rom) && isGen2Cartridge(rom),
+           "Crystal cartridge identity is recognised");
+    std::memset(rom.data() + 0x134, 0, 16);
+    std::memcpy(rom.data() + 0x134, "POKEMON_GLDAAUE", 15);
+    expect(!isCrystalCartridge(rom) && isGen2Cartridge(rom),
+           "Gold shares the Gen 2 detector");
+    std::memset(rom.data() + 0x134, 0, 16);
+    std::memcpy(rom.data() + 0x134, "POKEMON RED", 11);
+    expect(isGen1Cartridge(rom) && !isGen2Cartridge(rom),
+           "Red belongs to the Gen 1 pattern group");
+
+    // Bidirectional detector: one-sided synchronisation never confirms;
+    // both directions plus the preamble byte starts the phase.
+    Gen2Detector detector;
+    for (int i = 0; i < 8; ++i) detector.observeOutgoing(0x75);
+    for (int i = 0; i < 8; ++i) detector.observeOutgoing(0x76);
+    expect(!detector.confirmed(),
+           "one-sided sync pattern does not confirm a party phase");
+    expect(!detector.observeOutgoing(kPreambleByte),
+           "preamble without confirmation does not start a phase");
+    detector.reset();
+    for (int i = 0; i < 8; ++i) {
+        detector.observeOutgoing(0x75);
+        detector.observeIncoming(0x75);
+    }
+    for (int i = 0; i < 5; ++i) detector.observeOutgoing(0x00);
+    for (int i = 0; i < 8; ++i) {
+        detector.observeOutgoing(0x76);
+        detector.observeIncoming(0x76);
+    }
+    expect(detector.confirmed(),
+           "bidirectional sync pattern confirms a party phase");
+    expect(detector.observeOutgoing(kPreambleByte),
+           "first preamble byte after confirmation starts the phase");
+    expect(!detector.observeOutgoing(kPreambleByte),
+           "phase start fires exactly once");
+    expect(detector.mode() == Gen2Detector::Mode::Trade &&
+               detector.phaseLength() == kGen2PhaseLength,
+           "trade sync actions select the trade phase length");
+
+    Gen2Detector delayed;
+    const auto repeatAction = [&](uint8_t action, unsigned n) {
+        for (unsigned i = 0; i < n; ++i) {
+            delayed.observeOutgoing(action);
+            delayed.observeIncoming(action);
+        }
+    };
+    repeatAction(0x76, 4);
+    repeatAction(0x75, 3);
+    expect(!delayed.confirmed(), "old second actions cannot confirm a new sync");
+    repeatAction(0, 2);
+    repeatAction(0x76, 1);
+    expect(!delayed.confirmed(), "a single second action is insufficient");
+    repeatAction(0x76, 2);
+    expect(delayed.confirmed(), "short ordered sync runs work on delayed links");
+
+    // Colosseum sync actions (0x85/0x86) select the battle phase:
+    // same segments without mail.
+    Gen2Detector battleDetector;
+    for (int i = 0; i < 8; ++i) {
+        battleDetector.observeOutgoing(0x85);
+        battleDetector.observeIncoming(0x85);
+    }
+    for (int i = 0; i < 8; ++i) {
+        battleDetector.observeOutgoing(0x86);
+        battleDetector.observeIncoming(0x86);
+    }
+    expect(battleDetector.confirmed() &&
+               battleDetector.mode() == Gen2Detector::Mode::Battle &&
+               battleDetector.phaseLength() == kGen2BattlePhaseLength,
+           "battle sync actions confirm the battle party phase");
+    std::vector<uint8_t> battleCollected = {0x86, 0x00};
+    const auto appendBattle = [&battleCollected](size_t run, size_t payload,
+                                                 uint8_t fill) {
+        battleCollected.insert(battleCollected.end(), run, kPreambleByte);
+        battleCollected.insert(battleCollected.end(), payload, fill);
+    };
+    appendBattle(8, 10, 0x11);
+    appendBattle(6, 447, 0x22);
+    appendBattle(4, 197, 0x33);
+    battleCollected.push_back(0x80);
+    const auto battleCanonical = canonicalizeCloneStream(
+        battleCollected, gen2BattleSegments());
+    expect(battleCanonical &&
+               battleCanonical->size() == kGen2BattlePhaseLength &&
+               validateCloneStream(*battleCanonical, gen2BattleSegments()),
+           "battle clone stream canonicalizes without mail");
+
+    // The first FD can lead by a byte. Both endpoints must keep that
+    // crossing, the paired preamble and the timing-sensitive seed on wire.
+    PairedWindow early, late;
+    const auto pair = [&](uint8_t a, uint8_t b) {
+        early.observe(a, b);
+        late.observe(b, a);
+    };
+    pair(0xFD, 0x00);
+    expect(!early.segment && !late.segment, "one-sided FD stays on the byte stream");
+    for (int i = 0; i < 7; ++i) pair(0xFD, 0xFD);
+    for (int i = 0; i < 10; ++i) pair(0x11, 0x11);
+    size_t a = 0, b = 0;
+    const auto &layout = gen2BattleSegments();
+    expect(early.segment == 1 && !early.offer(*battleCanonical, layout, 0x11, a),
+           "the seed segment never offers a block");
+    for (int i = 0; i < 6; ++i) pair(0xFD, 0xFD);
+    pair(0x22, 0xFD);
+    for (int i = 0; i < 12; ++i) pair(0x22, 0x22);
+    const auto left = early.offer(*battleCanonical, layout, 0x22, a);
+    const auto right = late.offer(*battleCanonical, layout, 0x22, b);
+    expect(left == 433 && right == 434 && a == b + 1 &&
+               a + std::min(left, right) == 470,
+           "unequal preambles align at the shorter payload suffix");
+    expect(!late.offer(*battleCanonical, layout, 0x33, b),
+           "divergent real output cannot advertise a block");
+    early.consumed = true;
+    pair(0x22, 0x22);
+    expect(!early.offer(*battleCanonical, layout, 0x22, a),
+           "ordinary tail bytes cannot re-offer an audited block");
+
+    // Gen 1: 0x60 sync repeats while one player waits, so the runs
+    // are asymmetric (real Netplay measured 4:12 and 47:2). Sync
+    // evidence from both directions only raises a candidate; the
+    // first paired preamble confirms, on the same pair that starts
+    // the seed segment.
+    const auto gen1Sync = [](Gen1Detector &detector, unsigned out,
+                             unsigned in) {
+        // Interleave like paired transfers: the waiting side repeats
+        // while the other side mostly sends other traffic.
+        unsigned sentOut = 0, sentIn = 0;
+        while (sentOut < out || sentIn < in) {
+            if (sentOut < out) {
+                detector.observeOutgoing(0x60);
+                ++sentOut;
+            } else {
+                detector.observeOutgoing(0xD0);
+            }
+            if (sentIn < in) {
+                detector.observeIncoming(0x60);
+                ++sentIn;
+            }
+        }
+    };
+    Gen1Detector gen1Detector;
+    gen1Sync(gen1Detector, 47, 0);
+    expect(!gen1Detector.candidate() && !gen1Detector.confirmed() &&
+               !gen1Detector.confirmPairedPreamble(),
+           "one-sided Gen 1 sync never confirms, even at the preamble");
+    gen1Detector.reset();
+    gen1Sync(gen1Detector, 1, 1);
+    expect(!gen1Detector.candidate() &&
+               !gen1Detector.confirmPairedPreamble(),
+           "a single Gen 1 sync byte each way is not a candidate");
+    gen1Detector.reset();
+    gen1Sync(gen1Detector, 47, 2);
+    expect(gen1Detector.candidate() && !gen1Detector.confirmed(),
+           "asymmetric 47:2 Gen 1 sync raises a candidate only");
+    expect(!gen1Detector.observeOutgoing(kPreambleByte) &&
+               !gen1Detector.confirmed(),
+           "one-sided preamble does not confirm a Gen 1 candidate");
+    expect(gen1Detector.confirmPairedPreamble() &&
+               gen1Detector.confirmed() &&
+               gen1Detector.phaseLength() == kGen1PhaseLength &&
+               !gen1Detector.confirmPairedPreamble(),
+           "paired preamble confirms asymmetric 47:2 Gen 1 sync once");
+    gen1Detector.reset();
+    gen1Sync(gen1Detector, 2, 47);
+    expect(gen1Detector.candidate() && !gen1Detector.confirmed() &&
+               gen1Detector.confirmPairedPreamble() &&
+               gen1Detector.confirmed(),
+           "paired preamble confirms asymmetric 2:47 Gen 1 sync");
+    gen1Detector.reset();
+    gen1Sync(gen1Detector, 4, 12);
+    expect(gen1Detector.confirmed() &&
+               gen1Detector.observeOutgoing(kPreambleByte),
+           "symmetric Gen 1 sync still confirms before the preamble");
+    // Player timing: the late side's sync bytes arrive after long
+    // stretches of menu/room traffic, refreshed by the waiting
+    // side's repeats in the other direction.
+    gen1Detector.reset();
+    for (int i = 0; i < 40; ++i) {
+        gen1Detector.observeOutgoing(0xD0);
+        gen1Detector.observeIncoming(0x60);
+    }
+    gen1Detector.observeOutgoing(0x60);
+    for (int i = 0; i < 18; ++i) {
+        gen1Detector.observeOutgoing(0xD0);
+        gen1Detector.observeIncoming(0x60);
+    }
+    gen1Detector.observeOutgoing(0x60);
+    expect(gen1Detector.candidate() && !gen1Detector.confirmed() &&
+               gen1Detector.confirmPairedPreamble(),
+           "late Gen 1 sync bytes still confirm at the paired preamble");
+    // Room entry: candidate sync followed by room traffic and a
+    // one-sided preamble must not confirm or launch a clone; a
+    // candidate left without sync activity expires.
+    gen1Detector.reset();
+    gen1Sync(gen1Detector, 47, 2);
+    for (int i = 0; i < 32; ++i) gen1Detector.observeOutgoing(0xD0);
+    expect(gen1Detector.candidate() && !gen1Detector.confirmed(),
+           "Gen 1 room traffic does not confirm a candidate");
+    for (int i = 0; i < 5000; ++i) gen1Detector.observeOutgoing(0xD0);
+    expect(!gen1Detector.candidate() &&
+               !gen1Detector.confirmPairedPreamble(),
+           "stale Gen 1 candidate expires without sync activity");
+    PairedWindow gen1Window;
+    for (int i = 0; i < 32; ++i)
+        gen1Window.observe(0xD0, 0xD0);
+    gen1Window.observe(kPreambleByte, 0);
+    expect(!gen1Window.seedStarted(), "Gen 1 room traffic cannot launch a clone");
+    gen1Window.observe(kPreambleByte, kPreambleByte);
+    expect(gen1Window.seedStarted() && gen1Window.prefix.size() == 1 &&
+               gen1Window.prefix.front() == kPreambleByte,
+           "Gen 1 clone starts with the first paired seed byte");
+    // Asymmetric candidate plus window: confirmation and the seed
+    // start land on the same paired preamble byte, so the clone
+    // snapshot prefix is exactly that byte.
+    gen1Detector.reset();
+    gen1Sync(gen1Detector, 2, 47);
+    PairedWindow gen1CandidateWindow;
+    gen1CandidateWindow.observe(kPreambleByte, 0);
+    expect(gen1Detector.candidate() && !gen1Detector.confirmed() &&
+               !gen1CandidateWindow.seedStarted(),
+           "Gen 1 candidate waits through a one-sided preamble");
+    gen1CandidateWindow.observe(kPreambleByte, kPreambleByte);
+    expect(gen1CandidateWindow.seedStarted() &&
+               gen1Detector.confirmPairedPreamble() &&
+               gen1CandidateWindow.prefix.size() == 1,
+           "Gen 1 candidate confirms on the first paired seed byte");
+    std::vector<uint8_t> gen1Collected = {0x60, 0x00};
+    const auto appendGen1 = [&gen1Collected](size_t run, size_t payload,
+                                             uint8_t fill) {
+        gen1Collected.insert(gen1Collected.end(), run, kPreambleByte);
+        gen1Collected.insert(gen1Collected.end(), payload, fill);
+    };
+    appendGen1(8, 10, 0x11);
+    appendGen1(6, 418, 0x22);
+    appendGen1(4, 197, 0x33);
+    gen1Collected.push_back(0x60);
+    const auto gen1Canonical =
+        canonicalizeCloneStream(gen1Collected, gen1Segments());
+    expect(gen1Canonical && gen1Canonical->size() == kGen1PhaseLength &&
+               validateCloneStream(*gen1Canonical, gen1Segments()),
+           "Gen 1 clone stream canonicalizes");
+
+    // Clone stream structural validation.
+    std::vector<uint8_t> stream(kGen2PhaseLength, 0x11);
+    std::fill(stream.begin(), stream.begin() + 7, kPreambleByte);
+    std::fill(stream.begin() + kGen2RnSegment,
+              stream.begin() + kGen2RnSegment + 6, kPreambleByte);
+    std::fill(stream.begin() + kGen2RnSegment + kGen2PartySegment,
+              stream.begin() + kGen2RnSegment + kGen2PartySegment + 3,
+              kPreambleByte);
+    std::fill(stream.begin() + kGen2RnSegment + kGen2PartySegment +
+                  kGen2PatchSegment,
+              stream.begin() + kGen2RnSegment + kGen2PartySegment +
+                  kGen2PatchSegment + 5,
+              kMailPreambleByte);
+    expect(validateGen2CloneStream(stream),
+           "canonical clone stream validates");
+    stream[100] = 0xFE;
+    expect(!validateGen2CloneStream(stream),
+           "no-data sentinel in clone payload is rejected");
+    stream[100] = 0x11;
+    stream[kGen2RnSegment] = 0x00;
+    expect(!validateGen2CloneStream(stream),
+           "missing segment preamble is rejected");
+    std::vector<uint8_t> collected = {0x00, 0x76, 0x76, 0x00};
+    collected.insert(collected.end(), stream.begin(), stream.end());
+    expect(findPhaseStart(collected) == 4,
+           "phase start is the first preamble run in a clone stream");
+
+    // Variable preamble runs (sender repeats while waiting) canonicalize
+    // back to the fixed layout; a payload starting with the preamble
+    // byte must not be eaten by the run.
+    std::vector<uint8_t> variable = {0x76, 0x76, 0x00};
+    const auto appendSegment = [&variable](uint8_t preamble, size_t run,
+                                           size_t payload, uint8_t fill) {
+        variable.insert(variable.end(), run, preamble);
+        variable.insert(variable.end(), payload, fill);
+    };
+    appendSegment(0xFD, 9, 10, 0x11);
+    variable.back() = 0x12;
+    // Run lengths are at least the buffer preamble length (repeats
+    // while synchronising only add more), so use the canonical run.
+    appendSegment(0xFD, 6, 447, 0x22);
+    variable[variable.size() - 447] = 0xFD;
+    appendSegment(0xFD, 5, 197, 0x33);
+    appendSegment(0x20, 6, 385, 0x44);
+    variable.push_back(0x70);
+    const auto canonical = canonicalizeGen2CloneStream(variable);
+    expect(canonical && canonical->size() == kGen2PhaseLength &&
+               validateGen2CloneStream(*canonical),
+           "variable preamble clone stream canonicalizes");
+    expect(canonical &&
+               (*canonical)[kGen2RnSegment + 6] == 0xFD,
+           "payload preamble byte survives canonicalization");
+    for (int i = 0; i < 8; ++i)
+        variable.pop_back();
+    expect(!canonicalizeGen2CloneStream(variable),
+           "truncated clone stream does not canonicalize");
+}
+
+
+void testLibretroPartyHelloHandshakeIsReliable() {
+    // Client side: the hello sent from start() can be lost before the
+    // host is ready, so it is resent periodically until the peer hello
+    // arrives. Every received hello is answered with an ack even though
+    // we already sent ours; acks and duplicates stay idempotent.
+    capturedNetpacketPackets.clear();
+    netpacketInterface->start(1, captureNetpacketSend, mockNetpacketPollReceive);
+    expect(capturedNetpacketPackets.size() == 1 &&
+               isPartyHello(capturedNetpacketPackets[0], false),
+           "client sends one party hello at session start");
+    netpacketInterface->poll();
+    expect(capturedNetpacketPackets.size() == 1,
+           "party hello is not resent before the resend interval");
+    std::this_thread::sleep_for(std::chrono::milliseconds(2100));
+    netpacketInterface->poll();
+    expect(capturedNetpacketPackets.size() == 2 &&
+               isPartyHello(capturedNetpacketPackets[1], false),
+           "unacknowledged party hello is resent after the interval");
+    const auto peerHello = partyHelloPacket(false);
+    netpacketInterface->receive(peerHello.data(), peerHello.size(), 0);
+    expect(capturedNetpacketPackets.size() == 3 &&
+               isPartyHello(capturedNetpacketPackets[2], true),
+           "received party hello is answered with an ack hello");
+    netpacketInterface->receive(peerHello.data(), peerHello.size(), 0);
+    expect(capturedNetpacketPackets.size() == 4 &&
+               isPartyHello(capturedNetpacketPackets[3], true),
+           "duplicate party hello is acked again without side effects");
+    const auto peerAck = partyHelloPacket(true);
+    netpacketInterface->receive(peerAck.data(), peerAck.size(), 0);
+    for (int i = 0; i < 10; ++i)
+        netpacketInterface->poll();
+    expect(capturedNetpacketPackets.size() == 4,
+           "acks are not answered and resending stops once the peer hello arrives");
+    netpacketInterface->stop();
+
+    // Host side: a hello that arrives before the connected callback
+    // registers the client id is dropped by the receive filter. The
+    // client's periodic resend then completes the handshake.
+    capturedNetpacketPackets.clear();
+    netpacketInterface->start(0, captureNetpacketSend, mockNetpacketPollReceive);
+    netpacketInterface->receive(peerHello.data(), peerHello.size(), 1);
+    expect(capturedNetpacketPackets.empty(),
+           "host drops a party hello from an unregistered client id");
+    expect(netpacketInterface->connected(1), "host accepts the test client");
+    expect(capturedNetpacketPackets.size() == 1 &&
+               isPartyHello(capturedNetpacketPackets[0], false),
+           "host sends its party hello when the client connects");
+    netpacketInterface->receive(peerHello.data(), peerHello.size(), 1);
+    expect(capturedNetpacketPackets.size() == 2 &&
+               isPartyHello(capturedNetpacketPackets[1], true),
+           "resent client hello completes the host handshake with an ack");
+    netpacketInterface->stop();
+}
+
 void testLibretroNetpacketSerialExchange() {
     expect(netpacketInterface && netpacketInterface->start &&
            netpacketInterface->receive && netpacketInterface->stop &&
            netpacketInterface->poll && netpacketInterface->protocol_version &&
            std::string(netpacketInterface->protocol_version) ==
-               "LotusGB-serial-stream-v3",
+               LOTUSGB_NETPACKET_PROTOCOL_VERSION,
            "core registers a versioned RetroArch Netpacket interface");
     netpacketTraceOption = "off";
     logMessages.clear();
@@ -2367,7 +2784,7 @@ void testLibretroNetpacketSerialExchange() {
     netpacketInterface->start(1, mockNetpacketSend, mockNetpacketPollReceive);
     expect(std::any_of(logMessages.begin(), logMessages.end(), [](const std::string &message) {
                return message.find(
-                   "RetroArch serial Netpacket started as client; protocol=LotusGB-serial-stream-v3") !=
+                   "RetroArch serial Netpacket started as client; protocol=" LOTUSGB_NETPACKET_PROTOCOL_VERSION) !=
                    std::string::npos;
            }),
            "Netpacket startup log identifies the client protocol version");
@@ -2575,6 +2992,8 @@ void testLibretroNetpacketClockNegotiationUsesCurrentSerialData() {
     netpacketInterface->start(
         1, +[](int, const void *data, size_t size, uint16_t) {
             const auto *bytes = static_cast<const uint8_t *>(data);
+            if (size == 15 && bytes[4] == 9)
+                return; // Party block hello, not a clock request.
             expect(size == 15 && bytes[4] == 4 && bytes[9] == 1 && bytes[10] == 0x01,
                    "the first clock request sends the current internal role byte");
             ++mockSerialRequests;
@@ -2622,6 +3041,8 @@ void testLibretroNetpacketArbitratesRecentExternalOffers() {
         netpacketInterface->start(
             player, +[](int, const void *data, size_t size, uint16_t) {
                 const auto *bytes = static_cast<const uint8_t *>(data);
+                if (size == 15 && bytes[4] == 9)
+                    return;
                 expect(size == 15 && bytes[4] == 4 && bytes[10] == 0xA5 &&
                            bytes[11] == 1 && bytes[12] == 0xB4,
                        "the request carries the guest's recently armed external byte");
@@ -2706,6 +3127,8 @@ void testLibretroNetpacketExternalOfferBoundaries() {
             0,
             +[](int, const void *data, size_t size, uint16_t) {
                 const auto *bytes = static_cast<const uint8_t *>(data);
+                if (size == 15 && bytes[4] == 9)
+                    return;
                 expect(size == 15 && bytes[4] == 4 && bytes[10] == 0xA5,
                        "the probe submits one internal-clock request");
                 mockOfferPresent = bytes[11];
@@ -2784,7 +3207,7 @@ void testLibretroNetpacketDisconnectKeepsFrontendResponsive() {
                               mockNetpacketDisconnectDuringPoll);
     expect(std::any_of(logMessages.begin(), logMessages.end(), [](const std::string &message) {
                return message.find(
-                   "RetroArch serial Netpacket started as host; protocol=LotusGB-serial-stream-v3") !=
+                   "RetroArch serial Netpacket started as host; protocol=" LOTUSGB_NETPACKET_PROTOCOL_VERSION) !=
                    std::string::npos;
            }),
            "Netpacket startup log identifies the host protocol version");
@@ -3010,8 +3433,12 @@ constexpr auto kNetpacketTestRelayBudget = kNetpacketTestEndpointBudget +
         netpacketInterface->poll();
     }
     const uint8_t externalControl = cgb ? 0x80 : 0x82;
+    // The only packets so far are the party block hello sent at
+    // session start and possibly its ack of the peer hello; no serial
+    // byte has been offered or completed.
     expect(saveRam[0x1002] == externalControl && saveRam[0x1000] == 0xFF &&
-               processNetpacketPacketsSent == 0,
+               processNetpacketPacketsSent >= 1 &&
+               processNetpacketPacketsSent <= 2,
            "an armed external port waits without sending or completing a transfer");
     expect(test_platform::sendPacket(socket, &processNetpacketArmedMarker, 1) == 1,
            "external clock readiness reaches the relay");
@@ -3160,7 +3587,11 @@ void testLibretroNetpacketTwoProcessExchange(unsigned transferCount,
     bool armed[] = {false, false};
     unsigned relayedPackets = 0;
     constexpr unsigned rolePackets = 2;
-    const unsigned expectedPackets = 2 * transferCount + rolePackets;
+    // Each side sends one party block hello at session start and one
+    // ack hello answering the peer hello.
+    constexpr unsigned helloPackets = 4;
+    const unsigned expectedPackets =
+        2 * transferCount + rolePackets + helloPackets;
     bool relaySucceeded = true;
     const auto relayStart = std::chrono::steady_clock::now();
     const auto deadline = relayStart + kNetpacketTestRelayBudget;
@@ -3391,6 +3822,8 @@ int main(int argc, char **argv) {
     testLibretroCgbCompatibilitySelection();
     testLibretroMbc5RumbleWithoutFrontendSupport();
     testLibretroLinkSubsystem();
+    testPartyBlockCodecDetectorAndValidator();
+    testLibretroPartyHelloHandshakeIsReliable();
     testLibretroNetpacketSerialExchange();
     testLibretroNetpacketExternalEdgeDiagnostics();
     testLibretroNetpacketUnmatchedReplyKeepsPeerSequenceInSync();

@@ -2,7 +2,7 @@
 
 ## Project scope
 
-LotusGB is a C++ DMG/CGB emulator with a RetroArch libretro core. The repository also contains LotusGBA, a separate experimental Game Boy Advance core with its own CPU, system and libretro adapter.
+LotusGB is a C++ DMG/CGB emulator with a RetroArch libretro core. The repository also contains LotusGBA, a separate Game Boy Advance core with its own CPU, system and libretro adapter.
 
 **Core values.** Keep games playable and smooth on modern hosts and networks,
 protect saves and player progress, and preserve the original ROM whenever possible.

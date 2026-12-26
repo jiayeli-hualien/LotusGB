@@ -1,5 +1,11 @@
 CXX ?= g++
-CPPFLAGS := -Wall -Wextra -std=c++17 -O2 -fPIC -Iinclude -I../lib/include
+CPPFLAGS := -Wall -Wextra -std=c++17 -O3 -flto -fPIC -Iinclude -I../lib/include
+# UBSan+ASan spot check: make test-gb SANITIZE=1
+# Drop -O3/-flto so reports stay readable; -O1 below wins over earlier -O flags.
+SANITIZE ?= 0
+ifeq ($(SANITIZE),1)
+CPPFLAGS := $(filter-out -O3 -flto,$(CPPFLAGS)) -O1 -g -fsanitize=address,undefined -fno-sanitize-recover=all
+endif
 build_dir ?= build
 build_dir_stamp := $(build_dir)/.directory-ready
 # core_version.mk defines a stamp target; keep `all` as the default goal.
@@ -58,7 +64,15 @@ build: $(core_output) $(build_dir)/lotusgb_libretro.info $(macos_core)
 endif
 
 # Separate targets let make -j schedule both suites and track each exit status.
+# Under SANITIZE=1 the fixed-input suite is skipped: its 4096-byte netpacket
+# jitter case has a 3-minute wall-clock endpoint budget that ASan-instrumented
+# child processes cannot meet (4685/8194 packets, no sanitizer report).
+# The vblank suite runs the same core tests and is the sanitizer coverage.
+ifeq ($(SANITIZE),1)
+test: test-vblank
+else
 test: test-vblank test-fixed-input
+endif
 
 test-vblank: $(build_dir)/libretro_core_test
 	$<

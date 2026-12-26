@@ -4306,7 +4306,10 @@ void GbaSystem::maybeFlushBeforeBusAccess(uint32_t address,
     // Observable regions: IO, palette/VRAM/OAM (scanline flush), EEPROM and
     // save RAM, RTC GPIO. BIOS/RAM/ROM accesses cannot observe subsystem
     // timing state and do not cut the segment.
-    const bool gpio = address >= 0x080000C4 && address <= 0x080000C9;
+    // RTC GPIO also answers on the 0x0A/0x0C Game Pak mirrors; use the
+    // cartridge predicate so mirror accesses flush like the base window
+    // instead of observing stale subsystem timing (issue #55).
+    const bool gpio = rtc_.handlesAddress(address);
     const bool observable = gpio ||
         (address >= 0x04000000 &&
          (address < 0x08000000 || address >= 0x0D000000));

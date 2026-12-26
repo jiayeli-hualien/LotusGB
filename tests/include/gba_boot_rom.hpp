@@ -8,6 +8,7 @@
 #include <vector>
 
 // Original minimal ARM-mode test cartridge fixture. MIT licensed with LotusGB.
+
 inline std::vector<uint8_t> makeGbaMode3BootRom(uint16_t color = 0x001F) {
     std::vector<uint8_t> rom(0x100, 0);
     const auto put32 = [&rom](size_t offset, uint32_t value) {

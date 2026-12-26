@@ -3,7 +3,7 @@
 `Core Binary Release` builds two libretro cores for macOS arm64, Linux x86-64
 and arm64, Android arm64, Windows x86-64, and Steam Deck (Linux x86-64). Choose a
 `LotusGB-*.zip` for Game Boy or Game Boy Color, or a `LotusGBA-*.zip` for the
-experimental Game Boy Advance core. PRs matching the [platform filters](ci-validation.md)
+Game Boy Advance core. PRs matching the [platform filters](ci-validation.md)
 upload artifacts for five platforms. Check macOS locally with `make verify-macos`.
 Manual release workflow runs upload artifacts for all six platforms.
 Pushing a `core-v*` tag also runs the CI suite on the tagged commit. After the

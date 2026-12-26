@@ -4,7 +4,7 @@
 // version when a
 // build bypasses the Makefiles or has no release version.
 #ifndef LOTUS_CORE_VERSION
-#define LOTUS_CORE_VERSION "0.2.0"
+#define LOTUS_CORE_VERSION "0.3.0"
 #endif
 
 #include <algorithm>
@@ -30,6 +30,8 @@
 
 #include "game_boy_system.hpp"
 #include "callback_exception_boundary.hpp"
+#include "netpacket_protocol.hpp"
+#include "party_block.hpp"
 
 namespace {
 
@@ -67,6 +69,7 @@ LOTUSGB::HardwareModel loadedHardwareModel = LOTUSGB::HardwareModel::Dmg;
 const retro_variable CORE_VARIABLES[] = {
     {"lotusgb_model", "Hardware model (reload content); auto|dmg|cgb"},
     {"lotusgb_netpacket_trace", "Netpacket byte trace (reload content); off|on"},
+    {"lotusgb_party_block", "Pokémon party-phase block acceleration (reload content); on|off"},
     {nullptr, nullptr}
 };
 LOTUSGB::HardwareModel selectHardwareModel(const std::vector<uint8_t> &rom) {
@@ -93,6 +96,28 @@ bool selectNetpacketDebugTrace() {
     logMessage(RETRO_LOG_WARN,
                "Invalid Netpacket byte trace option; using off");
     return false;
+}
+
+enum class PartyBlockMode { On, Off };
+
+PartyBlockMode selectPartyBlockMode() {
+    retro_variable option{"lotusgb_party_block", nullptr};
+    if (!environmentCallback ||
+        !environmentCallback(RETRO_ENVIRONMENT_GET_VARIABLE, &option) ||
+        !option.value)
+        return PartyBlockMode::On;
+    if (std::strcmp(option.value, "off") == 0)
+        return PartyBlockMode::Off;
+    if (std::strcmp(option.value, "on") != 0)
+        logMessage(RETRO_LOG_WARN,
+                   "Invalid party block option; using on");
+    return PartyBlockMode::On;
+}
+
+// Passive detection logging is a debug facility, not a player option.
+bool partyObserveDebugEnabled() {
+    const char *value = std::getenv("LOTUSGB_PARTY_OBSERVE");
+    return value && std::strcmp(value, "1") == 0;
 }
 
 void logMessage(retro_log_level level, const char *message) {
@@ -257,6 +282,7 @@ struct PeerSerialByte {
     uint8_t value = 0xFF;
     bool internalClock = false;
     std::optional<uint8_t> externalOffer;
+    uint16_t offer = 0;
 };
 std::deque<PeerSerialByte> netpacketPeerByteQueue;
 uint32_t netpacketLastReceivedPeerSequence = 0;
@@ -275,6 +301,81 @@ struct NetpacketDiagnostics {
 };
 NetpacketDiagnostics netpacketDiagnostics;
 
+// Party-phase block acceleration state (see party_block.hpp). The
+// detector observes both directions passively; clone generation and
+// outgoing suppression only run for gated cartridges in On mode.
+PartyBlockMode partyBlockMode = PartyBlockMode::On;
+bool partyBlockCartridgeGate = false;
+// 0 = no party pattern group, 1 = Gen 1, 2 = Gen 2.
+int partyGeneration = 0;
+bool partyBlockFailed = false;
+LOTUSGB::PartyBlock::Gen2Detector partyDetector;
+LOTUSGB::PartyBlock::Gen1Detector partyGen1Detector;
+
+bool partyDetectorConfirmed() {
+    return partyGeneration == 1 ? partyGen1Detector.confirmed()
+                                : partyDetector.confirmed();
+}
+bool partyClonePending = false;
+struct PartyClone {
+    std::unique_ptr<GameBoySystem> system;
+    std::vector<uint8_t> collected;
+    std::vector<uint8_t> stream;
+    bool externalPending = false;
+    bool externalRole = false;
+    uint8_t externalValue = 0;
+    uint64_t externalArmCycle = 0;
+    bool internalByteRecorded = false;
+    // Clone incoming feed: a synthetic preamble byte first, then the
+    // clone's own outgoing stream delayed by one byte. Pure mirror
+    // loopback deadlocks the game's ignoring-until-preamble loop when
+    // the segment buffer does not start with the preamble byte: the
+    // sender repeats its first byte until the peer preamble arrives.
+    uint8_t currentOutgoing = 0;
+    uint8_t currentIncoming = 0xFD;
+    bool preambleSeen = false;
+    size_t receivedPreamble = 0;
+    size_t receivedOther = 0;
+    size_t noDataOffers = 0;
+    std::optional<uint8_t> previousOutgoing;
+    bool ready = false;
+    bool battle = false;
+    int generation = 2;
+    uint64_t cyclesStepped = 0;
+};
+std::unique_ptr<PartyClone> partyClone;
+bool partyPhaseActive = false;
+uint32_t partyPhaseId = 0;
+uint32_t partyBlockStartSequence = 0;
+size_t partyAuditOffset = 0;
+size_t partyRemaining = 0;
+uint16_t partyOffer = 0;
+LOTUSGB::PartyBlock::PairedWindow partyWindow;
+uint32_t netpacketExpectedPeerSequence = 1;
+bool peerBlockActive = false;
+uint32_t peerBlockEndSequence = 0;
+uint32_t peerBlockPhaseId = 0;
+// Both-on negotiation: acceleration only runs when both peers have
+// the option on. Each side announces its option state in a hello
+// packet at session start; until the peer hello arrives (or if it
+// says off) no clone is generated and nothing is suppressed.
+bool partyHelloSent = false;
+bool partyPeerHelloReceived = false;
+bool partyPeerEnabled = false;
+// partyHelloSent only records an attempt: the first hello can
+// be lost before the peer is ready (a client sends from start(), when
+// the host may not have run its connected callback yet, and the host
+// drops packets from a client id it has not registered), so the hello
+// is resent periodically until the peer hello arrives, and every
+// received hello is answered with an ack hello. Sequence 0 is a hello,
+// sequence 1 is its ack; acks are never answered, so this cannot loop.
+std::chrono::steady_clock::time_point partyHelloLastSentAt{};
+// Long enough that a hello still in flight over a high-latency relay
+// is not resent needlessly, short enough to recover a lost one before
+// the players reach the trade menu. Wall clock, not poll count: poll
+// cadence is the frontend's business.
+constexpr auto kPartyHelloResendInterval = std::chrono::seconds(2);
+
 uint64_t netpacketSessionElapsedUs() {
     if (netpacketDiagnostics.sessionStarted.time_since_epoch().count() == 0)
         return 0;
@@ -284,15 +385,19 @@ uint64_t netpacketSessionElapsedUs() {
             netpacketDiagnostics.sessionStarted).count());
 }
 
-const char NETPACKET_PROTOCOL_VERSION[] = "LotusGB-serial-stream-v3";
 
-enum class LinkPacketType : uint8_t { ClockRequest = 4, ClockReply = 5 };
+enum class LinkPacketType : uint8_t {
+    ClockRequest = 4,
+    ClockReply = 5,
+    PartyHello = 9
+};
 
 struct LinkBytePacket {
     LinkPacketType type;
     uint32_t sequence;
     uint8_t value;
     std::optional<uint8_t> externalOffer;
+    uint16_t offer = 0;
 };
 
 std::array<uint8_t, 15> encodeLinkPacket(const LinkBytePacket &packet) {
@@ -303,7 +408,8 @@ std::array<uint8_t, 15> encodeLinkPacket(const LinkBytePacket &packet) {
             static_cast<uint8_t>(packet.sequence >> 8),
             static_cast<uint8_t>(packet.sequence), packet.value,
             static_cast<uint8_t>(packet.externalOffer.has_value()),
-            packet.externalOffer.value_or(0), 0, 0};
+            packet.externalOffer.value_or(0), static_cast<uint8_t>(packet.offer >> 8),
+            static_cast<uint8_t>(packet.offer)};
 }
 
 std::optional<LinkBytePacket> decodeLinkPacket(const void *data, size_t size) {
@@ -312,10 +418,12 @@ std::optional<LinkBytePacket> decodeLinkPacket(const void *data, size_t size) {
     const auto *bytes = static_cast<const uint8_t *>(data);
     if (bytes[0] != 'L' || bytes[1] != 'G' || bytes[2] != 'B' ||
         bytes[3] != 'L' || bytes[5] != 0 || bytes[11] > 1 ||
-        (!bytes[11] && bytes[12] != 0) || bytes[13] != 0 || bytes[14] != 0)
+        (!bytes[11] && bytes[12] != 0))
         return std::nullopt;
     const auto type = static_cast<LinkPacketType>(bytes[4]);
-    if (type != LinkPacketType::ClockRequest && type != LinkPacketType::ClockReply)
+    if (type != LinkPacketType::ClockRequest &&
+        type != LinkPacketType::ClockReply &&
+        type != LinkPacketType::PartyHello)
         return std::nullopt;
     if (type == LinkPacketType::ClockReply && bytes[11])
         return std::nullopt;
@@ -323,7 +431,8 @@ std::optional<LinkBytePacket> decodeLinkPacket(const void *data, size_t size) {
                               (static_cast<uint32_t>(bytes[7]) << 16) |
                               (static_cast<uint32_t>(bytes[8]) << 8) | bytes[9];
     return LinkBytePacket{type, sequence, bytes[10],
-                          bytes[11] ? std::optional<uint8_t>{bytes[12]} : std::nullopt};
+                          bytes[11] ? std::optional<uint8_t>{bytes[12]} : std::nullopt,
+                          static_cast<uint16_t>((bytes[13] << 8) | bytes[14])};
 }
 
 void sendLinkPacket(const LinkBytePacket &packet) {
@@ -332,6 +441,336 @@ void sendLinkPacket(const LinkBytePacket &packet) {
     const auto bytes = encodeLinkPacket(packet);
     netpacketSend(RETRO_NETPACKET_RELIABLE | RETRO_NETPACKET_FLUSH_HINT,
                   bytes.data(), bytes.size(), RETRO_NETPACKET_BROADCAST);
+}
+
+void finishLocalNetworkTransfer();
+
+bool partyAccelerationEnabled() {
+    return partyBlockMode == PartyBlockMode::On &&
+           partyPeerHelloReceived && partyPeerEnabled;
+}
+
+void sendPartyHello(bool ack) {
+    partyHelloSent = true;
+    partyHelloLastSentAt = std::chrono::steady_clock::now();
+    sendLinkPacket({LinkPacketType::PartyHello, ack ? 1u : 0u,
+                    static_cast<uint8_t>(
+                        partyBlockMode == PartyBlockMode::On &&
+                        partyBlockCartridgeGate ? 1 : 0),
+                    std::nullopt});
+}
+
+void maybeSendPartyHello() {
+    if (partyHelloSent || !netpacketSend || !netpacketConnected)
+        return;
+    sendPartyHello(false);
+}
+
+void resetPartyBlockPhase() {
+    partyDetector.reset();
+    partyGen1Detector.reset();
+    partyClonePending = false;
+    partyClone.reset();
+    partyPhaseActive = false;
+    partyWindow = {};
+    partyOffer = 0;
+    partyRemaining = 0;
+    partyAuditOffset = 0;
+}
+
+void failPartyBlock(const char *reason) {
+    // Before suppression starts, failure simply disables acceleration
+    // and the byte stream continues. After suppression, the peer is
+    // waiting for a block that will never arrive: treat it as a pulled
+    // link cable and let the game see the disconnect.
+    char message[256];
+    std::snprintf(message, sizeof(message),
+                  "Party block acceleration failed: %s", reason);
+    logMessage(RETRO_LOG_WARN, message);
+    partyBlockFailed = true;
+    const bool wasSuppressing = partyPhaseActive;
+    resetPartyBlockPhase();
+    if (wasSuppressing) {
+        peerBlockActive = false;
+        netpacketPeerByteQueue.clear();
+        netpacketFailed = true;
+        if (netpacketLocalTransferActive && emulatorSystem &&
+            emulatorSystem->getSerialBitsTransferred() == 0)
+            emulatorSystem->completeSerialNetworkByte(0xFF);
+        finishLocalNetworkTransfer();
+    }
+}
+
+void sendPartyBlock() {
+    LOTUSGB::PartyBlock::BlockPacket block;
+    block.phaseId = partyPhaseId;
+    block.startSequence = partyBlockStartSequence;
+    const auto first = partyClone->stream.begin() + partyAuditOffset;
+    block.payload.assign(first, first + partyRemaining);
+    const auto bytes = LOTUSGB::PartyBlock::encodeBlockPacket(block);
+    netpacketSend(RETRO_NETPACKET_RELIABLE | RETRO_NETPACKET_FLUSH_HINT,
+                  bytes.data(), bytes.size(), RETRO_NETPACKET_BROADCAST);
+
+    char message[192];
+    std::snprintf(message, sizeof(message),
+                  "Party block sent: phase=%u start_sequence=%u bytes=%zu",
+                  partyPhaseId, partyBlockStartSequence,
+                  block.payload.size());
+    logMessage(RETRO_LOG_INFO, message);
+}
+
+void createPartyClone() {
+    partyClonePending = false;
+    if (!emulatorSystem || partyClone || partyBlockFailed)
+        return;
+    try {
+        auto clone = std::make_unique<PartyClone>();
+        const auto copyStorage =
+            [](const std::shared_ptr<std::vector<uint8_t>> &storage) {
+                return storage
+                           ? std::make_shared<std::vector<uint8_t>>(*storage)
+                           : nullptr;
+            };
+        clone->system = std::make_unique<GameBoySystem>(
+            loadedRom, loadedHardwareModel,
+            copyStorage(emulatorSystem->getSaveRamStorage()),
+            copyStorage(emulatorSystem->getRtcStorage()), loadedBootRom);
+        const auto snapshot = emulatorSystem->saveState();
+        clone->system->loadState(snapshot.data(), snapshot.size());
+        PartyClone *raw = clone.get();
+        if (partyGeneration == 1) {
+            // The Gen 1 snapshot follows the first paired preamble.
+            // Preserve the observed local prefix for canonicalization.
+            raw->collected = partyWindow.prefix;
+            raw->preambleSeen = true;
+            raw->previousOutgoing = LOTUSGB::PartyBlock::kPreambleByte;
+        }
+        // Mirror loopback: the clone receives its own outgoing byte.
+        // Its received buffers therefore hold its own party data, which
+        // passes the game's own validation, while the outgoing stream
+        // is exactly what the main machine will produce. Clone audio,
+        // video, rumble and save writes are discarded with the clone.
+        raw->system->setSerialClockCallback([raw](bool) {
+            const unsigned bits = raw->system->getSerialBitsTransferred();
+            if (bits == 0 && !raw->internalByteRecorded) {
+                raw->currentOutgoing = raw->system->getSerialData();
+                if (raw->currentOutgoing == 0xFE)
+                    ++raw->noDataOffers;
+                if (raw->currentOutgoing != 0xFE)
+                    raw->collected.push_back(raw->currentOutgoing);
+                raw->internalByteRecorded = true;
+                if (raw->currentOutgoing ==
+                    LOTUSGB::PartyBlock::kPreambleByte)
+                    raw->preambleSeen = true;
+                // Before the bulk phase, pure-mirror the outgoing
+                // byte: sync actions (0x75/0x76) satisfy the clone's
+                // wait-for-peer-action loop, and the 0xFE no-data
+                // default is tolerated by the game exactly as a real
+                // peer's would be. Feeding preamble bytes here poisons
+                // the action check (wrong high nybble) and the clone
+                // never leaves the sync phase. Once the clone itself
+                // sends the preamble, delayed-mirror its stream.
+                raw->currentIncoming =
+                    raw->preambleSeen
+                        ? raw->previousOutgoing.value_or(
+                              LOTUSGB::PartyBlock::kPreambleByte)
+                        : raw->currentOutgoing;
+            }
+            const bool incomingBit =
+                bits < 8 && (raw->currentIncoming & (0x80 >> bits)) != 0;
+            if (bits == 7) {
+                raw->internalByteRecorded = false;
+                raw->previousOutgoing = raw->currentOutgoing;
+                const uint8_t received = static_cast<uint8_t>(
+                    (raw->system->getSerialData() << 1) |
+                    (incomingBit ? 1 : 0));
+                if (received == LOTUSGB::PartyBlock::kPreambleByte)
+                    ++raw->receivedPreamble;
+                else
+                    ++raw->receivedOther;
+            }
+            return std::optional<bool>(incomingBit);
+        });
+        // Link clock ownership is negotiated by the games independently
+        // of the frontend host ID. Use the last sync transfer.
+        raw->externalRole = !netpacketLocalInternalClock;
+        raw->system->setSerialExternalArmCallback([raw] {
+            // The internal-clock side also arms external briefly during
+            // role arbitration and offers the no-data sentinel; those
+            // offers must not be completed or collected.
+            if (!raw->externalRole)
+                return;
+            raw->externalValue = raw->system->getSerialData();
+            raw->externalPending = true;
+            raw->externalArmCycle = raw->cyclesStepped;
+        });
+        for (const auto button :
+             {JoypadButton::Up, JoypadButton::Down, JoypadButton::Left,
+              JoypadButton::Right, JoypadButton::A, JoypadButton::B,
+              JoypadButton::Select, JoypadButton::Start})
+            raw->system->setButtonState(button, false);
+        if (raw->externalRole &&
+            (raw->system->getSerialControl() & 0x81) == 0x80) {
+            raw->externalValue = raw->system->getSerialData();
+            raw->externalPending = true;
+        }
+        clone->battle = partyDetector.mode() ==
+                        LOTUSGB::PartyBlock::Gen2Detector::Mode::Battle;
+        clone->generation = partyGeneration;
+        partyClone = std::move(clone);
+        logMessage(RETRO_LOG_INFO, "Party clone created from local state");
+    } catch (const std::exception &error) {
+        failPartyBlock(error.what());
+    } catch (...) {
+        failPartyBlock("unknown clone creation error");
+    }
+}
+
+void stepPartyClone() {
+    if (!partyClone || partyClone->ready)
+        return;
+    PartyClone *clone = partyClone.get();
+    const auto deadline =
+        std::chrono::steady_clock::now() + std::chrono::milliseconds(8);
+    try {
+        while (std::chrono::steady_clock::now() < deadline) {
+            for (unsigned i = 0; i < 4096; ++i) {
+                const auto step = clone->system->stepOneCycle();
+                clone->cyclesStepped +=
+                    clone->system->baseClocksPerMCycle();
+                if (!step.success) {
+                    failPartyBlock("clone CPU failed");
+                    return;
+                }
+                if (clone->externalPending &&
+                    (clone->system->getSerialControl() & 0x81) != 0x80) {
+                    // The game armed external clock briefly and then
+                    // switched to internal clock (role arbitration);
+                    // the internal callback owns this transfer.
+                    clone->externalPending = false;
+                }
+                // Pace external completions like a real internal-clock
+                // peer (one byte per 4096 T-cycles at 8192 Hz).
+                // Completing the instant the game arms external clock
+                // chains serial interrupts back to back: the ISR
+                // re-arms with the 0xFE no-data default before the
+                // main loop can queue the next data byte, so the
+                // clone offers 0xFE forever and never progresses.
+                if (clone->externalPending &&
+                    clone->cyclesStepped - clone->externalArmCycle >=
+                        4096) {
+                    if (clone->externalValue ==
+                        LOTUSGB::PartyBlock::kPreambleByte)
+                        clone->preambleSeen = true;
+                    // Pure-mirror before the bulk phase, delayed
+                    // mirror after it (see the internal-clock feed).
+                    const uint8_t incoming =
+                        clone->preambleSeen
+                            ? clone->previousOutgoing.value_or(
+                                  LOTUSGB::PartyBlock::kPreambleByte)
+                            : clone->externalValue;
+                    // Completion can fail when the snapshot caught a
+                    // transfer mid-byte; keep the offer pending and
+                    // retry instead of collecting duplicates.
+                    if (clone->system->completeSerialNetworkByte(
+                            incoming)) {
+                        clone->externalPending = false;
+                        if (incoming == LOTUSGB::PartyBlock::kPreambleByte)
+                            ++clone->receivedPreamble;
+                        else
+                            ++clone->receivedOther;
+                        // 0xFE is the no-data sentinel offered while
+                        // waiting for the peer segment; it is not part
+                        // of the outgoing stream.
+                        if (clone->externalValue == 0xFE)
+                            ++clone->noDataOffers;
+                        if (clone->externalValue != 0xFE) {
+                            clone->collected.push_back(
+                                clone->externalValue);
+                            clone->previousOutgoing =
+                                clone->externalValue;
+                        }
+                    }
+                }
+            }
+            clone->system->takeAudioSamples();
+            if (auto canonical =
+                    LOTUSGB::PartyBlock::canonicalizeCloneStream(
+                        clone->collected,
+                        clone->generation == 1
+                            ? LOTUSGB::PartyBlock::gen1Segments()
+                            : clone->battle
+                                  ? LOTUSGB::PartyBlock::gen2BattleSegments()
+                                  : LOTUSGB::PartyBlock::gen2TradeSegments())) {
+                clone->stream = *canonical;
+                clone->ready = true;
+                char message[192];
+                std::snprintf(message, sizeof(message),
+                              "Party clone stream ready and validated: "
+                              "collected=%zu cycles=%llu",
+                              clone->collected.size(),
+                              static_cast<unsigned long long>(
+                                  clone->cyclesStepped));
+                logMessage(RETRO_LOG_INFO, message);
+                return;
+            }
+            if (clone->collected.size() > 8192 ||
+                clone->noDataOffers > 30000 ||
+                clone->cyclesStepped >
+                    20000ull * GameBoySystem::DMG_FRAME_T_CYCLES) {
+                size_t sync5 = 0, sync6 = 0, preamble = 0, zero = 0,
+                       action = 0, ff = 0, fe = 0, space = 0, room = 0, other = 0;
+                for (uint8_t value : clone->collected) {
+                    if (value == 0x75)
+                        ++sync5;
+                    else if (value == 0x76)
+                        ++sync6;
+                    else if (value == 0xFD)
+                        ++preamble;
+                    else if (value == 0x00)
+                        ++zero;
+                    else if (value >= 0x70 && value <= 0x7F)
+                        ++action;
+                    else if (value == 0xFF)
+                        ++ff;
+                    else if (value == 0xFE)
+                        ++fe;
+                    else if (value == 0x20)
+                        ++space;
+                    else if (value >= 0xD0 && value <= 0xDF)
+                        ++room;
+                    else
+                        ++other;
+                }
+                char message[512];
+                auto regs = clone->system->getCpuRegisters();
+                std::snprintf(message, sizeof(message),
+                              "Party clone produced no stream: "
+                              "external=%d pc=%04X sc=%02X sb=%02X nodata=%zu "
+                              "collected=%zu cycles=%llu sync75=%zu "
+                              "sync76=%zu preamble=%zu zero=%zu action=%zu ff=%zu fe=%zu space=%zu room=%zu other=%zu recv_preamble=%zu recv_other=%zu",
+                              clone->externalRole ? 1 : 0,
+                              static_cast<unsigned>(regs.getRefPC()),
+                              clone->system->getSerialControl(),
+                              clone->system->getSerialData(),
+                              clone->noDataOffers,
+                              clone->collected.size(),
+                              static_cast<unsigned long long>(
+                                  clone->cyclesStepped),
+                              sync5, sync6, preamble, zero, action, ff, fe, space,
+                              room, other,
+                              clone->receivedPreamble,
+                              clone->receivedOther);
+                logMessage(RETRO_LOG_WARN, message);
+                failPartyBlock("clone did not produce a party stream");
+                return;
+            }
+        }
+    } catch (const std::exception &error) {
+        failPartyBlock(error.what());
+    } catch (...) {
+        failPartyBlock("unknown clone stepping error");
+    }
 }
 
 void logNetpacketDiagnostics(const char *event) {
@@ -433,12 +872,53 @@ void markPendingNetworkByteTimedOut() {
 void publishLocalNetworkByte() {
     if (!netpacketLocalTransferActive || netpacketLocalByteSent)
         return;
+    const uint8_t outgoing = netpacketLocalOutgoingByte;
+    const bool phaseStart =
+        partyGeneration == 1
+            ? partyGen1Detector.observeOutgoing(outgoing)
+            : partyDetector.observeOutgoing(outgoing);
+    // Snapshot once the sync pattern is confirmed both ways. Taking
+    // the clone at sync-candidate time leaves it to replay the whole
+    // action/ack exchange, where it stalls offering the no-data
+    // sentinel; after confirmation only the ack/clock-sync tail and
+    // the bulk segments remain.
+    if (partyGeneration != 1 && partyDetectorConfirmed() &&
+        partyAccelerationEnabled() && partyBlockCartridgeGate &&
+        !partyBlockFailed && !partyClone && !partyPhaseActive)
+        partyClonePending = true;
+    if (phaseStart && partyGeneration != 0 &&
+        partyObserveDebugEnabled())
+        logMessage(RETRO_LOG_INFO,
+                   "Party phase pattern detected (observe mode)");
+    const bool done = partyGeneration == 1
+        ? partyGen1Detector.state() == LOTUSGB::PartyBlock::Gen1Detector::State::Done
+        : partyDetector.state() == LOTUSGB::PartyBlock::Gen2Detector::State::Done;
+    if (done && !partyPhaseActive)
+        resetPartyBlockPhase();
+    partyOffer = 0;
+    if (partyPhaseActive) {
+        // Advance the audit cursor only after a successful byte pair.
+        if (outgoing != partyClone->stream[partyAuditOffset]) {
+            failPartyBlock("outgoing byte differs from predicted segment");
+            return;
+        }
+        netpacketLocalByteSent = true;
+        return;
+    }
+    if (partyClone && partyClone->ready && partyDetectorConfirmed() &&
+        partyAccelerationEnabled()) {
+        using namespace LOTUSGB::PartyBlock;
+        const auto &layout = partyGeneration == 1 ? gen1Segments() :
+            partyClone->battle ? gen2BattleSegments() : gen2TradeSegments();
+        partyOffer = static_cast<uint16_t>(partyWindow.offer(
+            partyClone->stream, layout, outgoing, partyAuditOffset));
+    }
     netpacketLocalByteSent = true;
     ++netpacketDiagnostics.bytesSent;
     sendLinkPacket({netpacketLocalInternalClock ? LinkPacketType::ClockRequest
                                               : LinkPacketType::ClockReply,
                     netpacketLocalTransferSequence,
-                    netpacketLocalOutgoingByte, netpacketLocalTransferOffer});
+                    netpacketLocalOutgoingByte, netpacketLocalTransferOffer, partyOffer});
 }
 
 bool completeLocalNetworkTransferFromQueue() {
@@ -457,11 +937,11 @@ bool completeLocalNetworkTransferFromQueue() {
 
     while (!netpacketPeerByteQueue.empty() &&
            netpacketPeerByteQueue.front().sequence <
-               netpacketLocalTransferSequence) {
+               netpacketExpectedPeerSequence) {
         char message[192];
         std::snprintf(message, sizeof(message),
-                      "Dropping stale peer byte: local_sequence=%u peer_sequence=%u",
-                      netpacketLocalTransferSequence,
+                      "Dropping stale peer byte: expected_sequence=%u peer_sequence=%u",
+                      netpacketExpectedPeerSequence,
                       netpacketPeerByteQueue.front().sequence);
         logMessage(RETRO_LOG_WARN, message);
         ++netpacketDiagnostics.sequenceErrors;
@@ -469,7 +949,7 @@ bool completeLocalNetworkTransferFromQueue() {
     }
     if (netpacketPeerByteQueue.empty() ||
         netpacketPeerByteQueue.front().sequence !=
-            netpacketLocalTransferSequence)
+            netpacketExpectedPeerSequence)
         return false;
 
     const PeerSerialByte peerByte = netpacketPeerByteQueue.front();
@@ -491,6 +971,58 @@ bool completeLocalNetworkTransferFromQueue() {
                              netpacketLocalTransferSequence,
                              RETRO_LOG_INFO);
     netpacketPeerByteQueue.pop_front();
+    ++netpacketExpectedPeerSequence;
+    if (peerBlockActive &&
+        netpacketExpectedPeerSequence > peerBlockEndSequence)
+        peerBlockActive = false;
+    if (partyGeneration == 1)
+        partyGen1Detector.observeIncoming(incoming);
+    else
+        partyDetector.observeIncoming(incoming);
+    // Snapshot once the sync pattern is confirmed both ways. Taking
+    // the clone at sync-candidate time leaves it to replay the whole
+    // action/ack exchange, where it stalls offering the no-data
+    // sentinel; after confirmation only the ack/clock-sync tail and
+    // the bulk segments remain.
+    if (partyGeneration != 1 && partyDetectorConfirmed() &&
+        partyAccelerationEnabled() && partyBlockCartridgeGate &&
+        !partyBlockFailed && !partyClone && !partyPhaseActive)
+        partyClonePending = true;
+    bool startBlock = false;
+    if (partyPhaseActive) {
+        ++partyAuditOffset;
+        if (--partyRemaining == 0) {
+            partyPhaseActive = false;
+            const size_t last = partyGeneration == 1 || partyClone->battle ? 3 : 4;
+            if (partyWindow.segment == last)
+                resetPartyBlockPhase();
+            logMessage(RETRO_LOG_INFO, "Party segment audited; resuming byte stream");
+        }
+    } else if ((partyDetectorConfirmed() ||
+                (partyGeneration == 1 &&
+                 partyGen1Detector.candidate())) &&
+               partyAccelerationEnabled() && partyBlockCartridgeGate &&
+               !partyBlockFailed) {
+        partyWindow.observe(outgoing, incoming);
+        // Gen 1 also exchanges 0x60 on room entry, and its sync runs
+        // are asymmetric when one player confirms earlier. A sync
+        // candidate therefore only arms the window; the first paired
+        // seed preamble confirms the phase and schedules the clone on
+        // that same pair, before the seed segment can be missed.
+        if (partyGeneration == 1 && partyWindow.seedStarted() &&
+            !partyClone &&
+            (partyGen1Detector.confirmPairedPreamble() ||
+             partyGen1Detector.confirmed()))
+            partyClonePending = true;
+        if (partyDetectorConfirmed() && partyOffer && peerByte.offer) {
+            partyWindow.consumed = true;
+            partyRemaining = std::min(partyOffer, peerByte.offer);
+            partyBlockStartSequence = netpacketLocalTransferSequence + 1;
+            ++partyPhaseId;
+            partyPhaseActive = true;
+            startBlock = true;
+        }
+    }
     ++netpacketDiagnostics.bytesPaired;
     const uint64_t waitUs = static_cast<uint64_t>(
         std::chrono::duration_cast<std::chrono::microseconds>(
@@ -527,6 +1059,8 @@ bool completeLocalNetworkTransferFromQueue() {
         logNetpacketDiagnostics("serial byte progress");
     }
     finishLocalNetworkTransfer();
+    if (startBlock)
+        sendPartyBlock();
     return true;
 }
 
@@ -537,7 +1071,8 @@ bool pairAvailableNetworkByte() {
         (emulatorSystem->getSerialControl() & 0x81) == 0x80 &&
         !netpacketPeerByteQueue.empty() &&
         netpacketPeerByteQueue.front().internalClock &&
-        netpacketPeerByteQueue.front().sequence == netpacketSequence + 1) {
+        netpacketPeerByteQueue.front().sequence ==
+            netpacketExpectedPeerSequence) {
         beginLocalNetworkTransfer(false);
         publishLocalNetworkByte();
     }
@@ -611,14 +1146,26 @@ void netpacketStart(uint16_t clientId, retro_netpacket_send_t send,
     netpacketPeerByteQueue.clear();
     netpacketLastReceivedPeerSequence = 0;
     netpacketHasReceivedPeerSequence = false;
+    netpacketExpectedPeerSequence = 1;
+    peerBlockActive = false;
+    peerBlockEndSequence = 0;
+    peerBlockPhaseId = 0;
+    partyPhaseId = 0;
+    partyBlockFailed = false;
+    partyHelloSent = false;
+    partyPeerHelloReceived = false;
+    partyPeerEnabled = false;
+    partyHelloLastSentAt = {};
+    resetPartyBlockPhase();
     netpacketDiagnostics = {};
     netpacketDiagnostics.sessionStarted = std::chrono::steady_clock::now();
     char startMessage[160];
     std::snprintf(startMessage, sizeof(startMessage),
                   "RetroArch serial Netpacket started as %s; protocol=%s",
                   clientId == 0 ? "host" : "client",
-                  NETPACKET_PROTOCOL_VERSION);
+                  LOTUSGB_NETPACKET_PROTOCOL_VERSION);
     logMessage(RETRO_LOG_INFO, startMessage);
+    maybeSendPartyHello();
 }
 
 void netpacketStop() {
@@ -634,12 +1181,18 @@ void netpacketStop() {
     netpacketPeerByteTimedOut = false;
     netpacketPeerByteQueue.clear();
     netpacketDiagnostics.pendingSequence = 0;
+    peerBlockActive = false;
+    resetPartyBlockPhase();
 }
 
 void netpacketPoll() {
     if (!netpacketStarted || !netpacketSend || !netpacketPollReceive)
         return;
     try {
+        if (netpacketConnected && !partyPeerHelloReceived &&
+            std::chrono::steady_clock::now() - partyHelloLastSentAt >=
+                kPartyHelloResendInterval)
+            sendPartyHello(false);
         if (netpacketLocalTransferActive && emulatorSystem &&
             !(emulatorSystem->getSerialControl() & 0x80))
             finishLocalNetworkTransfer();
@@ -652,15 +1205,98 @@ void netpacketPoll() {
 }
 
 void netpacketReceive(const void *data, size_t size, uint16_t clientId) {
-    const auto packet = decodeLinkPacket(data, size);
-    if (!packet || !netpacketStarted ||
+    if (!netpacketStarted ||
         (netpacketHost ? clientId != netpacketPeerId : clientId != 0))
         return;
+    // Party block packet (protocol v5): queue the whole guest stream.
+    // One outstanding block per phase bounds the queue; bytes already
+    // paired are never replaced.
+    if (const auto block =
+            LOTUSGB::PartyBlock::decodeBlockPacket(data, size)) {
+        try {
+            const uint32_t endSequence =
+                block->startSequence +
+                static_cast<uint32_t>(block->payload.size()) - 1;
+            if (peerBlockActive && block->phaseId == peerBlockPhaseId &&
+                endSequence <= peerBlockEndSequence) {
+                ++netpacketDiagnostics.duplicatePeerBytes;
+                return;
+            }
+            if (!partyPhaseActive || block->phaseId != partyPhaseId ||
+                block->startSequence != netpacketExpectedPeerSequence ||
+                block->payload.size() != partyRemaining) {
+                failPartyBlock("unexpected block range");
+                return;
+            }
+            if (netpacketPeerByteQueue.size() + block->payload.size() >
+                LOTUSGB::PartyBlock::kMaxBlockBytes + 64) {
+                netpacketFailed = true;
+                logMessage(RETRO_LOG_ERROR,
+                           "Peer block queue exceeded its safety limit");
+                return;
+            }
+            for (size_t i = 0; i < block->payload.size(); ++i) {
+                const uint32_t sequence =
+                    block->startSequence + static_cast<uint32_t>(i);
+                if (sequence < netpacketExpectedPeerSequence)
+                    continue;
+                netpacketPeerByteQueue.push_back(
+                    {sequence, block->payload[i], true, std::nullopt});
+            }
+            peerBlockActive = true;
+            peerBlockPhaseId = block->phaseId;
+            peerBlockEndSequence = endSequence;
+            netpacketHasReceivedPeerSequence = true;
+            netpacketLastReceivedPeerSequence =
+                std::max(netpacketLastReceivedPeerSequence, endSequence);
+            netpacketDiagnostics.peerBytesReceived += block->payload.size();
+            char message[192];
+            std::snprintf(message, sizeof(message),
+                          "Party block received: phase=%u start_sequence=%u bytes=%zu",
+                          block->phaseId, block->startSequence,
+                          block->payload.size());
+            logMessage(RETRO_LOG_INFO, message);
+            pairAvailableNetworkByte();
+        } catch (...) {
+            netpacketFailed = true;
+            logMessage(RETRO_LOG_ERROR,
+                       "Failed to process a party block packet");
+        }
+        return;
+    }
+    const auto packet = decodeLinkPacket(data, size);
+    if (!packet) {
+        if (partyPhaseActive)
+            failPartyBlock("invalid packet during negotiated block");
+        return;
+    }
+    if (packet->type == LinkPacketType::PartyHello) {
+        const bool ack = packet->sequence != 0;
+        const bool enabled = packet->value != 0;
+        if (!partyPeerHelloReceived || enabled != partyPeerEnabled) {
+            partyPeerHelloReceived = true;
+            partyPeerEnabled = enabled;
+            logMessage(RETRO_LOG_INFO,
+                       partyPeerEnabled
+                           ? "Peer party block acceleration is on"
+                           : "Peer party block acceleration is off; "
+                             "keeping the byte stream");
+            if (!partyPeerEnabled && !partyPhaseActive)
+                resetPartyBlockPhase();
+        }
+        // Always answer a hello with an ack, even if we already sent
+        // our hello: that first attempt may have been lost before the
+        // peer was ready, and the peer resends until it hears from us.
+        // Acks are not answered, so duplicate hellos stay idempotent.
+        if (!ack && netpacketSend && netpacketConnected)
+            sendPartyHello(true);
+        return;
+    }
 
     try {
         ++netpacketDiagnostics.peerBytesReceived;
         if (netpacketHasReceivedPeerSequence &&
-            packet->sequence == netpacketLastReceivedPeerSequence) {
+            packet->sequence <= netpacketLastReceivedPeerSequence) {
             ++netpacketDiagnostics.duplicatePeerBytes;
             return;
         }
@@ -685,13 +1321,14 @@ void netpacketReceive(const void *data, size_t size, uint16_t clientId) {
         netpacketHasReceivedPeerSequence = true;
         netpacketLastReceivedPeerSequence = packet->sequence;
         if (packet->type == LinkPacketType::ClockReply &&
-            (!netpacketLocalTransferActive || !netpacketLocalInternalClock ||
-             packet->sequence != netpacketLocalTransferSequence)) {
+            (!netpacketLocalTransferActive || !netpacketLocalInternalClock)) {
             ++netpacketDiagnostics.sequenceErrors;
+            if (packet->sequence == netpacketExpectedPeerSequence)
+                ++netpacketExpectedPeerSequence;
             logMessage(RETRO_LOG_WARN, "Ignoring a serial clock reply without a matching local request");
             return;
         }
-        if (netpacketPeerByteQueue.size() >= 16) {
+        if (!peerBlockActive && netpacketPeerByteQueue.size() >= 16) {
             netpacketFailed = true;
             logMessage(RETRO_LOG_ERROR,
                        "Peer serial byte queue exceeded its safety limit");
@@ -699,17 +1336,17 @@ void netpacketReceive(const void *data, size_t size, uint16_t clientId) {
         }
         netpacketPeerByteQueue.push_back(
             {packet->sequence, packet->value,
-             packet->type == LinkPacketType::ClockRequest, packet->externalOffer});
+             packet->type == LinkPacketType::ClockRequest, packet->externalOffer, packet->offer});
 
         const bool paired = pairAvailableNetworkByte();
         if (!paired && netpacketLocalTransferActive &&
             !netpacketPeerByteQueue.empty() &&
             netpacketPeerByteQueue.front().sequence >
-                netpacketLocalTransferSequence) {
+                netpacketExpectedPeerSequence) {
             char message[192];
             std::snprintf(message, sizeof(message),
-                          "Peer byte stream is ahead: local_sequence=%u peer_sequence=%u",
-                          netpacketLocalTransferSequence,
+                          "Peer byte stream is ahead: expected_sequence=%u peer_sequence=%u",
+                          netpacketExpectedPeerSequence,
                           netpacketPeerByteQueue.front().sequence);
             logMessage(RETRO_LOG_WARN, message);
         }
@@ -745,6 +1382,7 @@ bool netpacketConnectedClient(uint16_t clientId) {
     }
     netpacketPeerId = clientId;
     netpacketConnected = true;
+    maybeSendPartyHello();
     char message[144];
     std::snprintf(message, sizeof(message),
                   "RetroArch serial link peer connected: session_us=%llu",
@@ -763,13 +1401,15 @@ void netpacketDisconnectedClient(uint16_t clientId) {
             emulatorSystem->completeSerialNetworkByte(0xFF);
         finishLocalNetworkTransfer();
         netpacketPeerByteQueue.clear();
+        peerBlockActive = false;
+        resetPartyBlockPhase();
     }
 }
 
 const retro_netpacket_callback NETPACKET_CALLBACKS = {
     netpacketStart, netpacketReceive, netpacketStop, netpacketPoll,
     netpacketConnectedClient, netpacketDisconnectedClient,
-    NETPACKET_PROTOCOL_VERSION};
+    LOTUSGB_NETPACKET_PROTOCOL_VERSION};
 
 constexpr unsigned LINK_SUBSYSTEM = 0x100;
 constexpr unsigned LINK_SRAM[] = {0x100, 0x102};
@@ -1110,6 +1750,33 @@ void submitAudio() {
     }
 }
 
+// While a peer party block is queued, digest it faster than real time:
+// step extra guest frames per frontend frame, discarding intermediate
+// audio. Presentation resumes at normal speed once the queue drains,
+// which is the recovery point after the party phase.
+void fastForwardPartyDigestion() {
+    if (!emulatorSystem || linkPeer || !peerBlockActive ||
+        netpacketPeerByteQueue.empty())
+        return;
+    const auto deadline =
+        std::chrono::steady_clock::now() + std::chrono::milliseconds(6);
+    while (peerBlockActive && !netpacketPeerByteQueue.empty() &&
+           std::chrono::steady_clock::now() < deadline) {
+        // External-clock transfers normally advance from frontend polls.
+        // Drain queued clocks here too, once per emulated presentation.
+        pairAvailableNetworkByte();
+        if (!peerBlockActive || netpacketFailed)
+            break;
+        const auto step = emulatorSystem->stepForPresentation();
+        if (step.reason == LOTUSGB::PresentationReason::CpuFailure) {
+            emulationFaulted = true;
+            return;
+        }
+        if (peerBlockActive && !netpacketPeerByteQueue.empty())
+            emulatorSystem->takeAudioSamples();
+    }
+}
+
 } // namespace
 
 extern "C" {
@@ -1202,6 +1869,7 @@ void retro_deinit(void) {
     emulatorSystem.reset();
     publishWorkRamMap();
     clearLink();
+    resetPartyBlockPhase();
     loadedRom.clear();
     loadedBootRom.clear();
     loadedCartridgeHasMbc7 = false;
@@ -1289,6 +1957,8 @@ void retro_run(void) {
         emulationFaulted,
         [] {
             pollInput();
+            if (partyClonePending && !linkPeer)
+                createPartyClone();
             if (linkPeer) {
                 stepLinkFrame();
                 renderFrame();
@@ -1329,6 +1999,8 @@ void retro_run(void) {
             } else {
                 frameProblemReported = false;
             }
+            stepPartyClone();
+            fastForwardPartyDigestion();
             renderFrame();
             submitAudio();
         },
@@ -1455,6 +2127,18 @@ static bool loadContent(const retro_game_info *game, const retro_game_info *seco
                        "No frontend accelerometer available; MBC7 starts at neutral sensor values");
         loadedHardwareModel = model;
         netpacketDebugTraceEnabled = !secondGame && selectNetpacketDebugTrace();
+        partyBlockMode = selectPartyBlockMode();
+        partyGeneration =
+            secondGame ? 0
+                       : LOTUSGB::PartyBlock::isGen1Cartridge(rom) ? 1
+                       : LOTUSGB::PartyBlock::isGen2Cartridge(rom) ? 2
+                                                                   : 0;
+        partyBlockCartridgeGate =
+            !secondGame &&
+            (LOTUSGB::PartyBlock::isGen2Cartridge(rom) ||
+             LOTUSGB::PartyBlock::isGen1Cartridge(rom));
+        partyBlockFailed = false;
+        resetPartyBlockPhase();
         loadedRom = std::move(rom);
         loadedBootRom = std::move(bootRom);
         emulatorSystem = std::move(newSystem);
@@ -1499,6 +2183,7 @@ void retro_unload_game(void) {
     emulatorSystem.reset();
     publishWorkRamMap();
     clearLink();
+    resetPartyBlockPhase();
     loadedRom.clear();
     loadedBootRom.clear();
     loadedCartridgeHasMbc7 = false;

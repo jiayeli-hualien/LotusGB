@@ -2912,6 +2912,37 @@ void runPongGameplayAndCheck() {
     retro_unload_game();
 }
 
+void runInvalidContentCheck() {
+    biosStartupMode = "Skip BIOS";
+    const auto rom = makeGbaMode3BootRom();
+    const auto tryLoad = [&rom](const char *path) {
+        const retro_game_info game{path, rom.data(), rom.size(), nullptr};
+        const bool loaded = retro_load_game(&game);
+        if (loaded)
+            retro_unload_game();
+        return loaded;
+    };
+    // Extension only (#58): .gba loads, .gb/.gbc are rejected with a
+    // pointer to the LotusGB core, and no filename falls back to the
+    // size check. Case and directories must not matter. The file
+    // header is deliberately not checked: homebrew headers are often
+    // non-compliant (zeroed logo, bad complement), and rejecting them
+    // would break legitimate homebrew for no benefit.
+    assert(tryLoad("probe.gba"));
+    assert(tryLoad("probe.GBA"));
+    assert(!tryLoad("probe.gb"));
+    assert(!tryLoad("probe.gbc"));
+    assert(!tryLoad("probe.GBC"));
+    assert(!tryLoad("/roms/game.gbc"));
+    assert(tryLoad(nullptr));
+    assert(tryLoad(""));
+    assert(tryLoad("probe"));
+    assert(tryLoad("/roms.gbc/probe"));
+    // Size gate still applies without a filename.
+    const retro_game_info tiny{nullptr, rom.data(), 0x10, nullptr};
+    assert(!retro_load_game(&tiny));
+}
+
 void runWideMemoryReadChecks() {
     // An odd-sized ROM forces the last halfword and word to wrap bytewise.
     std::vector<uint8_t> rom(0x103);
@@ -2969,6 +3000,7 @@ void runWideMemoryReadChecks() {
 } // namespace
 
 int main() {
+    runInvalidContentCheck();
     runWideMemoryReadChecks();
     retro_set_environment(environment);
     assert(biosOptionRegistered && linkDeviceOptionRegistered);

@@ -54,6 +54,15 @@ void DmgSerial::write(uint16_t address, uint8_t value) {
 
 void DmgSerial::advanceTCycles(uint64_t tCycles) {
     const unsigned period = cgbMode && (control & 2) ? 16 : BIT_PERIOD_T_CYCLES;
+    if ((control & (TRANSFER_ENABLE | INTERNAL_CLOCK)) !=
+        (TRANSFER_ENABLE | INTERNAL_CLOCK)) {
+        // clockBit() is a no-op without an internal-clock transfer, including
+        // while an external-clock transfer is armed. Only the free-running
+        // divider phase advances; both periods are powers of two.
+        clockPhaseTCycles = static_cast<unsigned>(
+            (clockPhaseTCycles + tCycles) & (period - 1));
+        return;
+    }
     clockPhaseTCycles %= period;
     while (tCycles > 0) {
         const auto elapsed = std::min<uint64_t>(
