@@ -99,6 +99,7 @@ public:
         if (state_ == State::Idle && ++outgoingSinceSync_ > 64) {
             outSync5_ = outSync6_ = inSync5_ = inSync6_ = 0;
             outgoingSinceSync_ = 0;
+            syncBase_ = 0;
         }
         if (value == 0x75 || value == 0x85) {
             if (syncBase_ == 0)
@@ -165,12 +166,17 @@ public:
 
 private:
     void updateCandidate() {
-        if (state_ == State::Idle && outSync5_ >= 4 && inSync5_ >= 4) {
+        // Sync repeats only while the peer is waiting. With a slow
+        // link, both actions can finish in fewer than four transfers.
+        // Require repetition in both directions and strict action order.
+        constexpr unsigned repeats = 2;
+        if (state_ == State::Idle && outSync5_ >= repeats && inSync5_ >= repeats) {
+            outSync6_ = inSync6_ = 0;
             state_ = State::SyncCandidate;
             bytesSinceCandidate_ = 0;
         }
-        if (state_ == State::SyncCandidate && outSync6_ >= 4 &&
-            inSync6_ >= 4) {
+        if (state_ == State::SyncCandidate && outSync6_ >= repeats &&
+            inSync6_ >= repeats) {
             state_ = State::Confirmed;
         }
     }

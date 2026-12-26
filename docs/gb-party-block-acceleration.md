@@ -57,10 +57,10 @@ modifies traffic by itself; acceleration actions hang off its events.
 
 ```
 Idle
-  |  outgoing 0x75 run >= 4 AND incoming 0x75 run >= 4
+  |  outgoing 0x75 run >= 2 AND incoming 0x75 run >= 2
   v
 SyncCandidate
-  |  outgoing 0x76 run >= 4 AND incoming 0x76 run >= 4
+  |  outgoing 0x76 run >= 2 AND incoming 0x76 run >= 2
   v
 Confirmed ---- clone snapshot scheduled
   |  first outgoing 0xFD
@@ -173,8 +173,15 @@ sequence, length and FNV-1a checksum.
    A consumed segment cannot advertise its remaining tail again.
 
 Private headless checks at zero injected delay passed trade and SRAM
-assertions for Crystal/Crystal and Gold/Crystal. These checks cover the
-initial transfer and a completed trade, not real RetroArch Netplay.
+assertions for Crystal/Crystal, Gold/Crystal, Silver/Crystal and
+Gold/Silver. On Crystal/Crystal an extended replay covered both the
+initial exchange and post-trade resynchronisation. With a five-frame
+one-way delay introduced during the party phase, the two sync actions
+repeated only three times each. Requiring four repeats missed that
+exchange. The ordered detector handled both rounds, with three audited
+blocks per round per endpoint and no sequence errors. This measures
+simulated delay during party transfer only. It gives no wall-clock
+speedup estimate or real Netplay latency guarantee.
 
 ## Risks and unverified scope
 
@@ -200,7 +207,8 @@ flows. Factual symbol and flow information from the pret disassembly
 projects was used only to cross-check link-phase structure and
 checksum timing; no disassembly code or game assets are included.
 
-- pret/pokecrystal: https://github.com/pret/pokecrystal
+- [Crystal link flow](https://github.com/pret/pokecrystal/blob/master/engine/link/link.asm)
+- [Crystal serial constants](https://github.com/pret/pokecrystal/blob/master/constants/serial_constants.asm)
 - pret/pokecrystal wiki, Link Cable Protocol:
   https://github.com/pret/pokecrystal/wiki/Link-Cable-Protocol
 - pret/pokered: https://github.com/pret/pokered

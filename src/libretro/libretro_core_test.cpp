@@ -2420,6 +2420,22 @@ void testPartyBlockCodecDetectorAndValidator() {
                detector.phaseLength() == kGen2PhaseLength,
            "trade sync actions select the trade phase length");
 
+    Gen2Detector delayed;
+    const auto repeatAction = [&](uint8_t action, unsigned n) {
+        for (unsigned i = 0; i < n; ++i) {
+            delayed.observeOutgoing(action);
+            delayed.observeIncoming(action);
+        }
+    };
+    repeatAction(0x76, 4);
+    repeatAction(0x75, 3);
+    expect(!delayed.confirmed(), "old second actions cannot confirm a new sync");
+    repeatAction(0, 2);
+    repeatAction(0x76, 1);
+    expect(!delayed.confirmed(), "a single second action is insufficient");
+    repeatAction(0x76, 2);
+    expect(delayed.confirmed(), "short ordered sync runs work on delayed links");
+
     // Colosseum sync actions (0x85/0x86) select the battle phase:
     // same segments without mail.
     Gen2Detector battleDetector;
