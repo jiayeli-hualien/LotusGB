@@ -209,6 +209,7 @@ std::vector<uint8_t> makeMultiplayerProbe(uint16_t color, uint16_t button,
         emit32(word);
     constexpr char saveMarker[] = "SRAM_V";
     rom.insert(rom.end(), saveMarker, saveMarker + sizeof(saveMarker));
+    finalizeGbaHeader(rom);
     return rom;
 }
 
@@ -1202,6 +1203,7 @@ void runUnconnectedNormalSioCheck() {
 void setRev1Header(std::vector<uint8_t>& rom, const char *code) {
     rom.resize(16u * 1024u * 1024u, 0);
     std::copy_n(code, 4, rom.begin() + 0xAC);
+    rom[0xB2] = 0x96; // header fixed byte
     rom[0xBC] = 1; // revision byte
     uint8_t complement = 0x19;
     for (size_t i = 0xA0; i <= 0xBC; ++i)
@@ -1285,6 +1287,7 @@ std::vector<uint8_t> makeJapaneseEmeraldProfileProbeRom() {
     rom[0xAD] = 'P';
     rom[0xAE] = 'E';
     rom[0xAF] = 'J';
+    finalizeGbaHeader(rom);
     return rom;
 }
 
@@ -2100,6 +2103,7 @@ void runNetplayCompletedVideoCheck() {
     rom[0] = 0x2E;
     rom[3] = 0xEA;
     std::copy_n("BPEE", 4, rom.begin() + 0xAC);
+    finalizeGbaHeader(rom);
     for (uint32_t word : instructions)
         for (unsigned byte = 0; byte < 4; ++byte)
             rom.push_back(static_cast<uint8_t>(word >> (8 * byte)));
@@ -2213,6 +2217,7 @@ void runPokemonCableSelectionCheck() {
             adapterProbe.push_back(static_cast<uint8_t>(word >> (8 * byte)));
     constexpr char saveMarker[] = "SRAM_V113";
     adapterProbe.insert(adapterProbe.end(), std::begin(saveMarker), std::end(saveMarker));
+    finalizeGbaHeader(adapterProbe);
     const retro_game_info pair[] = {
         {"adapter-presence.gba", adapterProbe.data(), adapterProbe.size(), nullptr},
         {"adapter-presence.gba", adapterProbe.data(), adapterProbe.size(), nullptr}};
@@ -2237,6 +2242,7 @@ void runPokemonCableSelectionCheck() {
     }
     auto rom = makeMultiplayerProbe(0x001F, 1, 0x1234, 0x6003);
     rom[0xAC] = 'B'; rom[0xAD] = 'P'; rom[0xAE] = 'E'; rom[0xAF] = 'E';
+    finalizeGbaHeader(rom);
     const retro_game_info game{"original-cable-profile-probe.gba", rom.data(), rom.size(), nullptr};
     for (bool mismatch : {false, true}) {
         // A fresh install must advertise Cable and reject a saved wireless peer.
@@ -2282,7 +2288,11 @@ void runFrlgRev1CableCheck() {
         linkDeviceOption = "Link Cable";
         biosStartupMode = "Skip BIOS";
         const retro_game_info game{"frlg-rev1-probe.gba", rom.data(), rom.size(), nullptr};
-        assert(retro_load_game(&game));
+        // A bad header complement is rejected at load (issue #58); only
+        // the valid header continues into the Cable allowlist check.
+        assert(retro_load_game(&game) == validHeader);
+        if (!validHeader)
+            continue;
         sentNetpackets.clear(); logMessages.clear();
         netpacket->start(0, [](int, const void *data, size_t len, uint16_t) {
             const auto *bytes = static_cast<const uint8_t *>(data);
@@ -2311,6 +2321,7 @@ void runRemoteRfuNetpacketCheck(char region, const char *kanto = nullptr) {
     assert(netpacket);
     auto rom = makeJapaneseEmeraldProfileProbeRom();
     rom[0xAF] = static_cast<uint8_t>(region);
+    finalizeGbaHeader(rom);
     if (kanto) {
         setRev1Header(rom, kanto);
         constexpr char flash[] = "FLASH1M_V103";
@@ -2912,6 +2923,35 @@ void runPongGameplayAndCheck() {
     retro_unload_game();
 }
 
+void runInvalidContentCheck() {
+    biosStartupMode = "Skip BIOS";
+    const auto tryLoad = [](std::vector<uint8_t> rom) {
+        const retro_game_info game{"probe.gba", rom.data(), rom.size(),
+                                   nullptr};
+        const bool loaded = retro_load_game(&game);
+        if (loaded)
+            retro_unload_game();
+        return loaded;
+    };
+    assert(tryLoad(makeGbaMode3BootRom()));
+    auto badFixed = makeGbaMode3BootRom();
+    badFixed[0xB2] = 0;
+    assert(!tryLoad(badFixed));
+    auto badComplement = makeGbaMode3BootRom();
+    badComplement[0xBD] ^= 0xFF;
+    assert(!tryLoad(badComplement));
+    // Game Boy header logo at 0x104: rejected even with a GBA-looking
+    // fixed byte and complement.
+    auto gbRom = makeGbaMode3BootRom();
+    gbRom.resize(0x150, 0);
+    const uint8_t gbLogoPrefix[] = {0xCE, 0xED, 0x66, 0x66,
+                                    0xCC, 0x0D, 0x00, 0x0B};
+    std::copy(std::begin(gbLogoPrefix), std::end(gbLogoPrefix),
+              gbRom.begin() + 0x104);
+    finalizeGbaHeader(gbRom);
+    assert(!tryLoad(gbRom));
+}
+
 void runWideMemoryReadChecks() {
     // An odd-sized ROM forces the last halfword and word to wrap bytewise.
     std::vector<uint8_t> rom(0x103);
@@ -2969,6 +3009,7 @@ void runWideMemoryReadChecks() {
 } // namespace
 
 int main() {
+    runInvalidContentCheck();
     runWideMemoryReadChecks();
     retro_set_environment(environment);
     assert(biosOptionRegistered && linkDeviceOptionRegistered);
