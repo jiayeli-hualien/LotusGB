@@ -40,7 +40,15 @@ endif
 
 all: build
 
-build: $(build_dir)/lotusgba_libretro.so $(build_dir)/lotusgba_libretro.info $(macos_core)
+ifeq ($(platform),ios-arm64)
+core_output := $(build_dir)/lotusgba_libretro_ios.dylib
+core_flags := -isysroot "$(shell xcrun --sdk iphoneos --show-sdk-path)" -arch arm64 -miphoneos-version-min=15.0 -dynamiclib
+build: $(core_output)
+else
+core_output := $(build_dir)/lotusgba_libretro.so
+core_flags := -shared
+build: $(core_output) $(build_dir)/lotusgba_libretro.info $(macos_core)
+endif
 
 test: $(build_dir)/gba_pokemon_cable_test $(build_dir)/gba_rfu_ni_test $(build_dir)/gba_bios_sqrt_test $(build_dir)/gba_libretro_core_test $(build_dir)/gba_video_test \
 	$(build_dir)/gba_audio_test $(build_dir)/gba_rtc_test \
@@ -67,13 +75,13 @@ $(build_dir)/gba_pokemon_cable_test: gba_pokemon_cable_test.cpp $(gba_objects) \
         ../gba/include/arm7tdmi.hpp | $(build_dir_stamp)
 	$(CXX) $(CPPFLAGS) -o $@ gba_pokemon_cable_test.cpp $(gba_objects)
 
-$(build_dir)/lotusgba_libretro.so: libretro_gba_core.cpp $(gba_sources) $(core_version_stamp) \
+$(core_output): libretro_gba_core.cpp $(gba_sources) $(core_version_stamp) \
 		../gba/include/arm7tdmi.hpp ../gba/include/gba_system.hpp \
 		../gba/include/gba_rfu_protocol.hpp \
 		../gba/include/gba_cartridge_rtc.hpp \
 		../gba/include/gba_audio.hpp ../lib/include/dmg_apu.hpp \
 		../libretro/include/libretro.h | $(build_dir_stamp)
-	$(CXX) $(CPPFLAGS) -o $@ libretro_gba_core.cpp $(gba_sources) -shared
+	$(CXX) $(CPPFLAGS) -o $@ libretro_gba_core.cpp $(gba_sources) $(core_flags)
 
 $(build_dir)/lotusgba_libretro.dylib: $(build_dir)/lotusgba_libretro.so
 	cp $< $@

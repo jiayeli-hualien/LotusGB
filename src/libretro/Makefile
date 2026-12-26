@@ -30,7 +30,15 @@ endif
 
 all: build
 
-build: $(build_dir)/lotusgb_libretro.so $(build_dir)/lotusgb_libretro.info $(macos_core)
+ifeq ($(platform),ios-arm64)
+core_output := $(build_dir)/lotusgb_libretro_ios.dylib
+core_flags := -isysroot "$(shell xcrun --sdk iphoneos --show-sdk-path)" -arch arm64 -miphoneos-version-min=15.0 -dynamiclib
+build: $(core_output)
+else
+core_output := $(build_dir)/lotusgb_libretro.so
+core_flags := -shared
+build: $(core_output) $(build_dir)/lotusgb_libretro.info $(macos_core)
+endif
 
 # Separate targets let make -j schedule both suites and track each exit status.
 test: test-vblank test-fixed-input
@@ -46,10 +54,10 @@ rom-test-runner: $(build_dir)/libretro_rom_runner
 $(generated_tables): $(csv_sources) ../../tools/generate_decode_tables.py
 	python3 ../../tools/generate_decode_tables.py
 
-$(build_dir)/lotusgb_libretro.so: libretro_core.cpp $(core_sources) \
+$(core_output): libretro_core.cpp $(core_sources) \
 		$(core_headers) $(libretro_header) $(libretro_headers) $(generated_tables) \
 		$(core_version_stamp) | $(build_dir_stamp)
-	$(CXX) $(CPPFLAGS) -o $@ libretro_core.cpp $(core_sources) -shared
+	$(CXX) $(CPPFLAGS) -o $@ libretro_core.cpp $(core_sources) $(core_flags)
 
 $(build_dir)/lotusgb_libretro.dylib: $(build_dir)/lotusgb_libretro.so
 	cp $< $@
