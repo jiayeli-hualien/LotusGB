@@ -158,23 +158,19 @@ aggregate results are recorded here.
   remaining on-mode time is mostly the game's own dialogue, animation
   and local replay pacing. Crystal/Crystal under the same conditions
   measured nearly identically (11,108 versus 1,558 frames).
+- Gen 1 menu-entry wait measured about 113 seconds with acceleration
+  off versus about 20 seconds on, under the same headless conditions.
 
-Battle acceleration carries an error risk that is not yet excluded.
-One-turn Colosseum checks passed for Crystal/Crystal at 0, 50 and
-75 ms injected delay and for a Gen 1 pairing, with both clones active
-and no audit mismatch. A full Crystal/Crystal battle at 0 ms did not
-complete: after a faint forced a switch in turn 6, the driving script
-could not advance the switch menu, both sides stayed in wait with
-sequence numbers still aligned, and win/loss plus normal exit remain
-unverified. This does not prove a core bug — the stall may be in the
-script — but a timing or forced-switch synchronization risk from
-block replay has not been ruled out, so battle acceleration should be
-treated as error-prone until a complete battle passes. A retest with
-the driving script taught to pick the replacement member is pending;
-battle status is undecided until it completes. Time Capsule,
-long sessions, disconnect recovery, low-end device performance and
-real RetroArch Netplay under jitter or loss also need separate
-validation.
+Battle acceleration is verified within the following scope. One-turn
+Colosseum checks passed for Crystal/Crystal at 0, 50 and 75 ms
+injected delay and for a Gen 1 pairing, with both clones active and
+no audit mismatch. A full Crystal/Crystal battle at 0 ms also passed:
+after a faint forced a switch, the replacement member was sent out,
+the battle ran to a win/loss result and exited normally, with zero
+audit mismatches. Full battles at injected delay, other pairings,
+Time Capsule, long sessions, disconnect recovery, low-end device
+performance and real RetroArch Netplay under jitter or loss still
+need separate validation.
 
 ## References
 
