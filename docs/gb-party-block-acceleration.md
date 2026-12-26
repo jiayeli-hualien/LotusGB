@@ -60,6 +60,27 @@ output and sends it in bulk:
    locally at speed. Its own output is not sent; it is audited byte by
    byte against the recording; a mismatch aborts to the normal path.
 
+The same flow as a sequence diagram:
+
+```mermaid
+sequenceDiagram
+    participant A as Main A
+    participant SA as Shadow A
+    participant SB as Shadow B
+    participant B as Main B
+    Note over A,B: 1. Both detectors confirm the sync pattern
+    A->>SA: 2. Clone snapshot
+    B->>SB: 2. Clone snapshot
+    SA->>SA: 3. Loopback + record predicted segments
+    SB->>SB: 3. Loopback + record predicted segments
+    SA-->>A: Recorded segments
+    SB-->>B: Recorded segments
+    A->>B: 4. Segment blocks (after offer exchange)
+    B->>A: 4. Segment blocks (after offer exchange)
+    A->>A: 5. Read peer block, replay, audit output
+    B->>B: 5. Read peer block, replay, audit output
+```
+
 ### Stage 1: detect the moment, then snapshot
 
 The detector watches link traffic for the exchange handshake. The
