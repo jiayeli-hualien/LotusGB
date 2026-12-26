@@ -1,5 +1,6 @@
 #include "libretro.h"
 #include "callback_exception_boundary.hpp"
+#include "party_block.hpp"
 #include "../../tests/include/lcd_cadence_rom.hpp"
 
 #include <algorithm>
@@ -148,6 +149,14 @@ void mockNetpacketSend(int flags, const void *data, size_t size, uint16_t client
            "serial link sends reliable broadcast byte packets immediately");
     const auto *request = static_cast<const uint8_t *>(data);
     expect(size == 15, "core sends a fifteen-byte serial packet");
+    if (request[4] == 9) {
+        // Party block both-on hello; answer with our own hello so
+        // negotiation completes, then ignore it.
+        std::array<uint8_t, 15> hello{};
+        std::copy(request, request + size, hello.begin());
+        netpacketInterface->receive(hello.data(), hello.size(), 0);
+        return;
+    }
     expect(request[4] == 4, "internal clock sends a clock request");
     ++mockSerialRequests;
     std::array<uint8_t, 15> peerByte{};
@@ -165,9 +174,11 @@ void mockNetpacketSendWithoutReply(int flags, const void *data, size_t size,
                (flags & RETRO_NETPACKET_FLUSH_HINT) != 0 &&
                clientId == RETRO_NETPACKET_BROADCAST && data && size == 15 &&
                (static_cast<const uint8_t *>(data)[4] == 4 ||
-                static_cast<const uint8_t *>(data)[4] == 5),
+                static_cast<const uint8_t *>(data)[4] == 5 ||
+                static_cast<const uint8_t *>(data)[4] == 9),
            "core publishes a clock request or reply as a reliable byte packet");
-    ++mockSerialRequests;
+    if (static_cast<const uint8_t *>(data)[4] != 9)
+        ++mockSerialRequests;
 }
 
 void mockNetpacketDisconnectDuringPoll() {
@@ -2338,12 +2349,203 @@ void testLibretroLinkSubsystem() {
     retro_set_video_refresh(videoRefreshCallback);
 }
 
+
+void testPartyBlockCodecDetectorAndValidator() {
+    using namespace LOTUSGB::PartyBlock;
+    // Block codec round trip, checksum failure and length bounds.
+    BlockPacket block;
+    block.phaseId = 7;
+    block.startSequence = 1234;
+    block.payload.assign(kGen2PhaseLength, 0x42);
+    const auto encoded = encodeBlockPacket(block);
+    const auto decoded = decodeBlockPacket(encoded.data(), encoded.size());
+    expect(decoded && decoded->phaseId == 7 &&
+               decoded->startSequence == 1234 &&
+               decoded->payload == block.payload,
+           "party block codec round-trips phase, sequence and payload");
+    auto corrupted = encoded;
+    corrupted[kBlockHeaderSize + 10] ^= 0xFF;
+    expect(!decodeBlockPacket(corrupted.data(), corrupted.size()),
+           "party block checksum failure is rejected");
+    expect(!decodeBlockPacket(encoded.data(), encoded.size() - 1),
+           "truncated party block is rejected");
+    BlockPacket oversized;
+    oversized.payload.assign(kMaxBlockBytes + 1, 0);
+    const auto oversizedEncoded = encodeBlockPacket(oversized);
+    expect(!decodeBlockPacket(oversizedEncoded.data(),
+                              oversizedEncoded.size()),
+           "oversized party block exceeds the bounded queue limit");
+
+    // Cartridge identity gate: Crystal enables acceleration, other
+    // Gen 2 English titles are detector-only, unrelated titles neither.
+    std::vector<uint8_t> rom(0x8000, 0);
+    std::memcpy(rom.data() + 0x134, "PM_CRYSTAL", 10);
+    expect(isCrystalCartridge(rom) && isGen2Cartridge(rom),
+           "Crystal cartridge identity is recognised");
+    std::memset(rom.data() + 0x134, 0, 16);
+    std::memcpy(rom.data() + 0x134, "POKEMON_GLDAAUE", 15);
+    expect(!isCrystalCartridge(rom) && isGen2Cartridge(rom),
+           "Gold is Gen 2 detector-only for now");
+    std::memset(rom.data() + 0x134, 0, 16);
+    std::memcpy(rom.data() + 0x134, "POKEMON RED", 11);
+    expect(isGen1Cartridge(rom) && !isGen2Cartridge(rom),
+           "Red belongs to the Gen 1 pattern group");
+
+    // Bidirectional detector: one-sided synchronisation never confirms;
+    // both directions plus the preamble byte starts the phase.
+    Gen2Detector detector;
+    for (int i = 0; i < 8; ++i) detector.observeOutgoing(0x75);
+    for (int i = 0; i < 8; ++i) detector.observeOutgoing(0x76);
+    expect(!detector.confirmed(),
+           "one-sided sync pattern does not confirm a party phase");
+    expect(!detector.observeOutgoing(kPreambleByte),
+           "preamble without confirmation does not start a phase");
+    detector.reset();
+    for (int i = 0; i < 8; ++i) {
+        detector.observeOutgoing(0x75);
+        detector.observeIncoming(0x75);
+    }
+    for (int i = 0; i < 5; ++i) detector.observeOutgoing(0x00);
+    for (int i = 0; i < 8; ++i) {
+        detector.observeOutgoing(0x76);
+        detector.observeIncoming(0x76);
+    }
+    expect(detector.confirmed(),
+           "bidirectional sync pattern confirms a party phase");
+    expect(detector.observeOutgoing(kPreambleByte),
+           "first preamble byte after confirmation starts the phase");
+    expect(!detector.observeOutgoing(kPreambleByte),
+           "phase start fires exactly once");
+    expect(detector.mode() == Gen2Detector::Mode::Trade &&
+               detector.phaseLength() == kGen2PhaseLength,
+           "trade sync actions select the trade phase length");
+
+    // Colosseum sync actions (0x85/0x86) select the battle phase:
+    // same segments without mail.
+    Gen2Detector battleDetector;
+    for (int i = 0; i < 8; ++i) {
+        battleDetector.observeOutgoing(0x85);
+        battleDetector.observeIncoming(0x85);
+    }
+    for (int i = 0; i < 8; ++i) {
+        battleDetector.observeOutgoing(0x86);
+        battleDetector.observeIncoming(0x86);
+    }
+    expect(battleDetector.confirmed() &&
+               battleDetector.mode() == Gen2Detector::Mode::Battle &&
+               battleDetector.phaseLength() == kGen2BattlePhaseLength,
+           "battle sync actions confirm the battle party phase");
+    std::vector<uint8_t> battleCollected = {0x86, 0x00};
+    const auto appendBattle = [&battleCollected](size_t run, size_t payload,
+                                                 uint8_t fill) {
+        battleCollected.insert(battleCollected.end(), run, kPreambleByte);
+        battleCollected.insert(battleCollected.end(), payload, fill);
+    };
+    appendBattle(8, 10, 0x11);
+    appendBattle(6, 447, 0x22);
+    appendBattle(4, 197, 0x33);
+    battleCollected.push_back(0x80);
+    const auto battleCanonical = canonicalizeCloneStream(
+        battleCollected, gen2BattleSegments());
+    expect(battleCanonical &&
+               battleCanonical->size() == kGen2BattlePhaseLength &&
+               validateCloneStream(*battleCanonical, gen2BattleSegments()),
+           "battle clone stream canonicalizes without mail");
+
+    // Gen 1: 0x60 sync run both ways, then the 641-byte phase.
+    Gen1Detector gen1Detector;
+    for (int i = 0; i < 8; ++i) gen1Detector.observeOutgoing(0x60);
+    expect(!gen1Detector.confirmed(),
+           "one-sided Gen 1 sync does not confirm");
+    gen1Detector.reset();
+    for (int i = 0; i < 8; ++i) {
+        gen1Detector.observeOutgoing(0x60);
+        gen1Detector.observeIncoming(0x60);
+    }
+    expect(gen1Detector.confirmed() &&
+               gen1Detector.phaseLength() == kGen1PhaseLength &&
+               gen1Detector.observeOutgoing(kPreambleByte),
+           "bidirectional Gen 1 sync confirms and starts the phase");
+    std::vector<uint8_t> gen1Collected = {0x60, 0x00};
+    const auto appendGen1 = [&gen1Collected](size_t run, size_t payload,
+                                             uint8_t fill) {
+        gen1Collected.insert(gen1Collected.end(), run, kPreambleByte);
+        gen1Collected.insert(gen1Collected.end(), payload, fill);
+    };
+    appendGen1(8, 10, 0x11);
+    appendGen1(6, 418, 0x22);
+    appendGen1(4, 197, 0x33);
+    gen1Collected.push_back(0x60);
+    const auto gen1Canonical =
+        canonicalizeCloneStream(gen1Collected, gen1Segments());
+    expect(gen1Canonical && gen1Canonical->size() == kGen1PhaseLength &&
+               validateCloneStream(*gen1Canonical, gen1Segments()),
+           "Gen 1 clone stream canonicalizes");
+
+    // Clone stream structural validation.
+    std::vector<uint8_t> stream(kGen2PhaseLength, 0x11);
+    std::fill(stream.begin(), stream.begin() + 7, kPreambleByte);
+    std::fill(stream.begin() + kGen2RnSegment,
+              stream.begin() + kGen2RnSegment + 6, kPreambleByte);
+    std::fill(stream.begin() + kGen2RnSegment + kGen2PartySegment,
+              stream.begin() + kGen2RnSegment + kGen2PartySegment + 3,
+              kPreambleByte);
+    std::fill(stream.begin() + kGen2RnSegment + kGen2PartySegment +
+                  kGen2PatchSegment,
+              stream.begin() + kGen2RnSegment + kGen2PartySegment +
+                  kGen2PatchSegment + 5,
+              kMailPreambleByte);
+    expect(validateGen2CloneStream(stream),
+           "canonical clone stream validates");
+    stream[100] = 0xFE;
+    expect(!validateGen2CloneStream(stream),
+           "no-data sentinel in clone payload is rejected");
+    stream[100] = 0x11;
+    stream[kGen2RnSegment] = 0x00;
+    expect(!validateGen2CloneStream(stream),
+           "missing segment preamble is rejected");
+    std::vector<uint8_t> collected = {0x00, 0x76, 0x76, 0x00};
+    collected.insert(collected.end(), stream.begin(), stream.end());
+    expect(findPhaseStart(collected) == 4,
+           "phase start is the first preamble run in a clone stream");
+
+    // Variable preamble runs (sender repeats while waiting) canonicalize
+    // back to the fixed layout; a payload starting with the preamble
+    // byte must not be eaten by the run.
+    std::vector<uint8_t> variable = {0x76, 0x76, 0x00};
+    const auto appendSegment = [&variable](uint8_t preamble, size_t run,
+                                           size_t payload, uint8_t fill) {
+        variable.insert(variable.end(), run, preamble);
+        variable.insert(variable.end(), payload, fill);
+    };
+    appendSegment(0xFD, 9, 10, 0x11);
+    variable.back() = 0x12;
+    // Run lengths are at least the buffer preamble length (repeats
+    // while synchronising only add more), so use the canonical run.
+    appendSegment(0xFD, 6, 447, 0x22);
+    variable[variable.size() - 447] = 0xFD;
+    appendSegment(0xFD, 5, 197, 0x33);
+    appendSegment(0x20, 6, 385, 0x44);
+    variable.push_back(0x70);
+    const auto canonical = canonicalizeGen2CloneStream(variable);
+    expect(canonical && canonical->size() == kGen2PhaseLength &&
+               validateGen2CloneStream(*canonical),
+           "variable preamble clone stream canonicalizes");
+    expect(canonical &&
+               (*canonical)[kGen2RnSegment + 6] == 0xFD,
+           "payload preamble byte survives canonicalization");
+    for (int i = 0; i < 8; ++i)
+        variable.pop_back();
+    expect(!canonicalizeGen2CloneStream(variable),
+           "truncated clone stream does not canonicalize");
+}
+
 void testLibretroNetpacketSerialExchange() {
     expect(netpacketInterface && netpacketInterface->start &&
            netpacketInterface->receive && netpacketInterface->stop &&
            netpacketInterface->poll && netpacketInterface->protocol_version &&
            std::string(netpacketInterface->protocol_version) ==
-               "LotusGB-serial-stream-v3",
+               "LotusGB-serial-stream-v4",
            "core registers a versioned RetroArch Netpacket interface");
     netpacketTraceOption = "off";
     logMessages.clear();
@@ -2367,7 +2569,7 @@ void testLibretroNetpacketSerialExchange() {
     netpacketInterface->start(1, mockNetpacketSend, mockNetpacketPollReceive);
     expect(std::any_of(logMessages.begin(), logMessages.end(), [](const std::string &message) {
                return message.find(
-                   "RetroArch serial Netpacket started as client; protocol=LotusGB-serial-stream-v3") !=
+                   "RetroArch serial Netpacket started as client; protocol=LotusGB-serial-stream-v4") !=
                    std::string::npos;
            }),
            "Netpacket startup log identifies the client protocol version");
@@ -2575,6 +2777,8 @@ void testLibretroNetpacketClockNegotiationUsesCurrentSerialData() {
     netpacketInterface->start(
         1, +[](int, const void *data, size_t size, uint16_t) {
             const auto *bytes = static_cast<const uint8_t *>(data);
+            if (size == 15 && bytes[4] == 9)
+                return; // Party block hello, not a clock request.
             expect(size == 15 && bytes[4] == 4 && bytes[9] == 1 && bytes[10] == 0x01,
                    "the first clock request sends the current internal role byte");
             ++mockSerialRequests;
@@ -2622,6 +2826,8 @@ void testLibretroNetpacketArbitratesRecentExternalOffers() {
         netpacketInterface->start(
             player, +[](int, const void *data, size_t size, uint16_t) {
                 const auto *bytes = static_cast<const uint8_t *>(data);
+                if (size == 15 && bytes[4] == 9)
+                    return;
                 expect(size == 15 && bytes[4] == 4 && bytes[10] == 0xA5 &&
                            bytes[11] == 1 && bytes[12] == 0xB4,
                        "the request carries the guest's recently armed external byte");
@@ -2706,6 +2912,8 @@ void testLibretroNetpacketExternalOfferBoundaries() {
             0,
             +[](int, const void *data, size_t size, uint16_t) {
                 const auto *bytes = static_cast<const uint8_t *>(data);
+                if (size == 15 && bytes[4] == 9)
+                    return;
                 expect(size == 15 && bytes[4] == 4 && bytes[10] == 0xA5,
                        "the probe submits one internal-clock request");
                 mockOfferPresent = bytes[11];
@@ -2784,7 +2992,7 @@ void testLibretroNetpacketDisconnectKeepsFrontendResponsive() {
                               mockNetpacketDisconnectDuringPoll);
     expect(std::any_of(logMessages.begin(), logMessages.end(), [](const std::string &message) {
                return message.find(
-                   "RetroArch serial Netpacket started as host; protocol=LotusGB-serial-stream-v3") !=
+                   "RetroArch serial Netpacket started as host; protocol=LotusGB-serial-stream-v4") !=
                    std::string::npos;
            }),
            "Netpacket startup log identifies the host protocol version");
@@ -3010,8 +3218,10 @@ constexpr auto kNetpacketTestRelayBudget = kNetpacketTestEndpointBudget +
         netpacketInterface->poll();
     }
     const uint8_t externalControl = cgb ? 0x80 : 0x82;
+    // The only packet so far is the party block hello sent at
+    // session start; no serial byte has been offered or completed.
     expect(saveRam[0x1002] == externalControl && saveRam[0x1000] == 0xFF &&
-               processNetpacketPacketsSent == 0,
+               processNetpacketPacketsSent == 1,
            "an armed external port waits without sending or completing a transfer");
     expect(test_platform::sendPacket(socket, &processNetpacketArmedMarker, 1) == 1,
            "external clock readiness reaches the relay");
@@ -3160,7 +3370,10 @@ void testLibretroNetpacketTwoProcessExchange(unsigned transferCount,
     bool armed[] = {false, false};
     unsigned relayedPackets = 0;
     constexpr unsigned rolePackets = 2;
-    const unsigned expectedPackets = 2 * transferCount + rolePackets;
+    // Each side also sends one party block hello at session start.
+    constexpr unsigned helloPackets = 2;
+    const unsigned expectedPackets =
+        2 * transferCount + rolePackets + helloPackets;
     bool relaySucceeded = true;
     const auto relayStart = std::chrono::steady_clock::now();
     const auto deadline = relayStart + kNetpacketTestRelayBudget;
@@ -3391,6 +3604,7 @@ int main(int argc, char **argv) {
     testLibretroCgbCompatibilitySelection();
     testLibretroMbc5RumbleWithoutFrontendSupport();
     testLibretroLinkSubsystem();
+    testPartyBlockCodecDetectorAndValidator();
     testLibretroNetpacketSerialExchange();
     testLibretroNetpacketExternalEdgeDiagnostics();
     testLibretroNetpacketUnmatchedReplyKeepsPeerSequenceInSync();
