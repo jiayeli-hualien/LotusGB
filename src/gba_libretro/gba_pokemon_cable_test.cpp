@@ -197,13 +197,19 @@ void senderBackpressureRetainsBlock() {
     e.allowDataBlockSend = false;
     require(e.word(sum(first)) == sum(first), "second group checksum changed");
     for (uint16_t value : second) e.word(value);
+    const auto stoppedAt = e.system.emulatedCycles();
+    e.system.write16(0x04000100, 0xFFFF);
+    e.system.write16(0x04000102, 0xC0);
     const auto blocked = e.system.runFrame();
+    require(e.system.emulatedCycles() == stoppedAt && !(e.system.read16(0x04000202) & 8),
+            "blocked cable advanced guest time or raised a timer IRQ");
     require(blocked.success && blocked.cycles == 0,
             "guest kept advancing after the sender exhausted its credits");
     require(e.sent.size() == 1, "blocked block was sent without a credit");
 
     e.allowDataBlockSend = true;
     const auto resumed = e.system.runFrame();
+    require(e.system.read16(0x04000202) & 8, "timer IRQ missing after cable resumed");
     require(resumed.success && resumed.cycles > 0,
             "guest did not resume after send credit returned");
     require(e.sent.size() == 2 && e.sent.back() == second,

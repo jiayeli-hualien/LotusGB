@@ -45,7 +45,7 @@ RFU 一節依 PR #41 merge 後（dev，AsyncAdapter 為唯一 completion mode）
 | 可觀察 bus access（IO／palette／VRAM／OAM／EEPROM／save／RTC GPIO）前 flush | 已實作 |
 | Flush 後才標 scheduler dirty（deadline cache 失效順序）＋ timer 啟用回歸測試 | 已實作 |
 | Kill switch `LOTUSGBA_DISABLE_EVENT_SCHEDULER=1` | 已實作 |
-| Link／remote 啟用時逐指令執行 `tick()`，延後重算 deadline | 已實作 |
+| 遠端 RFU／buffered Cable 閒置時合併 tick，其餘聯機路徑延後重算 deadline | 已實作 |
 | Per-node dirty mask 掃描分派、delta 輪次、neighbors 傳播 | 未實作；量測顯示 tick 檢查已非大頭，收益上限低，待 perf 證據再議 |
 | Audio sample slot | 未實作；audio 只有 frame-sequencer edge 一格 |
 | Halt fast-forward 吸收進 scheduler | 未實作；仍為獨立路徑 |
@@ -88,7 +88,7 @@ link checkpoint 語意，只跳過等待，不改行為。
   Galaxy A15 人工驗證 40–60 FPS（戰鬥約 55 FPS、不觸控約 42 FPS，
   間歇掉幀／破音仍在，疑似省電降頻、未量測證實）。
   尚未穩定滿速 60 FPS，後續仍需 renderer／CPU／bus 路徑的改造；
-  連線場景尚無 scheduler 收益（link 退回逐指令 cadence）。
+  當時連線路徑仍逐指令 tick，後續調整見第 7 節。
 
 能省的例子（點亮數為推估，未量測）：
 
@@ -665,10 +665,15 @@ Link Cable remote 路徑同樣有 buffered protocol 與 stall checkpoint。
 - **跳躍停用條件**：link peer、remote link 或 remote RFU 任一啟用時，
   halt fast-forward 停用，維持一 cycle 節奏，讓 network polling、
   stall checkpoint 與 linked-frame 交錯時刻不變。
-  Deadline batching 沿用同一原則：link 啟用期間跳躍不得跨過
-  下一個 pump 邊界（幀的 1/8）與任何 stall checkpoint；
-  無法驗證不跨越，就退回逐指令推進。
-- **逐指令路徑**：連線期間或設定 `LOTUSGBA_DISABLE_EVENT_SCHEDULER` 時，
+- **閒置合併**：CPU 仍逐指令檢查 IRQ、pump 和 stall。遠端 RFU
+  與要求 buffered protocol 的 Cable 主機、已啟用 buffered protocol
+  的子機，在兩種 Serial 都閒置時沿用本地 deadline。Cable 若有
+  待送資料塊或排隊的 start，仍逐指令 tick。RFU slave clock 可能
+  等待無線事件，故即使本機有倒數，忙碌期間也不合併。
+- **結清時機**：定期 pump 前先 flush，避免把先前週期算到新收到的
+  狀態。Cable 子機在自主 pulse 前也先 flush，再啟動倒數並計算
+  VBlank 距離。IO 存取、幀末、stall 與 CPU 失敗返回前結清。
+- **逐指令路徑**：其餘聯機狀態或設定 `LOTUSGBA_DISABLE_EVENT_SCHEDULER` 時，
   每條指令照常執行 `tick()`，只標記 `schedulerDirty_`。此路徑不使用
   deadline。恢復合併時，第一條指令在比較累積週期前重算 deadline。
   `testTimerDeadlineAfterLinkDisconnect` 驗證斷線後首幀的 timer IRQ 時機。
