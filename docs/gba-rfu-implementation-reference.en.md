@@ -323,19 +323,23 @@ duration still require game-level compatibility measurements.
 
 ### Child disconnect during clock handoff (#83)
 
-The parent can leave while Emerald is between a child receive (`0x26`) and
-the next send-and-change (`0x25`), or before the child reads the local
-`A5` response. Clearing the clock change in this window can leave the guest
-without the disconnect event and cause a communication error on exit.
+The parent can leave while the child is acknowledging data ready
+(`0x28` / `A8`), between receive (`0x26`) and send-and-change (`0x25`),
+or before the child reads the local `A5` response. Losing the notification
+in any of these windows can cause a communication error on exit.
 
 The emulator immediately clears network data and retains one disconnect
-notification for the child. For a valid `0x25`, the local `A5` permits the
+notification for the child. Duplicate resets leave it intact. Peer loss
+supersedes queued data whose `0x28` header has not started. An in-flight
+`0x28` finishes with its original `A8` before the next handoff.
+
+For a valid `0x25`, the local `A5` permits the
 clock handoff without sending or retaining the payload or granting peer
 credit. A plain send (`0x24`) remains rejected. The next adapter turn after
 `A5` or a clock-only `A7` reports `0x29`, then the slot/reason and `A9`
-handshake finish normally. Reset, stop or a new search cancels the deferred
-notification. This is an Emerald compatibility rule. Hardware behavior
-during this race remains unverified.
+handshake finish normally. Reset, stop, a new search or a new connection
+cancels the deferred notification. This is an Emerald compatibility rule.
+Hardware behavior during this race remains unverified.
 
 ### Connection and acknowledgement contracts
 

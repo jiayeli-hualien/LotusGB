@@ -1910,27 +1910,32 @@ GbaSystem::RfuDataReceiveResult GbaSystem::receiveRemoteRfuData(
 }
 
 void GbaSystem::receiveRemoteRfuDisconnect() {
-    // The child may still own SIO between DATA_RX and the next clock
-    // change. Latch the peer loss until the adapter can issue 0x29 (#83).
-    const bool childHandoff = remoteRfuEnabled_ && rfuConnected_ &&
-        !rfuIsParent_ && !rfuAdapterClockMaster_;
-    if (childHandoff || (remoteRfuEnabled_ && rfuConnected_ &&
-                         rfuAdapterClockMaster_ && !rfuAdapterAwaitingAck_)) {
-        rfuDisconnectEventPending_ = true;
-        rfuDisconnectPayloadPending_ = false;
+    // A repeated peer reset must not cancel a queued or in-flight 0x29.
+    if (!rfuConnected_ && !rfuConnectionPending_)
+        return;
+    // A child always owes the guest one disconnect event (#83). The SIO
+    // state machine finishes any in-flight 0x28/A8 before starting 0x29.
+    // A parent only reports loss when it can start the event immediately.
+    const bool connected = remoteRfuEnabled_ && rfuConnected_;
+    const bool child = connected && !rfuIsParent_;
+    const bool canStartEvent = rfuAdapterClockMaster_ && !rfuAdapterAwaitingAck_;
+    rfuPendingRadioEvents_ = 0;
+    rfuDisconnectEventPending_ = child || (connected && canStartEvent);
+    if (rfuDisconnectEventPending_) {
         rfuDisconnectEventSlotMask_ = static_cast<uint8_t>(
             1u << rfuConnectedSlot_);
         rfuDisconnectEventReason_ = 0; // REASON_DISCONNECTED.
-        rfuPendingRadioEvents_ = childHandoff ? 0 : 1;
         logRfuDiagnostic(
             "RFU peer disconnected; scheduling 0x29 adapter event");
-    } else {
-        rfuDisconnectEventPending_ = false;
-        rfuDisconnectPayloadPending_ = false;
-        rfuPendingRadioEvents_ = 0;
-        if (!rfuAdapterAwaitingAck_)
-            rfuAdapterClockMaster_ = false;
+    } else if (!rfuAdapterAwaitingAck_) {
+        rfuAdapterClockMaster_ = false;
     }
+    if (!rfuAdapterAwaitingAck_) {
+        rfuDisconnectPayloadPending_ = false;
+        rfuDataAckPayloadPending_ = false;
+    }
+    if (!child)
+        rfuMasterSwitchPending_ = false;
     rfuConnected_ = false;
     rfuIsParent_ = false;
     rfuConnectionPending_ = false;
@@ -1942,10 +1947,6 @@ void GbaSystem::receiveRemoteRfuDisconnect() {
     rfuPendingTxClockChange_ = false;
     rfuParentAttemptPending_ = false;
     rfuParentReplyReady_ = false;
-    if (!rfuAdapterAwaitingAck_)
-        rfuDataAckPayloadPending_ = false;
-    if (!childHandoff)
-        rfuMasterSwitchPending_ = false;
 }
 
 void GbaSystem::disconnectRemoteRfuLink() {
@@ -2583,23 +2584,16 @@ void GbaSystem::answerEmeraldRfuRequest(
                 : 0u);
         break;
     case 0x24: // Send link-layer data.
-    case 0x25: // Send data and switch clock role.
-        // Compatibility for a child whose parent left during guest clock
-        // ownership. A5 acknowledges the local handoff only. No uplink,
-        // retained data or peer credit survives the disconnect.
-        if (request.command == 0x25 && rfuDisconnectEventPending_ &&
-            !rfuAdapterClockMaster_ && !request.payload.empty()) {
-            const size_t bytes = (request.payload.front() >> 8) & 0x1Fu;
-            accepted = bytes <= (request.payload.size() - 1) * sizeof(uint32_t);
-            rfuMasterSwitchPending_ = accepted;
+    case 0x25: { // Send data and switch clock role.
+        if (request.payload.empty() ||
+            request.payload.size() > GbaRfuRequestDecoder::MAX_PAYLOAD_WORDS)
             break;
-        }
-        accepted = remoteRfuEnabled_ && rfuConnected_ && sendRfuData_ &&
-            !rfuPendingTxData_ &&
-            !request.payload.empty() &&
-            request.payload.size() <= GbaRfuRequestDecoder::MAX_PAYLOAD_WORDS &&
+        const bool handoffOnly = request.command == 0x25 &&
+            rfuDisconnectEventPending_ && !rfuAdapterClockMaster_;
+        accepted = handoffOnly || (remoteRfuEnabled_ && rfuConnected_ &&
+            sendRfuData_ && !rfuPendingTxData_ &&
             !(rfuIsParent_ && request.command == 0x25 &&
-              (rfuParentReplyReady_ || rfuParentAttemptPending_));
+              (rfuParentReplyReady_ || rfuParentAttemptPending_)));
         if (accepted) {
             const uint32_t txSequence = rfuNextDataSequence_;
             const auto admit = [this, &request](uint8_t bytes,
@@ -2647,6 +2641,12 @@ void GbaSystem::answerEmeraldRfuRequest(
                        (rfuIsParent_ || frameBytes <= 31) &&
                        1 + (frameBytes + 3) / 4 <=
                            GbaRfuRequestDecoder::MAX_PAYLOAD_WORDS) {
+                // After peer loss A5 acknowledges only the local handoff.
+                // Validate the same frame but never retain or send it.
+                if (handoffOnly) {
+                    rfuMasterSwitchPending_ = true;
+                    break;
+                }
                 if (frameBytes == 0) {
                     accepted = admit(0, {});
                     if (!rfuIsParent_)
@@ -2689,6 +2689,7 @@ void GbaSystem::answerEmeraldRfuRequest(
             }
         }
         break;
+    }
     case 0x26: // Receive queued link-layer data; empty polls keep later data.
         accepted = noParameters();
         if (accepted && rfuDataChannel_.hasReceived()) {
