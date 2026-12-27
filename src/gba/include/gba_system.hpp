@@ -325,6 +325,8 @@ private:
     bool multiplayerReady() const;
     bool multiplayerChild() const;
     void writeSerialControl(uint32_t address, uint16_t value);
+    uint32_t clockRfuAdapter(uint32_t guestWord);
+    void finishRfuEvent(bool simultaneous);
     void tickNormalSerial(uint32_t cycles);
     void answerEmeraldRfuRequest(
         const GbaRfuRequestDecoder::Request &request);
@@ -515,14 +517,22 @@ private:
     std::deque<std::string> rfuRecentGuestContexts_;
     bool rfuLoginActive_ = false;
     bool rfuCommandSessionActive_ = false;
-    bool rfuMasterSwitchPending_ = false;
-    bool rfuAdapterClockMaster_ = false;
-    bool rfuAdapterAwaitingAck_ = false;
-    uint8_t rfuAdapterEventCommand_ = 0;
-    bool rfuDisconnectEventPending_ = false;
-    bool rfuDisconnectPayloadPending_ = false;
-    uint8_t rfuDisconnectEventSlotMask_ = 0;
-    uint8_t rfuDisconnectEventReason_ = 0;
+    enum class RfuPhase : uint8_t {
+        Guest, Handoff, Ready, DataBody, DataAck, DisconnectBody, DisconnectAck
+    };
+    struct RfuAdapter {
+        RfuPhase phase = RfuPhase::Guest;
+        uint32_t body = 0; // Immutable from header through ACK.
+
+        bool ownsClock() const { return phase != RfuPhase::Guest && phase != RfuPhase::Handoff; }
+        bool ready() const { return phase == RfuPhase::Ready; }
+        bool inFlight() const { return ownsClock() && !ready(); }
+        uint8_t command() const {
+            if (!inFlight()) return 0;
+            return phase == RfuPhase::DisconnectBody || phase == RfuPhase::DisconnectAck
+                ? 0x29 : 0x28;
+        }
+    } rfuAdapter_;
     std::array<uint32_t, 6> rfuBroadcastData_{};
     uint32_t rfuSystemConfig_ = 0;
     bool rfuSearchingChildren_ = false;
@@ -558,13 +568,36 @@ private:
     bool rfuPendingTxClockChange_ = false;
     bool rfuParentAttemptPending_ = false;
     bool rfuParentReplyReady_ = false;
-    bool rfuDataAckPayloadPending_ = false;
-    uint8_t rfuDataAckMask_ = 0;
     uint32_t rfuPendingRadioEvents_ = 0;
     bool rfuPeerAdvertisementKnown_ = false;
-    bool rfuConnectionPending_ = false;
-    bool rfuConnected_ = false;
-    bool rfuIsParent_ = false;
+    class RfuLink {
+        // Crossed requests can establish a parent while our request is outstanding.
+        enum class State : uint8_t { Idle, Connecting, ParentConnecting, Parent, Child, PeerLost };
+        State state = State::Idle;
+
+    public:
+        bool parent() const { return state == State::Parent || state == State::ParentConnecting; }
+        bool connected() const { return parent() || state == State::Child; }
+        bool connecting() const { return state == State::Connecting || state == State::ParentConnecting; }
+        bool active() const { return connected() || connecting(); }
+        bool owesDisconnect() const { return state == State::PeerLost; }
+
+        void beginRequest() { state = State::Connecting; }
+        void losePeer(bool adapterReady) {
+            const bool notify = state == State::Child || (parent() && adapterReady);
+            state = notify ? State::PeerLost : State::Idle;
+        }
+        void acceptIncoming() { state = connecting() ? State::ParentConnecting : State::Parent; }
+        void finishRequest(bool accepted) {
+            if (accepted) state = State::Child;
+            else state = parent() ? State::Parent : State::Idle;
+        }
+        bool clearDisconnect() {
+            if (!owesDisconnect()) return false;
+            state = State::Idle;
+            return true;
+        }
+    } rfuLink_;
     bool remoteRfuEnabled_ = false;
     uint64_t rfuGuestFrameCount_ = 0;
     uint32_t linkedFrameCarry_ = 0;
