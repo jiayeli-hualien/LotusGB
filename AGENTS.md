@@ -68,3 +68,18 @@ Commit the generated header together with the CSV or generator change so builds 
 - Use hardware documentation and targeted tests to understand Game Boy behavior. GBIT is a useful integration check. When evidence shows a difference is needed for ROM compatibility or playability, a deliberate compatibility behavior is acceptable; explain the guest-visible difference and preserve it with a focused regression test.
 - Model CPU progress in M-cycle steps unless a demonstrated observable timing requirement needs finer clock detail.
 - Preserve the distinction between STOP and HALT state and test their wake-up behavior when changing those paths.
+
+## Issue labels
+
+Each issue carries exactly one label from each of three dimensions. Keep
+each dimension to at most five labels; adding a new label needs maintainer
+agreement.
+
+- Priority: `P1`, `P2`, `P3`.
+  - `P1` blocks players or the supported scope, including a policy decision
+    and its implementation.
+  - `P2` is meaningful player-facing friction or a known limitation.
+  - `P3` is cleanup, maintenance, observation or minor player-facing
+    issues with negligible impact; it blocks nobody.
+- Module: `gb`, `gba`, `link-policy`, `build`, `shared`.
+- Type: `decision`, `feature`, `known-limitation`, `bug`, `maintenance`.
