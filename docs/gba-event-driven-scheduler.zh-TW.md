@@ -45,7 +45,7 @@ RFU 一節依 PR #41 merge 後（dev，AsyncAdapter 為唯一 completion mode）
 | 可觀察 bus access（IO／palette／VRAM／OAM／EEPROM／save／RTC GPIO）前 flush | 已實作 |
 | Flush 後才標 scheduler dirty（deadline cache 失效順序）＋ timer 啟用回歸測試 | 已實作 |
 | Kill switch `LOTUSGBA_DISABLE_EVENT_SCHEDULER=1` | 已實作 |
-| Link／remote 啟用時退回逐指令 cadence（比規格嚴格，link 尚無 scheduler 收益） | 已實作 |
+| Link／remote 啟用時逐指令執行 `tick()`，延後重算 deadline | 已實作 |
 | Per-node dirty mask 掃描分派、delta 輪次、neighbors 傳播 | 未實作；量測顯示 tick 檢查已非大頭，收益上限低，待 perf 證據再議 |
 | Audio sample slot | 未實作；audio 只有 frame-sequencer edge 一格 |
 | Halt fast-forward 吸收進 scheduler | 未實作；仍為獨立路徑 |
@@ -668,6 +668,10 @@ Link Cable remote 路徑同樣有 buffered protocol 與 stall checkpoint。
   Deadline batching 沿用同一原則：link 啟用期間跳躍不得跨過
   下一個 pump 邊界（幀的 1/8）與任何 stall checkpoint；
   無法驗證不跨越，就退回逐指令推進。
+- **逐指令路徑**：連線期間或設定 `LOTUSGBA_DISABLE_EVENT_SCHEDULER` 時，
+  每條指令照常執行 `tick()`，只標記 `schedulerDirty_`。此路徑不使用
+  deadline。恢復合併時，第一條指令在比較累積週期前重算 deadline。
+  `testTimerDeadlineAfterLinkDisconnect` 驗證斷線後首幀的 timer IRQ 時機。
 - **Serial deadline 邊界**：本地倒數完成是 deadline（第 4 節），
   「對端資料到達」不是；完成時刻可登記，資料就緒只能在
   checkpoint 確認，兩者不可混為一談。

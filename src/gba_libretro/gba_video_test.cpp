@@ -1305,6 +1305,37 @@ void testSchedulerTimerEnableDeadline() {
     assert(markerCycle - enableCycle < 200);
 }
 
+void testTimerDeadlineAfterLinkDisconnect() {
+    auto rom = loopingRom();
+    rom.resize(0xC8);
+    const uint32_t code[] = {0xE321F05F, 0xEAFFFFFE}; // Enable IRQs, then spin.
+    for (size_t i = 0; i < 2; ++i)
+        for (unsigned b = 0; b < 4; ++b)
+            rom[0xC0 + 4 * i + b] = static_cast<uint8_t>(code[i] >> (8 * b));
+    GbaSystem system(std::move(rom));
+    system.write32(0x03007FFC, 0x03000000);
+    system.write32(0x03000000, 0xE3A00402); // mov r0, #0x02000000
+    system.write32(0x03000004, 0xE5800000); // str r0, [r0]
+    system.write32(0x03000008, 0xEAFFFFFE); // b .
+    uint64_t marker = UINT64_MAX;
+    system.setMemoryWriteObserver([&](uint32_t address, uint32_t, uint8_t) {
+        if (address == 0x02000000)
+            marker = system.emulatedCycles();
+    });
+    system.write16(0x04000200, 8);
+    system.write16(0x04000208, 1);
+    // Timer 0 overflows one prescaler tick into the first unlinked frame.
+    constexpr uint32_t overflow = 2 * GbaSystem::CYCLES_PER_FRAME + 64;
+    system.write16(0x04000100, 0x10000 - overflow / 64);
+    system.write16(0x04000102, 0x00C1);
+    assert(system.runFrame().success); // Prime the single-player deadlines.
+    system.configureRemoteMultiplayerLink(false, true, {}, {}, {});
+    assert(system.runFrame().success);
+    system.disconnectRemoteMultiplayerLink();
+    assert(system.runFrame().success);
+    assert(marker >= overflow && marker < overflow + 100);
+}
+
 void testAffineSetSoftwareInterrupts() {
     {
         GbaSystem system(affineSetRom(0x0F));
@@ -2266,6 +2297,7 @@ int main() {
     testLz77SoftwareInterrupts();
     testLz77AllowsIrqBeforeCompletion();
     testSchedulerTimerEnableDeadline();
+    testTimerDeadlineAfterLinkDisconnect();
     testAffineSetSoftwareInterrupts();
     testMode0TextBackgroundPixelsAndScroll();
     testBackgroundMosaic();
