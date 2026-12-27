@@ -116,7 +116,7 @@ reconciled with the captured trace before treating the test as proof of correct 
 | `26` | Receive link-layer data. Response body is one role-specific receive-metadata word followed by LLSF bytes; empty poll has no body. | Returns completed adapter RX data. Transport credit follows bounded adapter admission, not ROM consumption. |
 | `27` | Change SIO clock role, no request body. | Changes the SIO role after its ACK. |
 | `28` | Adapter-to-guest data-ready-and-change event; normally no body, with an optional one-word form in the library API. Guest ACK is `A8`. | Synthesizes the event when the current scheduling condition is met. |
-| `29` | Adapter-to-guest disconnected-and-change event with one packed slot/reason word; guest ACK is `A9`. | A network disconnect with adapter clock ownership and no event already in flight sends `0x29`, the slot/reason word, then waits for `0xA9` before restoring the guest clock. Other disconnect timing clears connection state directly. |
+| `29` | Adapter-to-guest disconnected-and-change event with one packed slot/reason word; guest ACK is `A9`. | A network disconnect with adapter clock ownership and no event already in flight sends `0x29`, the slot/reason word, then waits for `0xA9` before restoring the guest clock. A child that owns SIO can also report peer loss at the next clock handoff (see below). |
 | `30` | Disconnect request with one slot bitmask word. | Clears local connection state and notifies the network peer. |
 | `31`–`36` | Test/recovery and undocumented commands. `32`–`34` are child recovery; `35`/`36` have special clock/event behavior. | Not implemented. Emerald's ordinary profile disables link recovery, but these paths are not generally supported. |
 | `37` | Parent resume-retransmit-and-change request. | Re-arms a retained parent attempt without adding a network copy; rejects requests with no outstanding attempt. |
@@ -320,6 +320,22 @@ can release main-loop callbacks while communication waits, but does not remove
 the round trips needed to exchange data, and game-level readiness still waits
 for real peer data. Actual animation smoothness, input response and transfer
 duration still require game-level compatibility measurements.
+
+### Child disconnect during clock handoff (#83)
+
+The parent can leave while Emerald is between a child receive (`0x26`) and
+the next send-and-change (`0x25`), or before the child reads the local
+`A5` response. Clearing the clock change in this window can leave the guest
+without the disconnect event and cause a communication error on exit.
+
+The emulator immediately clears network data and retains one disconnect
+notification for the child. For a valid `0x25`, the local `A5` permits the
+clock handoff without sending or retaining the payload or granting peer
+credit. A plain send (`0x24`) remains rejected. The next adapter turn after
+`A5` or a clock-only `A7` reports `0x29`, then the slot/reason and `A9`
+handshake finish normally. Reset, stop or a new search cancels the deferred
+notification. This is an Emerald compatibility rule. Hardware behavior
+during this race remains unverified.
 
 ### Connection and acknowledgement contracts
 

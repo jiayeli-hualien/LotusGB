@@ -519,6 +519,64 @@ void asyncReadinessBarrier() {
     pair.parent->receiveRemoteRfuDisconnect();
     require(receive(*pair.parent, true).empty(), "barrier data leaked after disconnect");
 }
+void childDisconnectDuringHandoff() {
+    for (bool beforeRequest : {true, false}) {
+        Pair pair({});
+        auto &child = *pair.child;
+        receive(child, false);
+        if (beforeRequest) {
+            child.receiveRemoteRfuDisconnect();
+            require(command(child, 0x24, {4u << 8, 1}).ack == 0x996601EE,
+                    "disconnected child accepted plain TX");
+            require(command(child, 0x25, {4u << 8}).ack == 0x996601EE,
+                    "truncated TX switched clocks");
+        }
+        require(transfer(child, 0x99660225) == 0x80000000 &&
+                transfer(child, 4u << 8) == 0x80000000 &&
+                transfer(child, 1) == 0x80000000, "child TX request failed");
+        if (!beforeRequest)
+            child.receiveRemoteRfuDisconnect(); // After submission, before A5.
+        require(transfer(child, 0x80000000) == 0x996600A5, "lost clock handoff");
+        require(pair.up.packets.size() == (beforeRequest ? 0u : 1u),
+                "disconnect sent or replayed an uplink");
+        arm(child);
+        step(child);
+        require(child.read32(DATA) == 0x99660129, "missing disconnect header");
+        const auto clock = [&](uint32_t word) {
+            child.write16(CONTROL, 0x500A);
+            child.write16(CONTROL, 0x5002);
+            child.write32(DATA, word);
+            child.write16(CONTROL, 0x5082);
+            step(child);
+            return child.read32(DATA);
+        };
+        require(clock(0x80000000) == 1, "wrong disconnect slot or reason");
+        require(clock(0x996600A9) == 0x80000000, "disconnect ACK failed");
+        child.write16(CONTROL, 0x500A);
+        child.write16(CONTROL, 0x5003);
+        require(command(child, 0x25, {4u << 8, 1}).ack == 0x996601EE,
+                "disconnect allowed another handoff");
+    }
+}
+void childDisconnectLifetime() {
+    Pair pair({});
+    auto &child = *pair.child;
+    child.receiveRemoteRfuDisconnect();
+    require(command(child, 0x27).ack == 0x996600A7, "clock change rejected");
+    arm(child);
+    step(child);
+    require(child.read32(DATA) == 0x99660129, "clock change lost disconnect");
+
+    for (uint8_t id : std::array<uint8_t, 4>{0x10, 0x19, 0x1C, 0x3D}) {
+        Pair fresh({});
+        auto &endpoint = *fresh.child;
+        endpoint.receiveRemoteRfuDisconnect();
+        require(command(endpoint, id).ack == (0x99660080u | id), "restart failed");
+        require(command(endpoint, 0x25, {4u << 8, 1}).ack == 0x996601EE,
+                "stale disconnect survived reset, search or stop");
+        require(fresh.up.packets.empty(), "stale uplink after restart");
+    }
+}
 void asyncPump() {
     Pair pair({});
     require(command(*pair.child, 0x24, {4u << 8, 0x12345678}).ack == 0x996600A4,
@@ -577,6 +635,8 @@ int main(int argc, char **argv) {
     run("async_uplink", asyncUplink);
     run("async_local_completion", asyncCompletionAndPressure);
     run("async_readiness_barrier", asyncReadinessBarrier);
+    run("child_disconnect_handoff", childDisconnectDuringHandoff);
+    run("child_disconnect_lifetime", childDisconnectLifetime);
     run("async_receive_pump", asyncPump);
     run("async_pump_disconnect", asyncPumpDisconnect);
     run("async_ni_identity", [] {
