@@ -404,7 +404,7 @@ public:
             using U = std::make_unsigned_t<T>;
             U n = 0;
             for (size_t i = 0; i < sizeof(T); ++i)
-                n |= static_cast<U>(data[position++]) << (i * 8);
+                n = static_cast<U>(n | (static_cast<U>(data[position++]) << (i * 8)));
             if constexpr (std::is_signed_v<T>) {
                 v = n <= static_cast<U>(std::numeric_limits<T>::max())
                     ? static_cast<T>(n) : static_cast<T>(-1 - static_cast<T>(static_cast<U>(~n)));

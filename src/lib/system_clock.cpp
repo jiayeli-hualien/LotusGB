@@ -47,7 +47,7 @@ RetStepOneCycle SystemClock::stepIdle(bool clockCpuDevices) {
     elapsedTCycles += elapsed;
     RetStepOneCycle result;
     result.success = true;
-    result.tCyclesElapsed = elapsed;
+    result.tCyclesElapsed = static_cast<unsigned>(elapsed);
     return result;
 }
 

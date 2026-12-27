@@ -1686,9 +1686,9 @@ void renderScreen(const GameBoySystem &system, unsigned slot, unsigned width) {
         const uint8_t gray = static_cast<uint8_t>(255 - shade * 85);
         const uint16_t rgb = colors[i];
         const auto expand = [](unsigned x) { return (x << 3) | (x >> 2); };
-        const uint8_t red = color ? expand(rgb & 31) : gray;
-        const uint8_t green = color ? expand((rgb >> 5) & 31) : gray;
-        const uint8_t blue = color ? expand((rgb >> 10) & 31) : gray;
+        const uint8_t red = color ? static_cast<uint8_t>(expand(rgb & 31)) : gray;
+        const uint8_t green = color ? static_cast<uint8_t>(expand((rgb >> 5) & 31)) : gray;
+        const uint8_t blue = color ? static_cast<uint8_t>(expand((rgb >> 10) & 31)) : gray;
         const size_t pixel = (i / VIDEO_WIDTH) * width + slot * VIDEO_WIDTH + i % VIDEO_WIDTH;
         if (useXrgb8888) {
             xrgb8888Frame[pixel] = (static_cast<uint32_t>(red) << 16) |
