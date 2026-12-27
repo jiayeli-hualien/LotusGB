@@ -1385,6 +1385,9 @@ void GbaSystem::beginRemoteBufferedChildTransfer() {
     if (multiplayerBusy_ || remoteChildAwaitingSend_ || !remoteLinkConnected_ ||
         !inMultiplayerMode() || emulatedCycles_ < remoteNextChildPulseCycle_)
         return;
+    // A locally scheduled pulse starts outside a guest IO write. Charge
+    // idle cycles before arming SIO and sampling the VBlank offset.
+    flushPendingTick();
     ++remoteTransferSequence_;
     // The matched Emerald guest can reject the real handshake when its last
     // discovery count differs. Repeat the already observed parent handshake
@@ -4377,9 +4380,15 @@ Arm7Tdmi::StepResult GbaSystem::stepCpu() {
         emulatedCycles_ += result.cycles;
         static const bool schedulerDisabled =
             std::getenv("LOTUSGBA_DISABLE_EVENT_SCHEDULER") != nullptr;
-        if (schedulerDisabled || linkPeer_ || remoteLinkEnabled_ ||
-            remoteRfuEnabled_) {
-            // Link checkpoints keep the exact per-instruction cadence.
+        // Only defer idle peripheral time. An RFU slave clock can wait on
+        // radio state, and a cable completion can call the transport.
+        const bool serialActive = multiplayerBusy_ || normalSerialBusy_;
+        const bool strictCable = remoteLinkEnabled_ &&
+            (!remoteBufferedProtocolRequested_ ||
+             (remoteLinkChild_ && !remoteBufferedProtocolActive_) ||
+             remotePendingLocalDataBlock_ || !remotePendingStarts_.empty());
+        if (schedulerDisabled || linkPeer_ || strictCable ||
+            ((remoteLinkEnabled_ || remoteRfuEnabled_) && serialActive)) {
             flushPendingTick();
             tick(result.cycles);
             // This path never consults deadlines. Rebuild them on the first
@@ -4410,6 +4419,7 @@ GbaSystem::FrameResult GbaSystem::runFrame() {
         const bool cablePump = remoteLinkEnabled_ && remoteLinkConnected_ &&
             remoteBufferedProtocolRequested_ && remoteEventPump_;
         if ((rfuPump || cablePump) && remoteFrameCycles_ >= nextNetworkPoll) {
+            flushPendingTick(); // Commit local time before external state changes.
             nextNetworkPoll += CYCLES_PER_FRAME / 8;
             // A receive callback can disconnect and clear the installed pump.
             // Keep this invocation alive and re-check state after it returns.
@@ -4419,6 +4429,7 @@ GbaSystem::FrameResult GbaSystem::runFrame() {
         }
         if (remoteLinkEnabled_ && remoteBufferedProtocolRequested_ &&
             !servicePendingRemoteDataBlock()) {
+            flushPendingTick();
             remoteFrameStalled_ = true;
             return {true, elapsed};
         }
@@ -4473,22 +4484,27 @@ GbaSystem::FrameResult GbaSystem::runFrame() {
                 // is waiting for its real peer word. The frontend can present
                 // the current frame again while polling the network on its
                 // next run; the guest resumes as soon as the word arrives.
+                flushPendingTick();
                 remoteFrameStalled_ = true;
                 return {true, elapsed};
             }
             if (shouldPaceRemoteFrame()) {
+                flushPendingTick();
                 remoteFrameStalled_ = true;
                 return {true, elapsed};
             }
         }
         if (remoteChecksActive && shouldPaceRemoteFrame()) {
+            flushPendingTick();
             remoteFrameStalled_ = true;
             return {true, elapsed};
         }
         remoteFrameStalled_ = false;
         const auto result = stepCpu();
-        if (!result.success)
+        if (!result.success) {
+            flushPendingTick();
             return {false, elapsed};
+        }
         remoteFrameCycles_ += result.cycles;
         elapsed += result.cycles;
     }

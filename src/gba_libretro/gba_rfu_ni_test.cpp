@@ -533,6 +533,29 @@ void asyncPump() {
     pair.parent->setRemoteRfuEventPump({});
     require(receive(*pair.parent, true) == bytes({0x12345678}, 4), "in-frame packet was not published");
 }
+void pumpTimerBoundary() {
+    Pair pair({});
+    auto &system = *pair.parent;
+    const auto start = system.emulatedCycles();
+    constexpr auto period = GbaSystem::CYCLES_PER_FRAME / 8;
+    unsigned polls = 0;
+    system.setRemoteRfuEventPump([&] {
+        const auto elapsed = system.emulatedCycles() - start;
+        const auto target = polls * period;
+        require(elapsed >= target && elapsed < target + 32,
+                "pump missed the instruction crossing its checkpoint");
+        if (polls == 0) {
+            system.write16(0x04000100, 0);
+            system.write16(0x04000102, 0x80);
+        } else {
+            require(system.read16(0x04000100) == static_cast<uint16_t>(elapsed),
+                    "pump observed stale timer cycles");
+        }
+        ++polls;
+    });
+    step(system);
+    require(polls == 8, "uninterrupted RFU frame lost a pump");
+}
 void asyncPumpDisconnect() {
     Pair pair({});
     unsigned polls = 0;
@@ -578,6 +601,7 @@ int main(int argc, char **argv) {
     run("async_local_completion", asyncCompletionAndPressure);
     run("async_readiness_barrier", asyncReadinessBarrier);
     run("async_receive_pump", asyncPump);
+    run("pump_timer_boundary", pumpTimerBoundary);
     run("async_pump_disconnect", asyncPumpDisconnect);
     run("async_ni_identity", [] {
         const Scenario s{1, 2, 1, 0, 480, false, 8};
