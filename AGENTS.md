@@ -78,7 +78,8 @@ agreement.
 - Priority: `P1`, `P2`, `P3`.
   - `P1` blocks players or the supported scope, including a policy decision
     and its implementation.
-  - `P2` is player-facing friction or a known limitation.
-  - `P3` is cleanup, maintenance or observation; it blocks nobody.
+  - `P2` is meaningful player-facing friction or a known limitation.
+  - `P3` is cleanup, maintenance, observation or minor player-facing
+    issues with negligible impact; it blocks nobody.
 - Module: `gb`, `gba`, `link-policy`, `build`, `shared`.
 - Type: `decision`, `feature`, `known-limitation`, `bug`, `maintenance`.
