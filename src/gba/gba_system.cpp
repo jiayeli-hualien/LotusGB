@@ -4382,7 +4382,9 @@ Arm7Tdmi::StepResult GbaSystem::stepCpu() {
             // Link checkpoints keep the exact per-instruction cadence.
             flushPendingTick();
             tick(result.cycles);
-            recomputeDeadlines(0);
+            // This path never consults deadlines. Rebuild them on the first
+            // batched instruction after disconnect, before testing its span.
+            schedulerDirty_ = true;
         } else {
             pendingTickCycles_ += result.cycles;
             if (schedulerDirty_)
