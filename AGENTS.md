@@ -83,3 +83,20 @@ agreement.
     issues with negligible impact; it blocks nobody.
 - Module: `gb`, `gba`, `link-policy`, `build`, `shared`.
 - Type: `decision`, `feature`, `known-limitation`, `bug`, `maintenance`.
+
+## Token-saving rules
+
+- Prefer headless tests, scripted input, read-only state assertions,
+  serial counters, and logs. Capture screenshots only when needed to
+  diagnose a stall or verify visual output.
+- Start from the files named in the task and locate related code with
+  targeted searches. Expand the reading scope as needed; avoid
+  scanning the whole repo without a purpose.
+- Do not paste large logs into the conversation. Filter to the key
+  lines and report conclusions, failure causes, and necessary evidence.
+- Split complex tasks into verifiable steps and execute them
+  autonomously. Report at major milestones, when blocked, or when a
+  decision is needed.
+- When the conversation context grows long, summarize progress,
+  verified results, and open items, and suggest starting a new
+  conversation when needed.
