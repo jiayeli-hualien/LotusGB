@@ -84,9 +84,19 @@ agreement.
 - Module: `gb`, `gba`, `link-policy`, `build`, `shared`.
 - Type: `decision`, `feature`, `known-limitation`, `bug`, `maintenance`.
 
-## Token 節省規則
-- 測試一律 headless，斷言 memory state。不開 GUI、不截圖，除非使用者明說要 GUI 驗證。
-- 先讀任務指定的檔案，不要全 repo 探索。需要更多檔案時，先列清單說明理由，不要自己逐個打開。
-- 不要貼大段 log 回對話；先 grep 關鍵行，只回結論和失敗原因。
-- 任務拆小步：一次只做一件事，給驗收標準，做完回報再下一步。
-- 對話 context 過長時，主動總結進度並建議開新對話，不要硬撐長對話。
+## Token-saving rules
+
+- Prefer headless tests, scripted input, read-only state assertions,
+  serial counters, and logs. Capture screenshots only when needed to
+  diagnose a stall or verify visual output.
+- Start from the files named in the task and locate related code with
+  targeted searches. Expand the reading scope as needed; avoid
+  scanning the whole repo without a purpose.
+- Do not paste large logs into the conversation. Filter to the key
+  lines and report conclusions, failure causes, and necessary evidence.
+- Split complex tasks into verifiable steps and execute them
+  autonomously. Report at major milestones, when blocked, or when a
+  decision is needed.
+- When the conversation context grows long, summarize progress,
+  verified results, and open items, and suggest starting a new
+  conversation when needed.
