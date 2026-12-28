@@ -371,10 +371,11 @@ void GameBoySystem::initializeCgbPostBootState() {
         // Synthetic no-BIOS compatibility startup uses a neutral palette.
         // A supplied BIOS remains responsible for title/input colorization.
         for (auto index : {0xFF68, 0xFF6A}) {
-            ppu.write(index, 0x80);
+            ppu.write(static_cast<uint16_t>(index), 0x80);
             for (unsigned palette = 0; palette < (index == 0xFF68 ? 1u : 2u); ++palette)
-                for (uint16_t color : {0x7FFF, 0x56B5, 0x294A, 0}) {
-                    ppu.write(index + 1, color & 255); ppu.write(index + 1, color >> 8);
+                for (auto color : {0x7FFF, 0x56B5, 0x294A, 0}) {
+                    ppu.write(static_cast<uint16_t>(index + 1), static_cast<uint8_t>(color & 255));
+                    ppu.write(static_cast<uint16_t>(index + 1), static_cast<uint8_t>(color >> 8));
                 }
         }
         cgbIo->initializeCompatibility();

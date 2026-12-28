@@ -661,13 +661,13 @@ void Cartridge::writeExternalRam(uint16_t address, uint8_t value) {
 uint8_t Cartridge::readMbc7Register(uint16_t address) const {
     switch (address & 0x00F0) {
     case 0x20:
-        return mbc7LatchedAccelerometerX & 0xFF;
+        return static_cast<uint8_t>(mbc7LatchedAccelerometerX & 0xFF);
     case 0x30:
-        return mbc7LatchedAccelerometerX >> 8;
+        return static_cast<uint8_t>(mbc7LatchedAccelerometerX >> 8);
     case 0x40:
-        return mbc7LatchedAccelerometerY & 0xFF;
+        return static_cast<uint8_t>(mbc7LatchedAccelerometerY & 0xFF);
     case 0x50:
-        return mbc7LatchedAccelerometerY >> 8;
+        return static_cast<uint8_t>(mbc7LatchedAccelerometerY >> 8);
     case 0x60:
         return 0x00;
     case 0x70:
