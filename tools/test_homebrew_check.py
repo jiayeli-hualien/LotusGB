@@ -75,7 +75,6 @@ class HomebrewOutputTests(unittest.TestCase):
         self.assertEqual(result['post_restore_input_differing_pixels'], 100)
 
     def test_big2small_save_cycle_rejects_missing_progress_or_input_response(self):
-        title = bytearray(self.rgb)
         progressed_title = bytearray(self.rgb)
         for pixel in range(10):
             progressed_title[pixel * 3:pixel * 3 + 3] = b'\xff\xff\xff'

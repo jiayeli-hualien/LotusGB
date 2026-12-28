@@ -68,6 +68,11 @@ RETROARCH_INFO_DIR ?= $(HOME)/Library/Application Support/RetroArch/info
 
 all: build
 
+.PHONY: lint
+lint:
+	ruff check --no-cache tools tests
+	actionlint
+
 $(build_dir):
 	mkdir -p "$@"
 
