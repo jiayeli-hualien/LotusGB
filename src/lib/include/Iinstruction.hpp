@@ -57,10 +57,6 @@ struct InstState {
     uint16_t iduAddress = 0;
 };
 
-InstState* createInitState();
-void destoryInitState(InstState* pInstState);
-void clearInitState(InstState* pInstState);
-
 using SUB_FUNC_OP_RET = void;
 
 #define SUB_FUNC_PARAMS InstState *pInstState, Reg *pReg

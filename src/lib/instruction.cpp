@@ -6,18 +6,6 @@
 
 namespace LOTUSGB {
 
-InstState* createInitState() {
-    return new InstState;
-}
-
-void destoryInitState(InstState* pInstState) {
-    delete pInstState;
-}
-
-void clearInitState(InstState* pInstState) {
-    *pInstState = {};
-}
-
 Instruction::Instruction(std::string name, int memCycle,
 std::vector<FUNC_TYPE> &&funcList):name(name), memCycles(memCycle), funcPerMemCycle(funcList)
 {
