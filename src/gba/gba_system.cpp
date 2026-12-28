@@ -356,7 +356,6 @@ void GbaSystem::reset() {
     rfuAdapter_ = {};
     rfuLink_.clearDisconnect();
     rfuBroadcastData_.fill(0);
-    rfuSystemConfig_ = 0;
     rfuSearchingChildren_ = false;
     rfuSearchingParents_ = false;
     externalWorkRam_.fill(0);
@@ -2462,9 +2461,8 @@ void GbaSystem::answerEmeraldRfuRequest(
         }
         break;
     case 0x17: // RFU system configuration.
+        // The link model does not use the timing or slot settings.
         accepted = request.payload.size() == 1;
-        if (accepted)
-            rfuSystemConfig_ = request.payload.front();
         break;
     case 0x19: // Start child search.
         accepted = noParameters();

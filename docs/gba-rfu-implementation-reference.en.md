@@ -107,7 +107,7 @@ reconciled with the captured trace before treating the test as proof of correct 
 | `14` | Slot status. | Not implemented; rejected by the default path. |
 | `15` | Config status. | Not implemented; rejected by the default path. |
 | `16` | Game configuration, six words containing serial/game/user identification. | Stores six words as the peer advertisement payload. Full RFU identity/checksum behavior is not modeled. |
-| `17` | System configuration, one word: MC timer, max multi-frame count and available slots. | Stores the word; does not schedule RFU radio timing from it. |
+| `17` | System configuration, one word: MC timer, max multi-frame count and available slots. | Requires exactly one word. The link model ignores its timing and slot settings. |
 | `19`–`1B` | Start, poll and end child search. | Mapped to network advertisement and connection state. |
 | `1C`–`1E` | Start, poll and end parent search. | Mapped to network advertisement and parent discovery. |
 | `1F`–`21` | Start, poll and finalize connection to selected parent. | Mapped to a two-peer network connection. Multi-child slot allocation is not modeled. |
