@@ -351,10 +351,19 @@ The parent can leave while the child is acknowledging data ready
 or before the child reads the local `A5` response. Losing the notification
 in any of these windows can cause a communication error on exit.
 
-The emulator immediately clears network data and retains one disconnect
-notification for the child. Duplicate resets leave it intact. Peer loss
-supersedes queued data whose `0x28` header has not started. An in-flight
-`0x28` finishes with its original `A8` before the next handoff.
+An ordered RFU reset closes the send window and records how many earlier
+packets still await admission. Both roles can finish reading those packets,
+the adapter queue and any in-flight `0x26` response. Admission returns
+transport credit. The last response word releases the reset. Later data
+waits for the disconnected path, which advances sequence and returns credit
+without exposing stale bytes to the guest.
+
+An empty receive path releases the reset immediately. A local disconnect or
+60 frame calls without a completed read aborts the drain. Repeated resets
+cannot extend the packet boundary or restart the watchdog. Immediate peer
+loss bypasses the drain. Once loss takes effect, the child retains one
+disconnect notification. An in-flight `0x28` finishes with its original
+`A8` before the next handoff.
 
 For a valid `0x25`, the local `A5` permits the
 clock handoff without sending or retaining the payload or granting peer
@@ -366,7 +375,7 @@ Hardware behavior during this race remains unverified.
 
 #### Why a repeated peer reset cannot replay the notification
 
-For one child session, follow the notification from the first peer reset to
+For one child session, follow the notification from effective peer loss to
 `A9`. While pending, it belongs to exactly one of two places:
 
 - Before the header, the link is `PeerLost`. Completing the previous `A8`
@@ -493,6 +502,8 @@ There are no wall-clock sleeps. A single case can be selected, for example:
 | `oracle`, `connection_identity` | Independent NI oracle and own adapter ID |
 | `async_uplink`, `async_local_completion` | Unsolicited ordered child uplinks; local parent completion with empty RX; immutable pending write under delayed credit |
 | `async_readiness_barrier` | Ordered block data arrives before actual peer readiness; nothing is fabricated |
+| `ordered_child_disconnect`, `ordered_parent_disconnect` | Earlier RX survives reset in both directions without further peer sends |
+| `ordered_reset_during_read`, `ordered_disconnect_abort` | Complete the response before reset, bound stalled reads and isolate reconnects |
 | `async_receive_pump`, `async_pump_disconnect` | Bounded in-frame receive polling and reentrant disconnect |
 | `async_ni_identity`, `async_ni_lost_ack` | Complete NI identity over the independent streams, including guest-owned recovery from one lost NI ACK |
 | `wrong_serial` | Finish NI transfer but reject the identity's serial number |
