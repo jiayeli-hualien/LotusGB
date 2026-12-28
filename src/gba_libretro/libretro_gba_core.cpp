@@ -1106,7 +1106,7 @@ void sendRfuDataAccepted(uint32_t sequence) {
 
 void sendRfuDisconnect() {
     clearRfuSendWindow();
-    net.deferredRfuData.clear();
+    // Drain outstanding RX through DroppedDisconnected to preserve sequence.
     sendPacket(makePacket(PacketType::RfuDisconnect));
 }
 
@@ -1409,6 +1409,8 @@ void receiveRfuConnectionRequest(const uint8_t *data, size_t size) {
     const uint32_t sequence = static_cast<uint32_t>(readInteger(data, 4));
     const uint16_t sourceId = static_cast<uint16_t>(readInteger(data + 4, 2));
     const uint16_t targetId = static_cast<uint16_t>(readInteger(data + 6, 2));
+    // Settle stale credits before a new connection can admit data.
+    drainDeferredRfuData();
     const bool accepted = gbaSystem->receiveRemoteRfuConnectionRequest(
         sequence, sourceId, targetId);
     sendRfuConnectionResult(sequence, sourceId, 0, accepted);
@@ -1421,6 +1423,7 @@ void receiveRfuConnectionResult(const uint8_t *data, size_t size) {
         throw std::runtime_error("Invalid GBA RFU connection result");
     const uint32_t sequence = static_cast<uint32_t>(readInteger(data, 4));
     const uint16_t targetId = static_cast<uint16_t>(readInteger(data + 4, 2));
+    drainDeferredRfuData();
     if (!gbaSystem->receiveRemoteRfuConnectionResult(
             sequence, targetId, data[6], data[7] != 0))
         throw std::runtime_error("GBA rejected RFU connection result");
@@ -1514,8 +1517,7 @@ void receiveRfuDisconnect(const uint8_t *, size_t size) {
     if (size != 0 || !net.rfuConfigured || !gbaSystem)
         throw std::runtime_error("Invalid GBA RFU disconnect message");
     clearRfuSendWindow();
-    gbaSystem->receiveRemoteRfuDisconnect();
-    net.deferredRfuData.clear();
+    gbaSystem->queueRemoteRfuDisconnect(net.deferredRfuData.size());
     ++net.rfuMessagesReceived;
     logMessage(RETRO_LOG_INFO,
                "GBA Netplay peer reset the RFU adapter link");

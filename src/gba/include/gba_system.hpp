@@ -175,6 +175,7 @@ public:
         uint32_t sequence, uint8_t payloadBytes,
         const std::vector<uint32_t> &frameWords);
     void receiveRemoteRfuDisconnect();
+    void queueRemoteRfuDisconnect(size_t deferred);
     void disconnectRemoteRfuLink();
     void disconnectRemoteMultiplayerLink();
     FrameResult runLinkedFrame();
@@ -554,6 +555,12 @@ private:
     RfuDataAcceptedSender sendRfuDataAccepted_;
     RfuDisconnectSender sendRfuDisconnect_;
     GbaRfuDataChannel rfuDataChannel_;
+    void finishOrderedRfuDisconnect();
+    struct OrderedDisconnect {
+        size_t deferred;
+        unsigned idleFrames = 0;
+    };
+    std::optional<OrderedDisconnect> rfuClosing_;
     struct RemoteRfuData {
         uint32_t sequence = 0;
         uint8_t payloadBytes = 0;

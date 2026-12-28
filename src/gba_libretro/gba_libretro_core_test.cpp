@@ -2399,6 +2399,13 @@ void runRemoteRfuNetpacketCheck(char region, const char *kanto = nullptr) {
 
     const std::vector<uint8_t> resetPacket{'L', 'G', 'B', 'A', 11};
     netpacket->receive(resetPacket.data(), resetPacket.size(), 1);
+    netpacket->receive(resetPacket.data(), resetPacket.size(), 1);
+    // Duplicate reset must not restart the ordered stream or mint credit.
+    staleData[5] = 2;
+    netpacket->receive(staleData.data(), staleData.size(), 1);
+    assert(sentNetpackets.size() == 2);
+    assert(sentNetpackets.back() ==
+           std::vector<uint8_t>({'L', 'G', 'B', 'A', 10, 2, 0, 0, 0}));
     assert(std::any_of(logMessages.begin(), logMessages.end(), [](const auto &message) {
         return message.find("peer reset the RFU adapter link") !=
                std::string::npos;
