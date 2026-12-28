@@ -627,6 +627,35 @@ void childDisconnectDuringEventAck() {
     finishChildDisconnect(child);
 }
 
+void childRepeatedLossAcrossHandoff() {
+    Pair pair({});
+    auto &child = *pair.child;
+    require(command(child, 0x27).ack == 0x996600A7, "child clock change failed");
+    arm(child);
+    require(command(*pair.parent, 0x24, {4, 1}).ack == 0x996600A4, "parent TX failed");
+    pair.down.tick(child, 1);
+    step(child);
+    require(child.read32(DATA) == 0x99660028, "missing data-ready header");
+
+    // The same loss spans the old event, the local handoff and the next turn.
+    child.receiveRemoteRfuDisconnect();
+    child.receiveRemoteRfuDisconnect();
+    require(event(child), "repeated loss interrupted A8");
+    require(transfer(child, 0x99660225) == 0x80000000 &&
+            transfer(child, 4u << 8) == 0x80000000 &&
+            transfer(child, 1) == 0x80000000, "handoff request failed");
+    child.receiveRemoteRfuDisconnect();
+    require(transfer(child, 0x80000000) == 0x996600A5, "duplicate reset lost A5");
+    child.receiveRemoteRfuDisconnect();
+    require(pair.up.packets.empty(), "handoff sent data after peer loss");
+    finishChildDisconnect(child);
+
+    require(command(child, 0x27).ack == 0x996600A7, "rearm failed");
+    arm(child);
+    step(child);
+    require(child.read32(DATA) == 0x99660028, "disconnect replayed after A9");
+}
+
 void childDisconnectDuringHandoff() {
     for (bool beforeRequest : {true, false}) {
         Pair pair({});
@@ -770,6 +799,7 @@ int main(int argc, char **argv) {
     run("child_duplicate_disconnect", childDuplicateDisconnect);
     run("child_disconnect_event_ack", childDisconnectDuringEventAck);
     run("child_reconnect", childReconnectClearsDisconnect);
+    run("child_repeated_loss_across_handoff", childRepeatedLossAcrossHandoff);
     run("child_disconnect_handoff", childDisconnectDuringHandoff);
     run("child_disconnect_lifetime", childDisconnectLifetime);
     run("async_receive_pump", asyncPump);
