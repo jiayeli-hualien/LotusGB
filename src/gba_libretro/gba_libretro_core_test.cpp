@@ -1069,15 +1069,40 @@ void runRemoteSioEventPumpCheck() {
     waiting.write16(send, 0x1234);
     waiting.write16(control, 0x6083);
 
-    const auto stalledFrame = waiting.runFrame();
+    using namespace std::chrono_literals;
+    using Clock = GbaSystem::RemoteWaitClock::Clock;
+    Clock::time_point now{};
+    const GbaSystem::RemoteWaitClock clock{
+        [&] { return now; },
+        [&](Clock::duration delay) {
+            assert(delay > 0us && delay <= 100us);
+            now += delay;
+        }};
+    const auto stalledFrame = waiting.runFrameWithRemoteWaitClock(clock);
     assert(stalledFrame.success);
     assert(stalledFrame.cycles > 0 &&
            stalledFrame.cycles < GbaSystem::CYCLES_PER_FRAME);
-    // Bounded in-frame wait (Issue #105): the stall point polls repeatedly
-    // within its budget, then still stall-returns cleanly on expiry. Poll
-    // count is bounded by budget/interval plus scheduling slack; this is a
-    // frame/poll budget assertion, not a wall-clock gate.
-    assert(waitingPolls > 1 && waitingPolls <= 64);
+    assert(waitingPolls == 20);
+    assert(now.time_since_epoch() == 2ms);
+    assert(waiting.remoteFrameCount() == 0);
+    assert((waiting.read16(control) & 0x80) != 0);
+
+    // A new frontend call replenishes the budget even on a stalled guest
+    // frame. Spend 400 us polling and 50 us in the callback, then start
+    // another transfer. Only 1550 us remain, including a final 50 us sleep.
+    waitingPolls = 0;
+    waiting.setRemoteMultiplayerEventPump([&] {
+        if (++waitingPolls == 5) {
+            now += 50us;
+            assert(waiting.receiveRemoteMultiplayerWord(waitingSequence, 0xABCD));
+            waiting.write16(control, 0x6083);
+        }
+    });
+    const auto secondStall = waiting.runFrameWithRemoteWaitClock(clock);
+    assert(secondStall.success && secondStall.cycles > 0);
+    assert(waitingSequence == 2);
+    assert(waitingPolls == 5 + 16);
+    assert(now.time_since_epoch() == 4ms);
     assert(waiting.remoteFrameCount() == 0);
     assert((waiting.read16(control) & 0x80) != 0);
     assert(waiting.receiveRemoteMultiplayerWord(waitingSequence, 0xABCD));
@@ -1107,7 +1132,9 @@ void runRemoteSioEventPumpCheck() {
     assert(delayed.receiveRemoteMultiplayerFrame(0));
     delayed.write16(send, 0x1234);
     delayed.write16(control, 0x6083);
-    const auto delayedFrame = delayed.runFrame();
+    const auto before = now;
+    const auto delayedFrame = delayed.runFrameWithRemoteWaitClock(clock);
+    assert(now - before == 400us);
     assert(delayedFrame.success);
     assert(delayedFrame.cycles >= GbaSystem::CYCLES_PER_FRAME);
     assert(delayedPolls == 5);

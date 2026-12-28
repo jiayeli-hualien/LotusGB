@@ -48,8 +48,8 @@ constexpr size_t REMOTE_LINK_MAX_QUEUED_STARTS = 64;
 // but the peer word has not arrived, poll the network briefly inside this
 // frontend frame instead of stall-returning immediately. Returning at once
 // quantizes every discovery round to a whole frontend frame (~16.7 ms)
-// even on LAN, which is the counter-dialogue stutter. The budget is small
-// next to a frame so retro_run still presents on time; on expiry the guest
+// even on LAN, which is the counter-dialogue stutter. All raw transfers
+// in one runFrame share the wait budget. On expiry the guest
 // stalls exactly as before. No word is fabricated and no guest-visible
 // timing changes when the reply lands inside the budget.
 constexpr auto REMOTE_WORD_WAIT_BUDGET = std::chrono::milliseconds(2);
@@ -4408,6 +4408,18 @@ Arm7Tdmi::StepResult GbaSystem::stepCpu() {
 }
 
 GbaSystem::FrameResult GbaSystem::runFrame() {
+    static const RemoteWaitClock clock{
+        std::chrono::steady_clock::now,
+        [](std::chrono::steady_clock::duration delay) {
+            std::this_thread::sleep_for(delay);
+        }};
+    return runFrameWithRemoteWaitClock(clock);
+}
+
+GbaSystem::FrameResult GbaSystem::runFrameWithRemoteWaitClock(
+    const RemoteWaitClock &clock) {
+    using Duration = RemoteWaitClock::Clock::duration;
+    Duration remainingWait = REMOTE_WORD_WAIT_BUDGET;
     // Bound a stalled guest to about one second without a completed read.
     if (rfuClosing_ && ++rfuClosing_->idleFrames >= 60) {
         logRfuDiagnostic("RFU peer reset: guest stopped draining RX", true);
@@ -4455,24 +4467,28 @@ GbaSystem::FrameResult GbaSystem::runFrame() {
         if (remoteLinkEnabled_ && multiplayerBusy_ &&
             multiplayerCycles_ == 0 && !remotePeerWordReady_ &&
             remoteEventPump_) {
-            if (remoteBufferedProtocolActive_) {
-                remoteEventPump_();
-            } else {
-                const auto deadline =
-                    std::chrono::steady_clock::now() + REMOTE_WORD_WAIT_BUDGET;
-                while (true) {
-                    // A receive callback can disconnect and clear the pump;
-                    // keep this invocation alive and re-check state after.
-                    const auto pump = remoteEventPump_;
-                    pump();
-                    if (remotePeerWordReady_ || !remoteLinkEnabled_ ||
-                        !multiplayerBusy_ ||
-                        std::chrono::steady_clock::now() >= deadline)
-                        break;
-                    std::this_thread::sleep_for(
-                        REMOTE_WORD_WAIT_POLL_INTERVAL);
-                }
-            }
+            // Always allow the original immediate poll. Charge only time
+            // spent here, including callbacks and scheduler oversleep.
+            const bool retry = !remoteBufferedProtocolActive_ &&
+                remainingWait > Duration::zero();
+            const auto start = retry ? clock.now() : RemoteWaitClock::Clock::time_point{};
+            const auto deadline = start + remainingWait;
+            do {
+                // A receive callback can disconnect and clear the pump.
+                const auto pump = remoteEventPump_;
+                pump();
+                if (!retry || remotePeerWordReady_ || !remoteLinkEnabled_ ||
+                    !multiplayerBusy_ || multiplayerCycles_ != 0 ||
+                    remoteBufferedProtocolActive_ || !remoteEventPump_)
+                    break;
+                const auto left = deadline - clock.now();
+                if (left <= Duration::zero())
+                    break;
+                clock.sleepFor(std::min<Duration>(
+                    left, REMOTE_WORD_WAIT_POLL_INTERVAL));
+            } while (clock.now() < deadline);
+            if (retry)
+                remainingWait = std::max(Duration::zero(), deadline - clock.now());
         }
         if (remoteLinkEnabled_ && multiplayerBusy_ &&
             multiplayerCycles_ == 0 && !remotePeerWordReady_) {

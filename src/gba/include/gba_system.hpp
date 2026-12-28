@@ -2,6 +2,7 @@
 #define LOTUSGBA_GBA_SYSTEM_HPP
 
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
@@ -66,6 +67,13 @@ public:
 
     void reset();
     FrameResult runFrame();
+    // Host timing only. Guest cycles never depend on this clock.
+    struct RemoteWaitClock {
+        using Clock = std::chrono::steady_clock;
+        std::function<Clock::time_point()> now;
+        std::function<void(Clock::duration)> sleepFor;
+    };
+    FrameResult runFrameWithRemoteWaitClock(const RemoteWaitClock &clock);
     // The calling system is the parent and schedules both CPUs.
     void connectLinkChild(GbaSystem &child);
     void disconnectLink();
