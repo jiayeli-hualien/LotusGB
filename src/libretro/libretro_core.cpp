@@ -238,15 +238,31 @@ std::unique_ptr<GameBoySystem> emulatorSystem;
 void publishWorkRamMap() {
     if (!environmentCallback)
         return;
-    retro_memory_descriptor descriptor{};
+    // Libretro descriptors are static address-to-pointer entries, so the
+    // CGB banked window (0xD000) is republished whenever SVBK changes the
+    // visible bank. DMG work RAM is one flat 8 KiB descriptor.
+    std::array<retro_memory_descriptor, 2> descriptors{};
+    unsigned count = 0;
     if (emulatorSystem) {
-        descriptor.flags = RETRO_MEMDESC_CONST | RETRO_MEMDESC_SYSTEM_RAM;
-        descriptor.ptr = emulatorSystem->getFixedWorkRamData();
-        descriptor.start = 0xC000;
-        descriptor.len = emulatorSystem->getFixedWorkRamSize();
+        auto &fixed = descriptors[count++];
+        fixed.flags = RETRO_MEMDESC_CONST | RETRO_MEMDESC_SYSTEM_RAM;
+        fixed.ptr = emulatorSystem->getFixedWorkRamData();
+        fixed.start = 0xC000;
+        fixed.len = emulatorSystem->getFixedWorkRamSize();
+        if (uint8_t *banked = emulatorSystem->getBankedWorkRamData()) {
+            auto &window = descriptors[count++];
+            window.flags = RETRO_MEMDESC_CONST | RETRO_MEMDESC_SYSTEM_RAM;
+            window.ptr = banked;
+            window.start = 0xD000;
+            window.len = 0x1000;
+        }
     }
-    retro_memory_map map{&descriptor, emulatorSystem ? 1u : 0u};
+    retro_memory_map map{descriptors.data(), count};
     environmentCallback(RETRO_ENVIRONMENT_SET_MEMORY_MAPS, &map);
+}
+
+void bindWorkRamMapRepublish(GameBoySystem &system) {
+    system.setBankedWorkRamChangedCallback([] { publishWorkRamMap(); });
 }
 std::unique_ptr<GameBoySystem> linkPeer;
 std::vector<uint8_t> peerRom;
@@ -1913,6 +1929,7 @@ void retro_reset(void) {
         if (!linkPeer)
             bindNetworkSerial(*newSystem);
         bindCartridgeRumble(*newSystem);
+        bindWorkRamMapRepublish(*newSystem);
         if (linkPeer) {
             auto newPeer = std::make_unique<GameBoySystem>(peerRom, linkPeer->getHardwareModel(),
                 linkPeer->getSaveRamStorage(), linkPeer->getRtcStorage(), peerBootRom);
@@ -2108,6 +2125,7 @@ static bool loadContent(const retro_game_info *game, const retro_game_info *seco
         } else
             bindNetworkSerial(*newSystem);
         bindCartridgeRumble(*newSystem);
+        bindWorkRamMapRepublish(*newSystem);
         const bool hasMbc7Sensor = rom[0x0147] == 0x22;
         disableCartridgeSensor();
         const bool sensorEnabled = hasMbc7Sensor && enableCartridgeSensor();

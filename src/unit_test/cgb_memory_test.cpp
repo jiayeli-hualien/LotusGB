@@ -83,6 +83,31 @@ void testAllWorkBanksRemainIndependent() {
            "unmapped component accesses do not wrap into WRAM; echo is a bus mapping");
 }
 
+void testBankedBankChangedCallbackFollowsEffectiveBank() {
+    CgbWorkRam work;
+    unsigned changes = 0;
+    work.setBankedBankChangedCallback([&] { ++changes; });
+    work.write(0xD000, 0x11);
+    expect(work.bankedBankData()[0] == 0x11,
+           "banked window data starts on effective bank 1");
+    work.write(0xFF70, 1); // Raw 0 and 1 alias the same bank.
+    expect(changes == 0, "SVBK raw 0 to 1 does not republish the same bank");
+    work.write(0xFF70, 3);
+    expect(changes == 1 && work.bankedBankData()[0] == 0,
+           "SVBK switch to bank 3 notifies and exposes bank 3 data");
+    work.write(0xD000, 0x33);
+    work.write(0xFF70, 3);
+    expect(changes == 1, "rewriting the selected bank does not notify again");
+    work.setDmgCompatibility(true); // Forces bank 1.
+    expect(changes == 2 && work.bankedBankData()[0] == 0x11,
+           "DMG compatibility forces bank 1 and notifies");
+    work.write(0xFF70, 5);
+    expect(changes == 2, "SVBK writes do not move the DMG-compatibility window");
+    work.setDmgCompatibility(false);
+    expect(changes == 3 && work.bankedBankData()[0] == 0,
+           "leaving DMG compatibility exposes the selected bank and notifies");
+}
+
 void testEchoAndDmaViewsFollowTheSelectedBank() {
     CgbWorkRam work; CgbVideoRam video; AddressBus bus;
     mapCgbMemory(bus, work, video);
@@ -189,6 +214,7 @@ void testCpuProgramExercisesBankingThroughPublicBus() {
 int main() {
     testAddressLinesWithinBanks();
     testAllWorkBanksRemainIndependent();
+    testBankedBankChangedCallbackFollowsEffectiveBank();
     testEchoAndDmaViewsFollowTheSelectedBank();
     testVideoBanksAndIndependentFetchView();
     testCpuProgramExercisesBankingThroughPublicBus();
