@@ -1073,7 +1073,11 @@ void runRemoteSioEventPumpCheck() {
     assert(stalledFrame.success);
     assert(stalledFrame.cycles > 0 &&
            stalledFrame.cycles < GbaSystem::CYCLES_PER_FRAME);
-    assert(waitingPolls == 1);
+    // Bounded in-frame wait (Issue #105): the stall point polls repeatedly
+    // within its budget, then still stall-returns cleanly on expiry. Poll
+    // count is bounded by budget/interval plus scheduling slack; this is a
+    // frame/poll budget assertion, not a wall-clock gate.
+    assert(waitingPolls > 1 && waitingPolls <= 64);
     assert(waiting.remoteFrameCount() == 0);
     assert((waiting.read16(control) & 0x80) != 0);
     assert(waiting.receiveRemoteMultiplayerWord(waitingSequence, 0xABCD));
@@ -1081,6 +1085,35 @@ void runRemoteSioEventPumpCheck() {
     assert(waiting.remoteFrameCount() == 1);
     assert((waiting.read16(control) & 0x80) == 0);
     assert(waiting.read32(multi0) == 0xABCD1234);
+
+    // A reply arriving a few polls into the bounded wait completes the
+    // transfer inside the same frontend frame instead of costing a whole
+    // extra frame (the Issue #105 quantization).
+    GbaSystem delayed(makeGbaMode3BootRom());
+    uint32_t delayedSequence = 0;
+    unsigned delayedPolls = 0;
+    delayed.configureRemoteMultiplayerLink(
+        false, true,
+        [&delayedSequence](uint32_t next, uint16_t, uint8_t, uint64_t) {
+            delayedSequence = next;
+        }, {}, {}, {});
+    delayed.setRemoteMultiplayerEventPump([&] {
+        if (++delayedPolls == 5)
+            assert(delayed.receiveRemoteMultiplayerWord(delayedSequence,
+                                                        0xABCD));
+    });
+    delayed.write16(control, 0x2000);
+    delayed.setRemoteMultiplayerReady(true, 0);
+    assert(delayed.receiveRemoteMultiplayerFrame(0));
+    delayed.write16(send, 0x1234);
+    delayed.write16(control, 0x6083);
+    const auto delayedFrame = delayed.runFrame();
+    assert(delayedFrame.success);
+    assert(delayedFrame.cycles >= GbaSystem::CYCLES_PER_FRAME);
+    assert(delayedPolls == 5);
+    assert(delayed.remoteFrameCount() == 1);
+    assert((delayed.read16(control) & 0x80) == 0);
+    assert(delayed.read32(multi0) == 0xABCD1234);
 }
 
 void runRemoteSioQueuedWordCheck() {

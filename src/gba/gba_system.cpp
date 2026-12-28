@@ -3,10 +3,12 @@
 
 #include <algorithm>
 #include <cassert>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <limits>
 #include <stdexcept>
+#include <thread>
 #include <utility>
 
 namespace LOTUSGBA {
@@ -42,6 +44,16 @@ constexpr uint32_t CPU_CLOCK = 16'777'216;
 constexpr uint64_t REMOTE_LINK_MAX_FRAME_LEAD = 2;
 constexpr uint64_t REMOTE_LINK_HOT_WINDOW_FRAMES = 8;
 constexpr size_t REMOTE_LINK_MAX_QUEUED_STARTS = 64;
+// Raw-discovery reply wait (Issue #105): when local wire time has elapsed
+// but the peer word has not arrived, poll the network briefly inside this
+// frontend frame instead of stall-returning immediately. Returning at once
+// quantizes every discovery round to a whole frontend frame (~16.7 ms)
+// even on LAN, which is the counter-dialogue stutter. The budget is small
+// next to a frame so retro_run still presents on time; on expiry the guest
+// stalls exactly as before. No word is fabricated and no guest-visible
+// timing changes when the reply lands inside the budget.
+constexpr auto REMOTE_WORD_WAIT_BUDGET = std::chrono::milliseconds(2);
+constexpr auto REMOTE_WORD_WAIT_POLL_INTERVAL = std::chrono::microseconds(100);
 constexpr size_t REMOTE_LINK_MAX_QUEUED_WORDS = 64;
 constexpr uint32_t EMERALD_LINK_TIMER3_CYCLES = 197 * 64;
 constexpr uint32_t CYCLES_PER_SCANLINE = 1232;
@@ -4441,9 +4453,26 @@ GbaSystem::FrameResult GbaSystem::runFrame() {
         // allows bounded guest progress. Keep SIOCNT busy and never fabricate
         // a receive word or completion IRQ.
         if (remoteLinkEnabled_ && multiplayerBusy_ &&
-            multiplayerCycles_ == 0 && !remotePeerWordReady_) {
-            if (remoteEventPump_)
+            multiplayerCycles_ == 0 && !remotePeerWordReady_ &&
+            remoteEventPump_) {
+            if (remoteBufferedProtocolActive_) {
                 remoteEventPump_();
+            } else {
+                const auto deadline =
+                    std::chrono::steady_clock::now() + REMOTE_WORD_WAIT_BUDGET;
+                while (true) {
+                    // A receive callback can disconnect and clear the pump;
+                    // keep this invocation alive and re-check state after.
+                    const auto pump = remoteEventPump_;
+                    pump();
+                    if (remotePeerWordReady_ || !remoteLinkEnabled_ ||
+                        !multiplayerBusy_ ||
+                        std::chrono::steady_clock::now() >= deadline)
+                        break;
+                    std::this_thread::sleep_for(
+                        REMOTE_WORD_WAIT_POLL_INTERVAL);
+                }
+            }
         }
         if (remoteLinkEnabled_ && multiplayerBusy_ &&
             multiplayerCycles_ == 0 && !remotePeerWordReady_) {
