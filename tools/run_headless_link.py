@@ -154,8 +154,8 @@ class Link:
     def wait_memory(self, player, address, expected, max_frames, poll_frames=None):
         """Step both players until player's memory equals expected.
 
-        This mirrors the GBA emerald_agent pattern (poll memory state, then
-        act) instead of fixed frame counts, which break under link delay:
+        This polls memory state instead of using fixed frame counts,
+        which break under link delay:
         peer state takes longer to arrive, so the next input
         must wait for the state, not the clock. Both players keep stepping
         while waiting, so a second wait for the other player usually finds
