@@ -16,7 +16,6 @@
 static constexpr int BYTE_MASK = 0xFF;
 static constexpr int HALF_MASK = 0xF;
 #define GET_LSB(x) ((uint8_t)((x) & BYTE_MASK))
-#define GET_LSB_INT(x) ((x) & BYTE_MASK)
 #define GET_HALF_INT(x) ((x) & HALF_MASK)
 static constexpr int HALF_UPPER_BOUND = 0xF;
 static constexpr int BYTE_UPPER_BOUND = 0xFF;
