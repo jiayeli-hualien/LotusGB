@@ -17,7 +17,9 @@
 **10 秒**。否則 RetroArch 會把電池存檔留在記憶體裡，只在正常關閉時才寫入
 `.srm` 檔。注意 RetroArch 在 Netplay 連線期間會暫停 SRAM autosave，正常
 斷線後才恢復，所以交換後請在遊戲內存檔、正常斷線，並正常關閉遊戲內容後
-再關閉 app；交換中或交換後立刻當機或滑掉 app，會遺失剛交換到的寶可夢。
+再關閉 app；存檔寫入磁碟前當機或滑掉 app，可能遺失剛交換到的寶可夢。
+10 秒 interval 不會保護 Netplay 連線進行中的存檔，只在 autosave 啟用時
+（單機、本地連線、正常斷線後）有幫助。
 若只想讓這個設定套用到 LotusGBA，可在載入遊戲後改好 interval，再用
 **Quick Menu → Overrides → Save Core Overrides** 存成 core override
 （或在 `config/LotusGBA/LotusGBA.cfg` 加上 `autosave_interval = "10"`），

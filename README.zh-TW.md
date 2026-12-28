@@ -25,7 +25,9 @@ Pokémon、Game Boy 與 Game Boy Advance 為各自權利人的商標；遊戲名
    Interval** 設為 **10 秒**。RetroArch 在 Netplay 連線期間會暫停 SRAM
    autosave，所以交換後請在遊戲內存檔、正常斷線，並正常關閉遊戲內容後
    再關閉 app；交換中或交換後立刻滑掉 app，可能遺失剛交換到的寶可夢，
-   因為更新後的存檔在 RetroArch 寫入 `.srm` 檔之前只存在記憶體裡。
+   因為更新後的存檔在 RetroArch 寫入 `.srm` 檔之前只存在記憶體裡。10 秒
+   interval 不會保護 Netplay 連線進行中的存檔，只在 autosave 啟用時
+   （單機、本地連線、正常斷線後）有幫助。
 3. **連線：** 透過 RetroArch Netplay 連線（LAN、Tailscale 等 VPN
    虛擬區域網路，或 RetroArch relay）。建立房間與加入連線的操作請參考
    [RetroArch 官方 Netplay 入門教學](https://docs.libretro.com/guides/netplay-getting-started/)。**使用 LotusGB/LotusGBA 時，雙方請先載入各自的 ROM 並在遊戲內存檔，再建立或加入 Netplay。** 連線建立時遊戲會重新啟動；「先建立 Netplay 再載入 ROM」尚未驗證。連線後再進入遊戲內的

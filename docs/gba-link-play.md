@@ -25,8 +25,10 @@ both sides before trading. RetroArch otherwise keeps battery saves in memory
 and only writes the `.srm` file on a clean close. Note that RetroArch pauses
 SRAM autosave while Netplay is connected and resumes it after a normal
 disconnect, so after a trade, save in-game, disconnect normally, and close
-the content cleanly before closing the app; a crash or killed app during or
-right after a trade loses the traded Pokémon. To apply the interval only to
+the content cleanly before closing the app; a crash or killed app before the
+save is flushed may cause the traded Pokémon to be lost. The 10-second
+interval does not protect saves during an active Netplay session; it only
+helps when autosave is enabled. To apply the interval only to
 LotusGBA, load content, set the interval, then use **Quick Menu → Overrides →
 Save Core Overrides** (or add `autosave_interval = "10"` to
 `config/LotusGBA/LotusGBA.cfg`), and reload the content afterwards.

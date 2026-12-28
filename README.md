@@ -30,7 +30,9 @@ games.
    is connected, so after a trade, save in-game, disconnect normally, and
    close the content cleanly before closing the app; killing the app during
    or right after a trade can lose the traded Pokémon, because the updated
-   save is only in memory until RetroArch writes the `.srm` file.
+   save is only in memory until RetroArch writes the `.srm` file. The
+   10-second interval does not protect saves during an active Netplay
+   session; it only helps when autosave is enabled.
 3. **Connect** through RetroArch Netplay — LAN, a VPN-based virtual LAN
    such as Tailscale, or the RetroArch relay. For RetroArch hosting and joining
    steps, see the [official Netplay getting-started guide](https://docs.libretro.com/guides/netplay-getting-started/). **For LotusGB/LotusGBA, both players should first load their own ROM and save in-game, then host or join Netplay.** The game restarts when the connection is established. Starting Netplay before loading a ROM has not been verified for these cores. After connecting, enter the
