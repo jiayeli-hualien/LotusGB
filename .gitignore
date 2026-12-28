@@ -7,3 +7,6 @@ __pycache__/
 
 # macOS Finder metadata
 .DS_Store
+
+# Removed tooling and its locally generated game-derived data; do not re-add.
+/tools/emerald_agent/
