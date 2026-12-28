@@ -564,6 +564,48 @@ void parentDisconnectDuringPoll() {
         require(parent.read32(DATA) == 0x99660028, "parent gained a deferred disconnect");
     }
 }
+void prematureClockTakeover(bool disconnect) {
+    Pair pair({});
+    pair.down.window = 2;
+    auto &endpoint = disconnect ? *pair.child : *pair.parent;
+    if (disconnect) {
+        require(command(endpoint, 0x27).ack == 0x996600A7, "clock change failed");
+        endpoint.receiveRemoteRfuDisconnect();
+    } else {
+        require(command(endpoint, 0x25, {1}).ack == 0x996600A5, "parent send failed");
+    }
+    arm(endpoint);
+    step(endpoint);
+    require(endpoint.read32(DATA) == (disconnect ? 0x99660129u : 0x99660128u),
+            "missing event header");
+    const auto rejectTakeover = [&] {
+        endpoint.write16(CONTROL, 0x5003);
+        const auto sent = pair.down.packets.size();
+        require(command(endpoint, 0x27).ack == 0x996601EE, "premature clock change accepted");
+        require(command(endpoint, 0x25, {disconnect ? 4u << 8 : 4u, 1}).ack == 0x996601EE,
+                "premature send accepted");
+        require(pair.down.packets.size() == sent, "rejected send emitted data");
+        require(command(endpoint, 0x37).ack == 0x996601EE, "premature retry accepted");
+    };
+    rejectTakeover();
+    require(adapterTransfer(endpoint, 0x80000000) == 1, "event body lost");
+    rejectTakeover();
+    require(adapterTransfer(endpoint, disconnect ? 0x996600A9 : 0x996600A8) == 0x80000000,
+            "event ACK lost");
+    endpoint.write16(CONTROL, 0x500A);
+    endpoint.write16(CONTROL, 0x5003);
+    if (disconnect) {
+        require(command(endpoint, 0x27).ack == 0x996600A7, "legal handoff rejected");
+        arm(endpoint);
+        step(endpoint);
+        require(event(endpoint), "disconnect repeated after handoff");
+    } else {
+        require(command(endpoint, 0x25, {4, 2}).ack == 0x996600A5, "legal send rejected");
+        require(parentPoll(endpoint) == 1, "next parent poll failed");
+        require(pair.down.packets.size() == 2, "unexpected parent send count");
+    }
+}
+
 void duplicateDuringDisconnect() {
     for (bool isParent : {true, false}) {
         Pair pair({});
@@ -794,6 +836,8 @@ int main(int argc, char **argv) {
     run("async_readiness_barrier", asyncReadinessBarrier);
     run("parent_disconnect_handoff", parentDisconnectBeforeHandoff);
     run("parent_disconnect_poll", parentDisconnectDuringPoll);
+    run("takeover_data", [] { prematureClockTakeover(false); });
+    run("takeover_disconnect", [] { prematureClockTakeover(true); });
     run("duplicate_during_disconnect", duplicateDuringDisconnect);
     run("crossed_connections", crossedConnections);
     run("child_duplicate_disconnect", childDuplicateDisconnect);
