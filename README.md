@@ -14,7 +14,7 @@ LotusGB is an unofficial, independent project. It is not affiliated with,
 endorsed by, or sponsored by Nintendo, Game Freak, Creatures Inc., or
 The Pokémon Company. Pokémon, Game Boy, and Game Boy Advance are trademarks
 of their respective owners; game titles are referenced only to describe
-compatibility. No game files are included; use your own legally obtained
+compatibility. No commercial game files are included; use your own legally obtained
 games.
 
 ## Quick start

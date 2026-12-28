@@ -25,6 +25,7 @@ __pycache__/
 *.rtc
 *.state
 *.state.auto
+*.state[0-9]*
 *.savestate
 *.ss[0-9]
 *.sgm

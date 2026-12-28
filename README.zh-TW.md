@@ -12,7 +12,7 @@
 LotusGB 是非官方、獨立開發的專案，與 Nintendo、Game Freak、
 Creatures Inc. 或 The Pokémon Company 無關聯，亦未經其背書或贊助。
 Pokémon、Game Boy 與 Game Boy Advance 為各自權利人的商標；遊戲名稱
-僅用於說明相容性。本專案不包含遊戲檔案，請使用自己合法取得的遊戲。
+僅用於說明相容性。本專案不包含商業遊戲檔案，請使用自己合法取得的遊戲。
 
 ## 快速開始
 
