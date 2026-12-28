@@ -857,6 +857,14 @@ int main(int argc, char **argv) {
         const Scenario s{1, 2, 1, 0, 480, true, 8};
         Pair pair(s); pair.exchange(s, identity());
     });
+    run("system_config_length", [] {
+        auto system = std::make_unique<GbaSystem>(probeRom());
+        boot(*system);
+        require(command(*system, 0x17).ack == 0x996601EE, "empty system config accepted");
+        require(command(*system, 0x17, {1, 2}).ack == 0x996601EE, "long system config accepted");
+        require(command(*system, 0x17, {0x12345678}).ack == 0x99660097,
+                "single-word system config rejected after invalid lengths");
+    });
     run("connection_identity", [] {
         Pair pair({});
         const auto status = command(*pair.child, 0x20);

@@ -534,7 +534,6 @@ private:
         }
     } rfuAdapter_;
     std::array<uint32_t, 6> rfuBroadcastData_{};
-    uint32_t rfuSystemConfig_ = 0;
     bool rfuSearchingChildren_ = false;
     bool rfuSearchingParents_ = false;
     bool rfuSiLineHigh_ = false;
