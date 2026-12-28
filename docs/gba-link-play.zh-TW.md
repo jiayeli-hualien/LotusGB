@@ -13,6 +13,16 @@
 
 交換時不會傳送整份存檔，雙方各自更新存檔。
 
+交換前雙方請把 **Settings → Saving → SaveRAM Autosave Interval** 設為
+**10 秒**。否則 RetroArch 會把電池存檔留在記憶體裡，只在正常關閉時才寫入
+`.srm` 檔。注意 RetroArch 在 Netplay 連線期間會暫停 SRAM autosave，正常
+斷線後才恢復，所以交換後請在遊戲內存檔、正常斷線，並正常關閉遊戲內容後
+再關閉 app；交換中或交換後立刻當機或滑掉 app，會遺失剛交換到的寶可夢。
+若只想讓這個設定套用到 LotusGBA，可在載入遊戲後改好 interval，再用
+**Quick Menu → Overrides → Save Core Overrides** 存成 core override
+（或在 `config/LotusGBA/LotusGBA.cfg` 加上 `autosave_interval = "10"`），
+之後重新載入遊戲內容。
+
 ## 原房重連（Link Cable 和 Wireless Adapter）
 
 **core-v0.1.12 尚未包含原房重連修正。** 使用此版本時，若客端斷線，請主機關閉房間後重新開房。
