@@ -359,6 +359,24 @@ handshake finish normally. Reset, stop, a new search or a new connection
 cancels the deferred notification. This is an Emerald compatibility rule.
 Hardware behavior during this race remains unverified.
 
+#### Why a repeated peer reset cannot replay the notification
+
+For one child session, follow the notification from the first peer reset to
+`A9`. While pending, it belongs to exactly one of two places:
+
+- Before the header, the link is `PeerLost`. Completing the previous `A8`
+  and reading the local `A5` leave that state intact.
+- When `clockRfuAdapter` emits the header, `clearDisconnect` moves the link
+  to `Idle` and the adapter takes custody of the body and ACK. A valid
+  `A9` ends the event.
+
+Both `PeerLost` and `Idle` fail the active-link check in
+`receiveRemoteRfuDisconnect`, so another peer reset cannot erase or recreate
+the notification. Delivery requires continued clock transfers and valid
+guest acknowledgements, with no intervening cancellation or reconnection.
+The NI test `child_repeated_loss_across_handoff` injects resets during the
+A8 wait and on both sides of A5, then checks the next turn after A9.
+
 ### Connection and acknowledgement contracts
 
 The adapter profile recognizes English Emerald (`BPEE`) and Japanese Emerald
