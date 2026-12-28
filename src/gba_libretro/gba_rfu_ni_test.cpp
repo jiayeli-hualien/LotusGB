@@ -690,6 +690,27 @@ void orderedResetDuringRead() {
     finishChildDisconnect(child);
 }
 
+void orderedParentFullQueue() {
+    Pair pair({});
+    auto &parent = *pair.parent;
+    constexpr unsigned capacity = LOTUSGBA::GbaRfuDataChannel::MAX_QUEUED_MESSAGES;
+    pair.up.window = capacity;
+    for (unsigned seq = 1; seq <= capacity + 2; ++seq) {
+        require(command(*pair.child, 0x24, {4u << 8, seq}).ack == 0x996600A4,
+                "child send failed");
+        pair.up.tick(parent, seq);
+    }
+    require(pair.up.packets.size() == 2 && pair.up.packets.front().seq == capacity + 1,
+            "full parent queue admitted an extra packet");
+    parent.queueRemoteRfuDisconnect(pair.up.packets.size());
+    for (unsigned seq = 1; seq <= capacity + 2; ++seq) {
+        require(receive(parent, true) == bytes({seq}, 4), "parent drain lost or reordered RX");
+        pair.up.tick(parent, capacity + 2 + seq);
+    }
+    require(pair.up.packets.empty() && pair.up.active.empty(), "unretired uplink credit");
+    require(command(parent, 0x25, {1}).ack == 0x996601EE, "parent stayed connected");
+}
+
 void orderedParentDisconnect() {
     Pair pair({});
     auto &parent = *pair.parent;
@@ -944,6 +965,7 @@ int main(int argc, char **argv) {
     run("crossed_connections", crossedConnections);
     run("ordered_reset_during_read", orderedResetDuringRead);
     run("ordered_disconnect_abort", orderedDisconnectAbort);
+    run("ordered_parent_full_queue", orderedParentFullQueue);
     run("ordered_parent_disconnect", orderedParentDisconnect);
     run("ordered_child_disconnect", orderedChildDisconnect);
     run("child_duplicate_disconnect", childDuplicateDisconnect);
