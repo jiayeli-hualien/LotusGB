@@ -1,5 +1,6 @@
 #include "libretro.h"
 
+#include <algorithm>
 #include <array>
 #include <cstdlib>
 #include <cstdint>
@@ -14,6 +15,7 @@
 #include <iostream>
 #include <iomanip>
 #include <iterator>
+#include <map>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -285,6 +287,18 @@ Function loadFunction(void *library, const char *name) {
     return function;
 }
 
+template <typename Function>
+Function loadOptionalFunction(void *library, const char *name) {
+    const auto symbol = dynamic_library::symbol(library, name);
+    if (!symbol)
+        return nullptr;
+    Function function{};
+    static_assert(sizeof(function) == sizeof(symbol),
+                  "function and data pointers must have matching sizes");
+    std::memcpy(&function, &symbol, sizeof(function));
+    return function;
+}
+
 struct CoreApi {
     struct LibraryCloser {
         void operator()(void *handle) const noexcept {
@@ -309,6 +323,9 @@ struct CoreApi {
     using UnloadGame = void (*)(void);
     using GetMemoryData = void *(*)(unsigned);
     using GetMemorySize = size_t (*)(unsigned);
+    using SerializeSize = size_t (*)(void);
+    using Serialize = bool (*)(void *, size_t);
+    using Unserialize = bool (*)(const void *, size_t);
 
     explicit CoreApi(const char *path) {
         library.reset(dynamic_library::open(path));
@@ -331,6 +348,11 @@ struct CoreApi {
         unloadGame = loadFunction<UnloadGame>(library.get(), "retro_unload_game");
         getMemoryData = loadFunction<GetMemoryData>(library.get(), "retro_get_memory_data");
         getMemorySize = loadFunction<GetMemorySize>(library.get(), "retro_get_memory_size");
+        // Snapshot support is optional: cores without it still run, and the
+        // snapshot commands report the missing capability instead.
+        serializeSize = loadOptionalFunction<SerializeSize>(library.get(), "retro_serialize_size");
+        serialize = loadOptionalFunction<Serialize>(library.get(), "retro_serialize");
+        unserialize = loadOptionalFunction<Unserialize>(library.get(), "retro_unserialize");
     }
 
     ~CoreApi() {
@@ -395,6 +417,9 @@ struct CoreApi {
     UnloadGame unloadGame = nullptr;
     GetMemoryData getMemoryData = nullptr;
     GetMemorySize getMemorySize = nullptr;
+    SerializeSize serializeSize = nullptr;
+    Serialize serialize = nullptr;
+    Unserialize unserialize = nullptr;
 };
 
 std::vector<uint8_t> readBinary(const std::string &path) {
@@ -469,6 +494,69 @@ void connectCallbacks(CoreApi &core) {
     core.setInputState(inputStateCallback);
 }
 
+// Named in-memory snapshots for search drivers (for example BFS over input
+// branches): snapshot a node, try one branch, restore, try the next, without
+// restarting the process or writing save-state files. Slots live only in
+// this process and are bounded so a runaway search fails loudly instead of
+// exhausting host memory.
+struct SnapshotStore {
+    struct Slot {
+        // Trailing zero bytes are trimmed for storage and padded back to
+        // serializedSize on restore, so cores that report a fixed maximum
+        // state size do not cost that maximum per slot.
+        std::vector<uint8_t> state;
+        size_t serializedSize = 0;
+        unsigned frame = 0;
+    };
+
+    static constexpr size_t MAX_SLOTS = 1024;
+    static constexpr size_t MAX_TOTAL_BYTES = 256 * 1024 * 1024;
+
+    std::map<std::string, Slot> slots;
+    size_t totalBytes = 0;
+
+    static void validateName(const std::string &name) {
+        const bool valid = !name.empty() && name.size() <= 64 &&
+            name.find_first_not_of(
+                "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-") ==
+                std::string::npos;
+        if (!valid)
+            throw std::runtime_error(
+                "snapshot name must be 1-64 characters of [A-Za-z0-9_.-]: " + name);
+    }
+
+    void put(const std::string &name, Slot slot) {
+        validateName(name);
+        const auto existing = slots.find(name);
+        const size_t replaced = existing == slots.end() ? 0 : existing->second.state.size();
+        if (existing == slots.end() && slots.size() >= MAX_SLOTS)
+            throw std::runtime_error("snapshot slot limit reached; drop a snapshot first");
+        if (slot.state.size() > MAX_TOTAL_BYTES ||
+            totalBytes - replaced > MAX_TOTAL_BYTES - slot.state.size())
+            throw std::runtime_error("snapshot memory limit reached; drop a snapshot first");
+        totalBytes = totalBytes - replaced + slot.state.size();
+        slots[name] = std::move(slot);
+    }
+
+    const Slot &get(const std::string &name) const {
+        validateName(name);
+        const auto found = slots.find(name);
+        if (found == slots.end())
+            throw std::runtime_error("unknown snapshot: " + name);
+        return found->second;
+    }
+
+    void drop(const std::string &name) {
+        const auto found = slots.find(name);
+        if (found == slots.end()) {
+            validateName(name);
+            throw std::runtime_error("unknown snapshot: " + name);
+        }
+        totalBytes -= found->second.state.size();
+        slots.erase(found);
+    }
+};
+
 void runInteractive(const char *corePath, const char *romPath, const char *restorePath) {
     interactive = true;
     const auto rom = readBinary(romPath);
@@ -499,6 +587,7 @@ void runInteractive(const char *corePath, const char *romPath, const char *resto
     if (networkCoreError)
         throw std::runtime_error("core reported a netpacket worker error; see core log");
     std::cout << "ready frame=0" << std::endl;
+    SnapshotStore snapshots;
     std::string line;
     while (std::getline(std::cin, line)) {
         std::istringstream fields(line);
@@ -558,6 +647,72 @@ void runInteractive(const char *corePath, const char *romPath, const char *resto
                     throw std::runtime_error("core did not expose cartridge save RAM");
                 writeSaveRam(argument, ram, size);
                 std::cout << "saved bytes=" << size << std::endl;
+            }
+            continue;
+        }
+
+        if (command == "snapshot" || command == "restore" ||
+            command == "drop-snapshot" || command == "list-snapshots") {
+            // Restoring one side of a netpacket session would desynchronize
+            // the peer, whose packets and state cannot be rewound from here.
+            if (networkPlayer >= 0)
+                throw std::runtime_error(
+                    "snapshots are not available in --net-worker mode");
+            if (command == "list-snapshots") {
+                if (fields >> extra)
+                    throw std::runtime_error("usage: list-snapshots");
+                std::cout << "snapshots count=" << snapshots.slots.size()
+                          << " bytes=" << snapshots.totalBytes << " names=";
+                bool first = true;
+                for (const auto &entry : snapshots.slots) {
+                    std::cout << (first ? "" : ",") << entry.first;
+                    first = false;
+                }
+                std::cout << std::endl;
+                continue;
+            }
+            if (!(fields >> argument) || fields >> extra)
+                throw std::runtime_error("usage: " + command + " NAME");
+            if (command == "snapshot") {
+                if (!core.serializeSize || !core.serialize)
+                    throw std::runtime_error("core does not export retro_serialize");
+                const size_t size = core.serializeSize();
+                if (size == 0)
+                    throw std::runtime_error(
+                        "core does not support snapshots in this mode");
+                SnapshotStore::Slot slot;
+                slot.state.resize(size);
+                slot.serializedSize = size;
+                slot.frame = currentFrame;
+                if (!core.serialize(slot.state.data(), slot.state.size()))
+                    throw std::runtime_error("core failed to serialize snapshot");
+                while (!slot.state.empty() && slot.state.back() == 0)
+                    slot.state.pop_back();
+                const size_t stored = slot.state.size();
+                snapshots.put(argument, std::move(slot));
+                std::cout << "snapshot " << argument << " frame=" << currentFrame
+                          << " bytes=" << size << " stored=" << stored
+                          << " slots=" << snapshots.slots.size() << std::endl;
+            } else if (command == "restore") {
+                if (!core.unserialize)
+                    throw std::runtime_error("core does not export retro_unserialize");
+                const auto &slot = snapshots.get(argument);
+                std::vector<uint8_t> padded(slot.serializedSize, 0);
+                std::copy(slot.state.begin(), slot.state.end(), padded.begin());
+                if (!core.unserialize(padded.data(), padded.size()))
+                    throw std::runtime_error("core failed to restore snapshot: " + argument);
+                currentFrame = slot.frame;
+                heldButton = -1;
+                // The framebuffer still shows the abandoned branch; require
+                // a step before capture so it cannot be mistaken for the
+                // restored state.
+                hasVideoFrame = false;
+                std::cout << "restored " << argument << " frame=" << currentFrame
+                          << std::endl;
+            } else {
+                snapshots.drop(argument);
+                std::cout << "dropped " << argument
+                          << " slots=" << snapshots.slots.size() << std::endl;
             }
             continue;
         }

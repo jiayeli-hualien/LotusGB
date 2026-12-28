@@ -624,6 +624,35 @@ For local game compatibility testing with private test data, pass game-file and
 capture destinations outside the checkout. Keep game files and captures off
 Git and CI.
 
+Named in-memory snapshots support search drivers that branch from one state,
+such as BFS over input choices, without restarting the process or writing
+save-state files:
+
+```text
+step 120
+snapshot root
+press UP 16
+step 30
+READ_CORE_MEMORY D200 2
+restore root
+press DOWN 16
+step 30
+drop-snapshot root
+quit
+```
+
+`snapshot NAME` stores the core's serialized state and the runner frame
+counter under `NAME` (1–64 characters of `[A-Za-z0-9_.-]`; reusing a name
+replaces the slot). `restore NAME` rewinds both, so replaying the same inputs
+reaches the same state and reports the same frame numbers. `drop-snapshot
+NAME` frees a slot and `list-snapshots` reports the slot count, total bytes
+and names. Slots exist only in the runner process, at most 1024 slots and
+256 MiB total; exceeding either limit is an error, so drop frontier nodes a
+search no longer needs. After `restore`, step at least one frame before
+`capture`, because the framebuffer still shows the abandoned branch.
+Snapshot commands are rejected in `--net-worker` mode: rewinding one side of
+a netpacket session would desynchronize the peer.
+
 ## Two-core link runner
 
 The link runner uses one worker process per ROM. It can advance both cores
