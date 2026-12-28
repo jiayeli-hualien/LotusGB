@@ -511,6 +511,10 @@ struct SnapshotStore {
 
     static constexpr size_t MAX_SLOTS = 1024;
     static constexpr size_t MAX_TOTAL_BYTES = 256 * 1024 * 1024;
+    // Bound the temporary serialization buffer as well as stored slots:
+    // a core reporting an absurd size must be rejected before allocating,
+    // not after trimming and checking the storage total.
+    static constexpr size_t MAX_SERIALIZED_BYTES = MAX_TOTAL_BYTES;
 
     std::map<std::string, Slot> slots;
     size_t totalBytes = 0;
@@ -674,12 +678,16 @@ void runInteractive(const char *corePath, const char *romPath, const char *resto
             if (!(fields >> argument) || fields >> extra)
                 throw std::runtime_error("usage: " + command + " NAME");
             if (command == "snapshot") {
+                SnapshotStore::validateName(argument);
                 if (!core.serializeSize || !core.serialize)
                     throw std::runtime_error("core does not export retro_serialize");
                 const size_t size = core.serializeSize();
                 if (size == 0)
                     throw std::runtime_error(
                         "core does not support snapshots in this mode");
+                if (size > SnapshotStore::MAX_SERIALIZED_BYTES)
+                    throw std::runtime_error(
+                        "core serialized state exceeds snapshot size limit");
                 SnapshotStore::Slot slot;
                 slot.state.resize(size);
                 slot.serializedSize = size;
