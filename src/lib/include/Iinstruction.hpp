@@ -33,7 +33,6 @@ enum CLOCK_ACTION {
     CLOCK_ACTION_LOCKUP,
 };
 
-static constexpr size_t MAX_INST_LEN = 4; // in bytes, acutaly 3 but align 4
 struct InstState {
     uint8_t opcode = 0;
 
