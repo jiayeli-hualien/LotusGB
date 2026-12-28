@@ -47,6 +47,18 @@ GBC 紅外線（神秘禮物）不支援網路連線，交換與對戰請走連�
 寶可夢資料，兩端各自更新自己的存檔。連線前請先備份存檔，只與信任的玩家連線。
 存檔語言必須與 ROM 一致（例如日文存檔配英文 ROM 會損壞或花屏）。
 
+交換前雙方請把 **Settings → Saving → SaveRAM Autosave Interval** 設為
+**10 秒**。否則 RetroArch 會把電池存檔留在記憶體裡，只在正常關閉時才寫入
+`.srm` 檔。注意 RetroArch 在 Netplay 連線期間會暫停 SRAM autosave，正常
+斷線後才恢復，所以交換後請在遊戲內存檔、正常斷線，並正常關閉遊戲內容後
+再關閉 app；存檔寫入磁碟前當機或滑掉 app，可能遺失剛交換到的寶可夢。
+10 秒 interval 不會保護 Netplay 連線進行中的存檔，只在 autosave 啟用時
+（單機、本地連線、正常斷線後）有幫助。
+若只想讓這個設定套用到 LotusGB，可在載入遊戲後改好 interval，再用
+**Quick Menu → Overrides → Save Core Overrides** 存成 core override
+（或在 `config/LotusGB/LotusGB.cfg` 加上 `autosave_interval = "10"`），
+之後重新載入遊戲內容。
+
 ## 安裝（手動，官方核心庫上架前）
 
 1. 把 core 檔（Windows `.dll`／Linux `.so`／macOS `.dylib`）放進 RetroArch 的
