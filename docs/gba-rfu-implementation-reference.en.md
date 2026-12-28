@@ -334,6 +334,11 @@ DataAck for 0x28, or DisconnectBody for 0x29. Each body is fixed at header
 time and advances to DataAck or DisconnectAck. A matching ACK returns to
 Guest. A bodyless 0x28 also accepts A8 in the header transfer.
 
+If the guest takes the clock before completing the body or ACK, LotusGBA
+rejects 0x25, 0x27 and 0x37 with EE before sending or queuing data. The
+next adapter transfer resumes at the pending word. This is an emulator
+recovery policy covered by synthetic NI tests.
+
 PeerLost represents one unsent notification. Starting 0x29 consumes it,
 leaving the adapter to finish the body and A9. A parent schedules 0x29 only
 in Ready. A parent losing its peer during Handoff cancels the switch, and

@@ -2406,6 +2406,16 @@ void GbaSystem::answerEmeraldRfuRequest(
         rfuAdapter_ = {};
     };
 
+    const bool changesClock = request.command == 0x25 || request.command == 0x27 ||
+                              request.command == 0x37;
+    // Reject premature master requests before 0x25 can transmit or queue data.
+    // The adapter still owes the current body or awaits its matching ACK.
+    if (changesClock && rfuAdapter_.inFlight()) {
+        logRfuDiagnostic("RFU clock change rejected during adapter event", true);
+        rfuCommandSession_.respond(false, {}, 1);
+        return;
+    }
+
     switch (request.command) {
     case 0x10: // RESET_REQ; full state-reset semantics still need review.
         accepted = noParameters();
@@ -2727,8 +2737,7 @@ void GbaSystem::answerEmeraldRfuRequest(
         break;
     }
     // Clock ownership changes only when the guest reads A5, A7 or B7.
-    if (accepted && (request.command == 0x25 || request.command == 0x27 ||
-                     request.command == 0x37)) {
+    if (accepted && changesClock) {
         rfuAdapter_.phase = RfuPhase::Handoff;
         if (request.command != 0x27 && rfuLink_.parent())
             rfuParentAttemptPending_ = true;
