@@ -245,13 +245,13 @@ void publishWorkRamMap() {
     unsigned count = 0;
     if (emulatorSystem) {
         auto &fixed = descriptors[count++];
-        fixed.flags = RETRO_MEMDESC_CONST | RETRO_MEMDESC_SYSTEM_RAM;
+        fixed.flags = RETRO_MEMDESC_SYSTEM_RAM;
         fixed.ptr = emulatorSystem->getFixedWorkRamData();
         fixed.start = 0xC000;
         fixed.len = emulatorSystem->getFixedWorkRamSize();
         if (uint8_t *banked = emulatorSystem->getBankedWorkRamData()) {
             auto &window = descriptors[count++];
-            window.flags = RETRO_MEMDESC_CONST | RETRO_MEMDESC_SYSTEM_RAM;
+            window.flags = RETRO_MEMDESC_SYSTEM_RAM;
             window.ptr = banked;
             window.start = 0xD000;
             window.len = 0x1000;

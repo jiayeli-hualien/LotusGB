@@ -57,6 +57,7 @@ std::vector<int16_t> latestAudio;
 std::array<uint32_t, WIDTH * HEIGHT> observedFrame{};
 std::vector<retro_memory_descriptor> observedMemoryDescriptors;
 unsigned memoryMapPublishCount = 0;
+std::vector<void *> bankedDescriptorPtrHistory;
 
 void expect(bool condition, const char *message) {
     if (!condition) {
@@ -245,6 +246,10 @@ bool environmentCallback(unsigned command, void *data) {
         observedMemoryDescriptors.assign(map.descriptors,
                                          map.descriptors + map.num_descriptors);
         ++memoryMapPublishCount;
+        if (map.num_descriptors >= 2 &&
+            (bankedDescriptorPtrHistory.empty() ||
+             bankedDescriptorPtrHistory.back() != map.descriptors[1].ptr))
+            bankedDescriptorPtrHistory.push_back(map.descriptors[1].ptr);
         return true;
     }
     if (command == RETRO_ENVIRONMENT_SET_SUPPORT_ACHIEVEMENTS) {
@@ -3782,12 +3787,27 @@ void testLibretroPublishesBankedWorkRamWindow() {
     expect(banked.start == 0xD000 && banked.len == 0x1000 && banked.ptr &&
                banked.ptr != fixed.ptr,
            "banked WRAM descriptor covers the 0xD000 window");
+    expect(fixed.flags == RETRO_MEMDESC_SYSTEM_RAM &&
+               banked.flags == RETRO_MEMDESC_SYSTEM_RAM,
+           "WRAM descriptors are writable SYSTEM_RAM, not CONST");
     const unsigned publishesBeforeRun = memoryMapPublishCount;
+    void *const bank1Ptr = observedMemoryDescriptors[1].ptr;
+    const size_t historyBeforeRun = bankedDescriptorPtrHistory.size();
     for (int frame = 0; frame < 10; ++frame)
         retro_run();
     expect(memoryMapPublishCount >= publishesBeforeRun + 2,
            "SVBK bank switches republish the memory map");
+    // The program switches SVBK 1 -> 3 -> 1, so the republished banked
+    // descriptor must point at bank 3 in between, then back at bank 1.
+    const auto &history = bankedDescriptorPtrHistory;
+    expect(history.size() >= historyBeforeRun + 2 &&
+               history[historyBeforeRun] != bank1Ptr &&
+               history[historyBeforeRun + 1] == bank1Ptr,
+           "banked descriptor follows SVBK 1 -> 3 -> 1");
+    expect(static_cast<const uint8_t *>(history[historyBeforeRun])[0] == 0x33,
+           "bank 3 descriptor points at the bank marked 0x33");
     expect(observedMemoryDescriptors.size() == 2 &&
+               observedMemoryDescriptors[1].ptr == bank1Ptr &&
                static_cast<const uint8_t *>(observedMemoryDescriptors[1].ptr)[0] == 0x11,
            "republished banked descriptor points at bank 1 after SVBK=1");
     retro_unload_game();
