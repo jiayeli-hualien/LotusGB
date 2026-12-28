@@ -9,6 +9,11 @@
 也不用回滾（rollback）。透過連接線或無線適配器，
 第一至第三世代的部分版本可以跨版本交換與對戰。
 
+LotusGB 是非官方、獨立開發的專案，與 Nintendo、Game Freak、
+Creatures Inc. 或 The Pokémon Company 無關聯，亦未經其背書或贊助。
+Pokémon、Game Boy 與 Game Boy Advance 為各自權利人的商標；遊戲名稱
+僅用於說明相容性。本專案不包含商業遊戲檔案，請使用自己合法取得的遊戲。
+
 ## 快速開始
 
 1. **下載：** 到
@@ -196,5 +201,4 @@ Android arm64-v8a 請在 macOS 或 Linux 安裝 Android NDK，並將
 - [macOS RetroArch 打包](docs/macos-package.md)（英文）
 
 本專案以 [MIT License](LICENSE) 授權。ROM 與其他第三方測試素材保留
-各自條款；請見各素材的 README 與授權。LotusGB 是非官方、獨立開發的
-專案；遊戲名稱僅用於說明相容性，不包含任何商業遊戲檔案。
+各自條款；請見各素材的 README 與授權。

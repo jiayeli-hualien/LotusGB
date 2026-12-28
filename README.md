@@ -10,6 +10,13 @@ and Wireless Adapter sessions let you trade and
 battle across supported versions in Generations 1–3 without sharing save
 files, running both players' games on one computer, or using rollback.
 
+LotusGB is an unofficial, independent project. It is not affiliated with,
+endorsed by, or sponsored by Nintendo, Game Freak, Creatures Inc., or
+The Pokémon Company. Pokémon, Game Boy, and Game Boy Advance are trademarks
+of their respective owners; game titles are referenced only to describe
+compatibility. No commercial game files are included; use your own legally obtained
+games.
+
 ## Quick start
 
 1. **Download** the LotusGB / LotusGBA zip for your platform from
@@ -218,6 +225,4 @@ alignment for 16 KiB-page devices.
 
 This project is licensed under the [MIT License](LICENSE). ROMs and other
 third-party test assets retain their own terms; see each asset's README
-and license. LotusGB is an unofficial, independently developed project;
-game titles are referenced only to describe compatibility. No commercial
-game files are included.
+and license.
