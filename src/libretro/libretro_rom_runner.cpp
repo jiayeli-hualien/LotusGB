@@ -507,6 +507,38 @@ struct SnapshotStore {
         std::vector<uint8_t> state;
         size_t serializedSize = 0;
         unsigned frame = 0;
+        // Runner-side state that can affect later retro_run() calls or
+        // how their callbacks are interpreted, captured with the core
+        // state so a replayed branch is deterministic:
+        // - heldButton feeds the input-state callback;
+        // - activePixelFormat decides how video frames are decoded;
+        // - memoryDescriptors decide what READ_CORE_MEMORY resolves to
+        //   (a branch may have switched the bank a descriptor points at);
+        // - lastFrame/frameWidth/frameHeight/hasVideoFrame back the
+        //   duplicate-frame path, where the core publishes no new pixels
+        //   and the runner keeps showing the previous frame;
+        // - video/audio frame counts and callbackError are the runner's
+        //   bookkeeping for frames already published.
+        // Session constants (interactive, systemDirectory) and state
+        // that only exists outside interactive mode (inputEvents,
+        // frameSequence capture) cannot change between snapshot and
+        // restore; netpacket state is excluded by rejecting snapshots
+        // in --net-worker mode.
+        int heldButton = -1;
+        unsigned activePixelFormat = RETRO_PIXEL_FORMAT_0RGB1555;
+        std::vector<retro_memory_descriptor> memoryDescriptors;
+        std::vector<uint32_t> lastFrame;
+        unsigned frameWidth = 0;
+        unsigned frameHeight = 0;
+        bool hasVideoFrame = false;
+        unsigned videoFrameCount = 0;
+        size_t audioFrameCount = 0;
+        std::string callbackError;
+
+        size_t footprint() const {
+            return state.size() + lastFrame.size() * sizeof(uint32_t) +
+                   memoryDescriptors.size() * sizeof(retro_memory_descriptor);
+        }
     };
 
     static constexpr size_t MAX_SLOTS = 1024;
@@ -532,13 +564,13 @@ struct SnapshotStore {
     void put(const std::string &name, Slot slot) {
         validateName(name);
         const auto existing = slots.find(name);
-        const size_t replaced = existing == slots.end() ? 0 : existing->second.state.size();
+        const size_t replaced = existing == slots.end() ? 0 : existing->second.footprint();
         if (existing == slots.end() && slots.size() >= MAX_SLOTS)
             throw std::runtime_error("snapshot slot limit reached; drop a snapshot first");
-        if (slot.state.size() > MAX_TOTAL_BYTES ||
-            totalBytes - replaced > MAX_TOTAL_BYTES - slot.state.size())
+        if (slot.footprint() > MAX_TOTAL_BYTES ||
+            totalBytes - replaced > MAX_TOTAL_BYTES - slot.footprint())
             throw std::runtime_error("snapshot memory limit reached; drop a snapshot first");
-        totalBytes = totalBytes - replaced + slot.state.size();
+        totalBytes = totalBytes - replaced + slot.footprint();
         slots[name] = std::move(slot);
     }
 
@@ -556,7 +588,7 @@ struct SnapshotStore {
             validateName(name);
             throw std::runtime_error("unknown snapshot: " + name);
         }
-        totalBytes -= found->second.state.size();
+        totalBytes -= found->second.footprint();
         slots.erase(found);
     }
 };
@@ -692,6 +724,16 @@ void runInteractive(const char *corePath, const char *romPath, const char *resto
                 slot.state.resize(size);
                 slot.serializedSize = size;
                 slot.frame = currentFrame;
+                slot.heldButton = heldButton;
+                slot.activePixelFormat = activePixelFormat;
+                slot.memoryDescriptors = memoryDescriptors;
+                slot.lastFrame = lastFrame;
+                slot.frameWidth = frameWidth;
+                slot.frameHeight = frameHeight;
+                slot.hasVideoFrame = hasVideoFrame;
+                slot.videoFrameCount = videoFrameCount;
+                slot.audioFrameCount = audioFrameCount;
+                slot.callbackError = callbackError;
                 if (!core.serialize(slot.state.data(), slot.state.size()))
                     throw std::runtime_error("core failed to serialize snapshot");
                 while (!slot.state.empty() && slot.state.back() == 0)
@@ -707,14 +749,32 @@ void runInteractive(const char *corePath, const char *romPath, const char *resto
                 const auto &slot = snapshots.get(argument);
                 std::vector<uint8_t> padded(slot.serializedSize, 0);
                 std::copy(slot.state.begin(), slot.state.end(), padded.begin());
+                const auto descriptorsBefore = memoryDescriptors;
                 if (!core.unserialize(padded.data(), padded.size()))
                     throw std::runtime_error("core failed to restore snapshot: " + argument);
                 currentFrame = slot.frame;
-                heldButton = -1;
-                // The framebuffer still shows the abandoned branch; require
-                // a step before capture so it cannot be mistaken for the
-                // restored state.
-                hasVideoFrame = false;
+                heldButton = slot.heldButton;
+                activePixelFormat = slot.activePixelFormat;
+                // A core that republishes its memory map during
+                // unserialize has already pointed the descriptors at the
+                // restored state; keep those. Otherwise the descriptors
+                // still describe the abandoned branch (for example a
+                // switched bank), so put back the snapshot-time ones.
+                const bool republished =
+                    descriptorsBefore.size() != memoryDescriptors.size() ||
+                    (!descriptorsBefore.empty() &&
+                     std::memcmp(descriptorsBefore.data(), memoryDescriptors.data(),
+                                 descriptorsBefore.size() *
+                                     sizeof(retro_memory_descriptor)) != 0);
+                if (!republished)
+                    memoryDescriptors = slot.memoryDescriptors;
+                lastFrame = slot.lastFrame;
+                frameWidth = slot.frameWidth;
+                frameHeight = slot.frameHeight;
+                hasVideoFrame = slot.hasVideoFrame;
+                videoFrameCount = slot.videoFrameCount;
+                audioFrameCount = slot.audioFrameCount;
+                callbackError = slot.callbackError;
                 std::cout << "restored " << argument << " frame=" << currentFrame
                           << std::endl;
             } else {

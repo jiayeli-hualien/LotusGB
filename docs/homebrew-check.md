@@ -641,19 +641,20 @@ drop-snapshot root
 quit
 ```
 
-`snapshot NAME` stores the core's serialized state and the runner frame
-counter under `NAME` (1–64 characters of `[A-Za-z0-9_.-]`; reusing a name
-replaces the slot). `restore NAME` rewinds only those two: the core
-serialized state and the frame counter, so replaying the same inputs
-reaches the same core state and reports the same frame numbers. Runner
-input state is not part of a snapshot; any held button is cleared on
-restore, and `press` applies per command as usual. `drop-snapshot
+`snapshot NAME` stores the core's serialized state under `NAME` (1–64
+characters of `[A-Za-z0-9_.-]`; reusing a name replaces the slot),
+together with the runner-side state that can affect later frames: the
+frame counter, held button, active pixel format, published memory
+descriptors, the last published frame, and the video/audio frame counts.
+`restore NAME` rewinds all of it, so replaying the same inputs reaches
+the same core state and reports the same frame numbers, and `capture`
+right after `restore` shows the snapshot-time frame. `press` and `step`
+still set the held button per command as usual. `drop-snapshot
 NAME` frees a slot and `list-snapshots` reports the slot count, total bytes
 and names. Slots exist only in the runner process, at most 1024 slots and
-256 MiB total, and a single serialized state over 256 MiB is rejected
-before allocation; exceeding any limit is an error, so drop frontier
-nodes a search no longer needs. After `restore`, step at least one frame before
-`capture`, because the framebuffer still shows the abandoned branch.
+256 MiB total (counting each slot's framebuffer), and a single serialized
+state over 256 MiB is rejected before allocation; exceeding any limit is
+an error, so drop frontier nodes a search no longer needs.
 Snapshot commands are rejected in `--net-worker` mode: rewinding one side of
 a netpacket session would desynchronize the peer.
 

@@ -36,15 +36,22 @@ def main() -> int:
         root = Path(directory)
         first = root / "branch-first.ppm"
         replay = root / "branch-replay.ppm"
+        at_snapshot = root / "at-snapshot.ppm"
+        after_restore = root / "after-restore.ppm"
         result = run_session(args.runner, args.core, args.rom, [
             "step 120",
             "snapshot root",
+            f'capture "{at_snapshot}"',
             "press START 2",
             "step 60",
             "READ_CORE_MEMORY C000 64",
             f'capture "{first}"',
             "list-snapshots",
             "restore root",
+            # Runner-side framebuffer state is part of the slot: capture
+            # right after restore, before any step, shows the snapshot
+            # frame rather than the abandoned branch.
+            f'capture "{after_restore}"',
             "press START 2",
             "step 60",
             "READ_CORE_MEMORY C000 64",
@@ -66,6 +73,8 @@ def main() -> int:
         assert len(memory) == 2 and memory[0] == memory[1], result.stdout
         assert first.read_bytes() == replay.read_bytes(), (
             "replayed branch framebuffer differs from the first branch")
+        assert at_snapshot.read_bytes() == after_restore.read_bytes(), (
+            "framebuffer right after restore differs from snapshot time")
         assert any(line.startswith("snapshots count=1 ") and line.endswith("names=root")
                    for line in lines), result.stdout
         assert "dropped root slots=0" in lines, result.stdout
