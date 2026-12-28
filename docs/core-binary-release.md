@@ -16,8 +16,7 @@ with the tag `core-vX.Y.Z`. The workflow sets the title when creating a release
 or publishing a draft. Reruns preserve published titles.
 
 GitHub also generates source ZIP and tar.gz archives from the tag. These
-include the licensed test fixtures and their notices. The optional Emerald
-agent's generated map profile is omitted from both source archives.
+include the licensed test fixtures and their notices.
 
 Both cores report the release version instead of a fixed string: the
 build resolves `LOTUS_CORE_VERSION` (environment or make variable, with an
