@@ -55,6 +55,9 @@ size_t nonzeroAudioSampleCount = 0;
 std::vector<size_t> audioBatchSizes;
 std::vector<int16_t> latestAudio;
 std::array<uint32_t, WIDTH * HEIGHT> observedFrame{};
+std::vector<retro_memory_descriptor> observedMemoryDescriptors;
+unsigned memoryMapPublishCount = 0;
+std::vector<void *> bankedDescriptorPtrHistory;
 
 void expect(bool condition, const char *message) {
     if (!condition) {
@@ -238,6 +241,17 @@ void processNetpacketPollReceive() {
 }
 
 bool environmentCallback(unsigned command, void *data) {
+    if (command == RETRO_ENVIRONMENT_SET_MEMORY_MAPS) {
+        const auto &map = *static_cast<const retro_memory_map *>(data);
+        observedMemoryDescriptors.assign(map.descriptors,
+                                         map.descriptors + map.num_descriptors);
+        ++memoryMapPublishCount;
+        if (map.num_descriptors >= 2 &&
+            (bankedDescriptorPtrHistory.empty() ||
+             bankedDescriptorPtrHistory.back() != map.descriptors[1].ptr))
+            bankedDescriptorPtrHistory.push_back(map.descriptors[1].ptr);
+        return true;
+    }
     if (command == RETRO_ENVIRONMENT_SET_SUPPORT_ACHIEVEMENTS) {
         achievementsOptedOut = !*static_cast<const bool *>(data);
         return true;
@@ -3739,6 +3753,68 @@ void testLibretroNetpacketTwoProcessExchange(unsigned transferCount,
                      : "core processes exchange 4096 ordered bytes with bounded per-packet jitter");
 }
 
+void testLibretroPublishesBankedWorkRamWindow() {
+    // Original synthetic CGB program: mark bank 1, switch to bank 3 and
+    // mark it, switch back to bank 1, then spin.
+    std::vector<uint8_t> rom(0x8000, 0);
+    rom[0x100] = 0xC3; rom[0x101] = 0x50; rom[0x102] = 0x01;
+    rom[0x143] = 0xC0; // CGB only.
+    const uint8_t program[] = {
+        0xF3,                   // DI
+        0x31, 0xFE, 0xFF,       // LD SP,FFFE
+        0x3E, 0x11,             // LD A,11
+        0xEA, 0x00, 0xD0,       // LD (D000),A   ; bank 1 marker
+        0x3E, 0x03, 0xE0, 0x70, // SVBK=3
+        0x3E, 0x33,             // LD A,33
+        0xEA, 0x00, 0xD0,       // LD (D000),A   ; bank 3 marker
+        0x3E, 0x01, 0xE0, 0x70, // SVBK=1
+        0x18, 0xFE,             // JR -2
+    };
+    std::copy(std::begin(program), std::end(program), rom.begin() + 0x150);
+    retro_game_info game{};
+    game.data = rom.data();
+    game.size = rom.size();
+    const unsigned publishesBeforeLoad = memoryMapPublishCount;
+    expect(retro_load_game(&game), "synthetic CGB banked-WRAM ROM loads");
+    expect(memoryMapPublishCount > publishesBeforeLoad,
+           "loading publishes a memory map");
+    expect(observedMemoryDescriptors.size() == 2,
+           "CGB publishes fixed and banked WRAM descriptors");
+    const auto &fixed = observedMemoryDescriptors[0];
+    const auto &banked = observedMemoryDescriptors[1];
+    expect(fixed.start == 0xC000 && fixed.len == 0x1000 && fixed.ptr,
+           "fixed WRAM descriptor covers 0xC000 bank 0");
+    expect(banked.start == 0xD000 && banked.len == 0x1000 && banked.ptr &&
+               banked.ptr != fixed.ptr,
+           "banked WRAM descriptor covers the 0xD000 window");
+    expect(fixed.flags == RETRO_MEMDESC_SYSTEM_RAM &&
+               banked.flags == RETRO_MEMDESC_SYSTEM_RAM,
+           "WRAM descriptors are writable SYSTEM_RAM, not CONST");
+    const unsigned publishesBeforeRun = memoryMapPublishCount;
+    void *const bank1Ptr = observedMemoryDescriptors[1].ptr;
+    const size_t historyBeforeRun = bankedDescriptorPtrHistory.size();
+    for (int frame = 0; frame < 10; ++frame)
+        retro_run();
+    expect(memoryMapPublishCount >= publishesBeforeRun + 2,
+           "SVBK bank switches republish the memory map");
+    // The program switches SVBK 1 -> 3 -> 1, so the republished banked
+    // descriptor must point at bank 3 in between, then back at bank 1.
+    const auto &history = bankedDescriptorPtrHistory;
+    expect(history.size() >= historyBeforeRun + 2 &&
+               history[historyBeforeRun] != bank1Ptr &&
+               history[historyBeforeRun + 1] == bank1Ptr,
+           "banked descriptor follows SVBK 1 -> 3 -> 1");
+    expect(static_cast<const uint8_t *>(history[historyBeforeRun])[0] == 0x33,
+           "bank 3 descriptor points at the bank marked 0x33");
+    expect(observedMemoryDescriptors.size() == 2 &&
+               observedMemoryDescriptors[1].ptr == bank1Ptr &&
+               static_cast<const uint8_t *>(observedMemoryDescriptors[1].ptr)[0] == 0x11,
+           "republished banked descriptor points at bank 1 after SVBK=1");
+    retro_unload_game();
+    expect(observedMemoryDescriptors.empty(),
+           "unloading publishes an empty memory map");
+}
+
 int main(int argc, char **argv) {
     retro_set_environment(environmentCallback);
     retro_set_video_refresh(videoRefreshCallback);
@@ -3813,6 +3889,7 @@ int main(int argc, char **argv) {
     testLibretroSaveStateRoundTrip();
     testLibretroRepeatedRewindReplay();
     testLibretroCgbColorInputStateAndReset();
+    testLibretroPublishesBankedWorkRamWindow();
     testLibretroCgbBootRenderingStateAndReset();
     testLibretroCgbMbc1AndMbc5BatteryGameProgressReload();
     testLibretroCgbMbc3RtcGameplayAndBatteryReload();

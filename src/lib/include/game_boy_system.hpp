@@ -138,6 +138,13 @@ public:
     uint8_t *getSaveRamData();
     uint8_t *getFixedWorkRamData() { return cgbWorkRam ? cgbWorkRam->fixedBankData() : workRam.data(); }
     size_t getFixedWorkRamSize() const { return cgbWorkRam ? 0x1000 : 0x2000; }
+    // CGB banked WRAM window (0xD000); nullptr on DMG, where the fixed
+    // descriptor already covers the whole 8 KiB work RAM.
+    uint8_t *getBankedWorkRamData() { return cgbWorkRam ? cgbWorkRam->bankedBankData() : nullptr; }
+    void setBankedWorkRamChangedCallback(std::function<void()> callback) {
+        if (cgbWorkRam)
+            cgbWorkRam->setBankedBankChangedCallback(std::move(callback));
+    }
     size_t getSaveRamSize() const;
     std::shared_ptr<std::vector<uint8_t>> getSaveRamStorage() const;
     uint8_t *getRtcData();
