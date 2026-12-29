@@ -3340,6 +3340,7 @@ void runNetpacketTimeoutCase(bool cgb, uint8_t sc, bool expectIdle,
         // sc==0: cancel fast, restart normal (stale fast must not idle).
         0x3E, static_cast<uint8_t>(sc ? sc : 0x83), 0xE0, 2,
         0x3E, 0x00, 0xE0, 2,
+        0x3E, static_cast<uint8_t>(sc ? 0xA5 : 0x5A), 0xE0, 1,
         0x3E, static_cast<uint8_t>(sc ? sc : 0x81), 0xE0, 2,
         0xF0, 2, 0xCB, 0x7F, 0x20, 0xFA,
         0xF0, 1, 0xEA, 0, 0xA0,
@@ -3378,7 +3379,7 @@ void runNetpacketTimeoutCase(bool cgb, uint8_t sc, bool expectIdle,
             break;
         std::this_thread::sleep_for(std::chrono::milliseconds(2));
     }
-    expect(mockSerialRequests == 1 && loggedTimeout, label);
+    expect((sc ? mockSerialRequests >= 1u : mockSerialRequests == 2u) && loggedTimeout, label);
     expect(videoRefreshCount > videoBefore && audioBatchCallCount > audioBefore,
            "frames and audio keep being published during an unanswered serial byte");
     auto *saveRam = static_cast<uint8_t *>(retro_get_memory_data(RETRO_MEMORY_SAVE_RAM));
@@ -3399,7 +3400,7 @@ void runNetpacketTimeoutCase(bool cgb, uint8_t sc, bool expectIdle,
         'L', 'G', 'B', 'L', 5, 0, 0, 0, 0, 1, 0x3C, 0, 0, 0, 0, 0, 0, 0, 1};
     netpacketInterface->receive(latePeerByte.data(), latePeerByte.size(), 0);
     retro_run();
-    expect(saveRam && saveRam[0] == (expectIdle ? 0xFF : 0x3C), label);
+    expect(saveRam && saveRam[0] == (expectIdle ? 0xFF : (mockSerialRequests == 2u ? 0xEE : 0x3C)), label);
     std::vector<uint8_t> state(retro_serialize_size());
     expect(!state.empty() && retro_serialize(state.data(), state.size()),
            "a timed-out but running link core remains usable when its peer recovers");

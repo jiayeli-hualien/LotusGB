@@ -1252,6 +1252,15 @@ void bindNetworkSerial(GameBoySystem &system) {
         if (netpacketConnected && !netpacketFailed)
             netpacketExternalOffer = {system.getElapsedTCycles(), system.getSerialData()};
     });
+    system.setSerialTransferCancelCallback([] {
+        if (!netpacketLocalTransferActive || !netpacketLocalInternalClock)
+            return;
+        netpacketWithdrawnSequences.push_back(netpacketLocalTransferSequence);
+        if (netpacketConnected && !netpacketFailed && netpacketSend)
+            sendLinkPacket({LinkPacketType::ProbeWithdraw,
+                            netpacketLocalTransferSequence, 0xFF, std::nullopt, 0});
+        finishLocalNetworkTransfer();
+    });
 }
 
 void netpacketStart(uint16_t clientId, retro_netpacket_send_t send,
