@@ -947,7 +947,11 @@ bool completeIdleProbeTransfer() {
         !emulatorSystem || netpacketDiagnostics.bytesPaired != 0 ||
         !netpacketPeerByteQueue.empty() ||
         emulatorSystem->getSerialBitsTransferred() != 0 ||
-        !(emulatorSystem->getSerialControl() & 0x80))
+        // Re-check current SC: game may cancel fast transfer and
+        // restart normal; stale fast flag must not qualify it.
+        (emulatorSystem->getSerialControl() & 0x83) != 0x83 ||
+        emulatorSystem->getHardwareModel() != LOTUSGB::HardwareModel::CgbE ||
+        emulatorSystem->isDmgCompatibilityMode())
         return false;
     if (!emulatorSystem->completeSerialNetworkByte(0xFF))
         return false;

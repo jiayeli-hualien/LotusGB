@@ -3337,7 +3337,10 @@ void runNetpacketTimeoutCase(bool cgb, uint8_t sc, bool expectIdle,
         0x3E, 0x0A, 0xEA, 0, 0,       // Enable SRAM.
         0x3E, 0xEE, 0xEA, 0, 0xA0,    // Marker until a byte lands.
         0x3E, 0xA5, 0xE0, 1,          // Load SB.
-        0x3E, sc, 0xE0, 2,            // Start internal-clock transfer.
+        // sc==0: cancel fast, restart normal (stale fast must not idle).
+        0x3E, static_cast<uint8_t>(sc ? sc : 0x83), 0xE0, 2,
+        0x3E, 0x00, 0xE0, 2,
+        0x3E, static_cast<uint8_t>(sc ? sc : 0x81), 0xE0, 2,
         0xF0, 2, 0xCB, 0x7F, 0x20, 0xFA,
         0xF0, 1, 0xEA, 0, 0xA0,
         0x18, 0xFE,
@@ -3411,6 +3414,8 @@ void testLibretroNetpacketTimeoutKeepsFramesRunningAndAcceptsLateReply() {
                             "CGB normal-clock transfer does not idle-complete");
     runNetpacketTimeoutCase(true, 0x83, true,
                             "CGB fast-clock probe idle-completes");
+    runNetpacketTimeoutCase(true, 0x00, false,
+                            "cancel fast restart normal does not idle-complete");
 }
 
 void testLibretroNetpacketStaleReplyToWithdrawnProbeIsRejected() {
