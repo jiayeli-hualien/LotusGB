@@ -42,6 +42,9 @@ constexpr uint32_t CPU_CLOCK = 16'777'216;
 // This is not a model of a cable synchronizing console frame clocks; it preserves
 // actual SIO words and completion behavior while limiting guest-visible drift.
 constexpr uint64_t REMOTE_LINK_MAX_FRAME_LEAD = 2;
+// Roughly 100 ms of guest time covers several LAN polling intervals.
+// This is a per-probe limit, independent of the child's frame watermark.
+constexpr uint64_t EMERALD_PROBE_MAX_FRAMES = 6;
 constexpr uint64_t REMOTE_LINK_HOT_WINDOW_FRAMES = 8;
 constexpr size_t REMOTE_LINK_MAX_QUEUED_STARTS = 64;
 // Raw-discovery reply wait (Issue #105): when local wire time has elapsed
@@ -1108,6 +1111,7 @@ void GbaSystem::configureRemoteMultiplayerLink(
     sendRemoteFrame_ = std::move(sendFrame);
     predictRemoteWord_ = std::move(predictWord);
     sendRemoteDataBlock_ = std::move(sendDataBlock);
+    emeraldProbeProgress_ = false;
     remoteBufferedProtocolRequested_ = false;
     remotePredictedWords_.clear();
     remotePendingWords_.clear();
@@ -2136,6 +2140,7 @@ void GbaSystem::disconnectRemoteMultiplayerLink() {
     abortMultiplayerTransfer();
     remoteLinkEnabled_ = false;
     remoteLinkChild_ = false;
+    emeraldProbeProgress_ = false;
     remoteBufferedProtocolRequested_ = false;
     remoteBufferedProtocolActive_ = false;
     remoteBufferedSwitchAfterTransfer_ = false;
@@ -2318,6 +2323,7 @@ void GbaSystem::writeSerialControl(uint32_t address, uint16_t value) {
             throw std::runtime_error("GBA remote link has no start sender");
         ++remoteTransferSequence_;
         remoteActiveSequence_ = ++remoteRawTransferSequence_;
+        remoteProbeStartCycle_ = emulatedCycles_;
         sendRemoteStart_(remoteActiveSequence_, multiplayerWords_[0],
                          static_cast<uint8_t>(value & 3),
                          remoteElapsedCycles());
@@ -4460,11 +4466,21 @@ GbaSystem::FrameResult GbaSystem::runFrameWithRemoteWaitClock(
             applyPendingRemoteWord();
         }
 
+        // English Emerald repeats discovery probes while displaying the
+        // player count. Allow bounded guest time with SIO busy so text and
+        // audio continue. Only the real reply can complete this transfer.
+        // Keep the initial zero and final 0x8FFF exchanges synchronous.
+        const bool allowProbeProgress = multiplayerBusy_ && emeraldProbeProgress_ &&
+            remoteBufferedProtocolRequested_ && !remoteBufferedProtocolActive_ &&
+            !remoteLinkChild_ && multiplayerWords_[0] == 0xB9A0 &&
+            emulatedCycles_ - remoteProbeStartCycle_ <
+                EMERALD_PROBE_MAX_FRAMES * CYCLES_PER_FRAME;
+
         // Do not let guest code run past a completed local SIO clock while
         // the remote word is still in transit unless the frame-credit window
         // allows bounded guest progress. Keep SIOCNT busy and never fabricate
         // a receive word or completion IRQ.
-        if (remoteLinkEnabled_ && multiplayerBusy_ &&
+        if (remoteLinkEnabled_ && multiplayerBusy_ && !allowProbeProgress &&
             multiplayerCycles_ == 0 && !remotePeerWordReady_ &&
             remoteEventPump_) {
             // Always allow the original immediate poll. Charge only time
@@ -4490,7 +4506,7 @@ GbaSystem::FrameResult GbaSystem::runFrameWithRemoteWaitClock(
             if (retry)
                 remainingWait = std::max(Duration::zero(), deadline - clock.now());
         }
-        if (remoteLinkEnabled_ && multiplayerBusy_ &&
+        if (remoteLinkEnabled_ && multiplayerBusy_ && !allowProbeProgress &&
             multiplayerCycles_ == 0 && !remotePeerWordReady_) {
             if (predictRemoteWord_) {
                 const auto predicted = predictRemoteWord_(
@@ -4513,7 +4529,7 @@ GbaSystem::FrameResult GbaSystem::runFrameWithRemoteWaitClock(
                 }
             }
         }
-        if (remoteLinkEnabled_ && multiplayerBusy_ &&
+        if (remoteLinkEnabled_ && multiplayerBusy_ && !allowProbeProgress &&
             multiplayerCycles_ == 0 && !remotePeerWordReady_) {
             if (remoteEventPump_) {
                 // Do not run guest code or VBlank timers past a transfer that

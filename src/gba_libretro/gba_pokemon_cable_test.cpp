@@ -439,6 +439,43 @@ void delayedHandshakeWithUninitializedPeer() {
             child.remoteMultiplayerBufferedProtocolActive(),
             "confirmed handshake did not activate buffered protocol");
 }
+void emeraldDiscoveryProgress() {
+    GbaSystem parent(probe());
+    unsigned starts = 0;
+    parent.configureRemoteMultiplayerLink(false, true,
+        [&](uint32_t seq, uint16_t, uint8_t, uint64_t) {
+            require(seq == ++starts, "unexpected discovery sequence");
+        }, {}, {});
+    parent.setRemoteMultiplayerBufferedProtocol(true);
+    parent.setRemoteMultiplayerEventPump([] {});
+    parent.setEmeraldProbeProgress(true);
+    parent.write16(CONTROL, 0x6003);
+    parent.setRemoteMultiplayerReady(true, 0);
+    parent.write16(SEND, 0xB9A0);
+    parent.write16(CONTROL, 0x6083);
+    for (unsigned i = 1; i <= 6; ++i) {
+        require(parent.runFrame().success && parent.remoteFrameCount() == i,
+                "discovery stopped guest clock");
+        require(!parent.takeAudioSamples().empty(), "discovery stopped audio");
+        require((parent.read16(CONTROL) & 0x80) &&
+                !(parent.read16(0x04000202) & 0x80) && parent.read16(DATA + 2) == 0xFFFF,
+                "pending reply completed early");
+        parent.write16(CONTROL, 0x6083);
+    }
+    require(starts == 1 && parent.runFrame().success && parent.remoteFrameCount() == 6,
+            "unbounded progress or duplicate start");
+    require(parent.receiveRemoteMultiplayerWord(1, 0) && parent.read16(DATA + 2) == 0 &&
+            (parent.read16(0x04000202) & 0x80) && !(parent.read16(CONTROL) & 0x80),
+            "real zero reply or serial interrupt lost");
+    parent.write16(SEND, 0x8FFF);
+    parent.write16(CONTROL, 0x6083);
+    require(parent.runFrame().success && parent.remoteFrameCount() == 6 &&
+            !parent.remoteMultiplayerBufferedProtocolActive(),
+            "final handshake must still wait");
+    require(parent.receiveRemoteMultiplayerWord(2, 0xB9A0) &&
+            parent.remoteMultiplayerBufferedProtocolActive(), "handshake did not switch");
+}
+
 void rawMasterDoesNotWaitOnPeerFrameWatermark() {
     GbaSystem parent(probe());
     parent.configureRemoteMultiplayerLink(false, true,
@@ -645,6 +682,7 @@ int main(int argc, char **argv) {
     run("child_handshake_requires_stable_count", childHandshakeNeedsStablePlayerCount);
     run("independent_bootstrap_clocks", [] { bootstrapRace(false, false); });
     run("delayed_handshake_uninitialized_peer", delayedHandshakeWithUninitializedPeer);
+    run("emerald_discovery_progress", emeraldDiscoveryProgress);
     run("raw_master_no_peer_frame_gate", rawMasterDoesNotWaitOnPeerFrameWatermark);
     run("raw_child_rebases_after_reset", rawChildRebasesAfterBufferedReset);
     run("handshake_frame_lead_134ms", [] { delayedHandshakeFrameLead(4); });

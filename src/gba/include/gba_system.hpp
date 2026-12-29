@@ -132,6 +132,7 @@ public:
                                         MultiplayerWordPredictor predictWord = {},
                                         MultiplayerDataBlockSender sendDataBlock = {});
     void setRemoteMultiplayerBufferedProtocol(bool enabled);
+    void setEmeraldProbeProgress(bool enabled) { emeraldProbeProgress_ = enabled; }
     bool remoteMultiplayerBufferedProtocolActive() const {
         return remoteBufferedProtocolActive_;
     }
@@ -483,6 +484,8 @@ private:
     uint8_t remoteStreamWordIndex_ = 0;
     uint8_t remoteChildPulseIndex_ = 0;
     uint8_t remoteBufferedBaudIndex_ = 3;
+    bool emeraldProbeProgress_ = false;
+    uint64_t remoteProbeStartCycle_ = 0;
     bool remoteBufferedProtocolRequested_ = false;
     bool remoteBufferedProtocolActive_ = false;
     bool remoteBufferedSwitchAfterTransfer_ = false;
