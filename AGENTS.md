@@ -8,6 +8,7 @@ LotusGB is a C++ DMG/CGB emulator with a RetroArch libretro core. The repository
 
 From the repository root:
 
+- `make lint` checks Python scripts and GitHub Actions workflows. Install Ruff 0.17.8 and actionlint 1.7.9 on PATH for this target. CI runs it independently of the build.
 - `make build` builds the project.
 - `make test` runs the CPU, hardware-component, system, libretro, framebuffer, homebrew and GBA tests. It does not require downloaded ROM suites; the pinned GBIT comparison is a separate integration check.
 - `make test-roms` optionally runs available Blargg CH3 ROMs from
