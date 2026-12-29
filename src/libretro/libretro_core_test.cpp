@@ -3217,6 +3217,53 @@ void testLibretroNetpacketQueuesPeerByteBeforeLocalStart() {
     retro_unload_game();
 }
 
+void testLibretroNetpacketExternalArmDoesNotSampleSentinel() {
+    // Gen 2 serial flow: the completion ISR re-arms external clock with
+    // the 0xFE no-data sentinel in SB, and the main loop queues the
+    // real next byte into SB while the port stays armed. A peer clock
+    // request that is already queued at arm time must not pair inside
+    // the SC write: that samples the sentinel instead of the byte the
+    // main loop is about to queue (and, during party-block audit,
+    // fails the outgoing-byte check and kills the session). Pairing
+    // is paced like a real internal-clock peer instead.
+    std::vector<uint8_t> rom(0x8000);
+    rom[0x147] = 0x03;
+    rom[0x149] = 0x02;
+    const uint8_t program[] = {
+        0x3E, 0x0A, 0xEA, 0, 0,       // Enable SRAM.
+        0x3E, 0xFE, 0xE0, 1,          // ISR sentinel in SB.
+        0x3E, 0x80, 0xE0, 2,          // Arm external clock.
+        0x06, 0xC8, 0x05, 0x20, 0xFD, // Main loop takes a while.
+        0x3E, 0x75, 0xE0, 1,          // Queue the real byte in SB.
+        0xF0, 2, 0xCB, 0x7F, 0x20, 0xFA,
+        0xF0, 1, 0xEA, 0, 0xA0,       // Store the received byte.
+        0x18, 0xFE,
+    };
+    std::copy(std::begin(program), std::end(program), rom.begin() + 0x100);
+    const retro_game_info game{"netpacket-external-arm-sentinel.gb",
+                               rom.data(), rom.size(), nullptr};
+    expect(retro_load_game(&game), "external-arm sentinel ROM loads");
+    capturedNetpacketPackets.clear();
+    netpacketInterface->start(1, captureNetpacketSend,
+                              mockNetpacketPollReceive);
+    const std::array<uint8_t, 15> earlyPeerByte{
+        'L', 'G', 'B', 'L', 4, 0, 0, 0, 0, 1, 0x76, 0, 0, 0, 0};
+    netpacketInterface->receive(earlyPeerByte.data(), earlyPeerByte.size(), 0);
+    for (int frame = 0; frame < 4; ++frame) {
+        retro_run();
+        netpacketInterface->poll();
+    }
+    const auto reply = std::find_if(
+        capturedNetpacketPackets.begin(), capturedNetpacketPackets.end(),
+        [](const std::array<uint8_t, 15> &packet) { return packet[4] == 5; });
+    auto *saveRam = static_cast<uint8_t *>(retro_get_memory_data(RETRO_MEMORY_SAVE_RAM));
+    expect(reply != capturedNetpacketPackets.end() && (*reply)[10] == 0x75 &&
+               saveRam && saveRam[0] == 0x76,
+           "a queued peer request pairs with the byte queued after the external arm, not the 0xFE sentinel");
+    netpacketInterface->stop();
+    retro_unload_game();
+}
+
 void testLibretroNetpacketDisconnectKeepsFrontendResponsive() {
     std::vector<uint8_t> rom(0x8000);
     rom[0x147] = 0x03;
@@ -3983,6 +4030,7 @@ int main(int argc, char **argv) {
     testLibretroNetpacketArbitratesRecentExternalOffers();
     testLibretroNetpacketExternalOfferBoundaries();
     testLibretroNetpacketQueuesPeerByteBeforeLocalStart();
+    testLibretroNetpacketExternalArmDoesNotSampleSentinel();
     testLibretroNetpacketDisconnectKeepsFrontendResponsive();
     testLibretroNetpacketTimeoutKeepsFramesRunningAndAcceptsLateReply();
     testLibretroNetpacketMidExchangeStallIsNotIdleCompleted();

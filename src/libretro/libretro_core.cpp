@@ -298,6 +298,10 @@ struct ExternalClockOffer {
     uint8_t value;
 };
 std::optional<ExternalClockOffer> netpacketExternalOffer;
+// Elapsed T-cycles when the guest last armed external clock. Pairing a
+// queued peer request is paced from this point (see
+// pairAvailableNetworkByte), never done inside the arm itself.
+std::optional<uint64_t> netpacketExternalArmCycle;
 std::optional<uint8_t> netpacketLocalTransferOffer;
 bool netpacketLocalTransferActive = false;
 bool netpacketLocalInternalClock = false;
@@ -928,10 +932,8 @@ bool completeIdleProbeTransfer() {
     // its safety limit kills the session.
     sendLinkPacket({LinkPacketType::ProbeWithdraw,
                     netpacketLocalTransferSequence, 0xFF, std::nullopt, 0});
-    if (partyGeneration == 1)
-        partyGen1Detector.observeIncoming(0xFF);
-    else
-        partyDetector.observeIncoming(0xFF);
+    // The idle-line byte is not peer traffic, so the party detector
+    // does not observe it.
     logMessage(RETRO_LOG_WARN,
                "Completed pre-exchange serial probe with idle-line bits (0xFF); peer sent no byte");
     logSerialDiagnosticState("idle-probe-complete",
@@ -1138,8 +1140,22 @@ bool completeLocalNetworkTransferFromQueue() {
 
 bool pairAvailableNetworkByte() {
     // An armed external port can update SB while waiting. Sample it only
-    // when the peer actually supplies a clock request.
-    if (!netpacketLocalTransferActive && emulatorSystem &&
+    // when the peer actually supplies a clock request, and pace the
+    // pairing like a real internal-clock peer (one byte per 4096
+    // T-cycles at 8192 Hz): the game's completion ISR re-arms external
+    // clock with the 0xFE no-data sentinel in SB, and the main loop
+    // queues the real next byte into SB afterwards. Pairing a queued
+    // request the instant the port arms samples the sentinel instead
+    // of that byte; during party-block audit the sentinel also fails
+    // the outgoing-byte check and kills the session. This mirrors the
+    // pacing the party clone already applies to its external port.
+    constexpr uint64_t kExternalBytePeriodTCycles = 4096;
+    const uint64_t elapsed = emulatorSystem
+        ? emulatorSystem->getElapsedTCycles() : 0;
+    const bool armPaced =
+        !netpacketExternalArmCycle || elapsed < *netpacketExternalArmCycle ||
+        elapsed - *netpacketExternalArmCycle >= kExternalBytePeriodTCycles;
+    if (!netpacketLocalTransferActive && emulatorSystem && armPaced &&
         (emulatorSystem->getSerialControl() & 0x81) == 0x80 &&
         !netpacketPeerByteQueue.empty() &&
         netpacketPeerByteQueue.front().internalClock &&
@@ -1185,20 +1201,22 @@ std::optional<bool> exchangeNetworkBit(bool outgoing) {
 
 void bindNetworkSerial(GameBoySystem &system) {
     netpacketExternalOffer.reset();
+    netpacketExternalArmCycle.reset();
     system.setSerialClockCallback(exchangeNetworkBit);
     // Capture the external-clock offer on every model, including DMG and
     // DMG-compatibility cartridges: Gen 1 link establishment arms external
     // clock with role byte 02 and immediately switches to internal clock
     // with 01 on both ends, so arbitration needs the DMG side's offer too.
+    // This callback runs synchronously inside the guest's SC write, so
+    // it must not pair a queued peer byte here: completing the transfer
+    // inside the write samples SB before the main loop can replace the
+    // ISR's 0xFE sentinel with the real next byte. Record the arm time
+    // and let pairAvailableNetworkByte pace the pairing from the poll,
+    // receive and frame-boundary paths.
     system.setSerialExternalArmCallback([&system] {
-        if (netpacketConnected && !netpacketFailed) {
+        netpacketExternalArmCycle = system.getElapsedTCycles();
+        if (netpacketConnected && !netpacketFailed)
             netpacketExternalOffer = {system.getElapsedTCycles(), system.getSerialData()};
-            // A peer clock request may already be queued (the peer
-            // reached its readiness check first). Pair it now that
-            // the external port is armed instead of waiting for a
-            // later poll or local transfer that may never come.
-            pairAvailableNetworkByte();
-        }
     });
 }
 
@@ -1220,6 +1238,7 @@ void netpacketStart(uint16_t clientId, retro_netpacket_send_t send,
     netpacketLocalTransferSequence = 0;
     netpacketLocalOutgoingByte = 0xFF;
     netpacketExternalOffer.reset();
+    netpacketExternalArmCycle.reset();
     netpacketLocalTransferOffer.reset();
     netpacketLocalTransferActive = false;
     netpacketLocalByteSent = false;
@@ -2095,6 +2114,15 @@ void retro_run(void) {
             } else {
                 frameProblemReported = false;
             }
+            // A peer clock request queued before the guest armed its
+            // external port (the peer reached its readiness check
+            // first) pairs at this frame boundary even if the
+            // frontend's netpacket poll cadence stalls; the pacing
+            // gate in pairAvailableNetworkByte keeps it from sampling
+            // SB before the main loop queues the real byte.
+            if (netpacketStarted && netpacketConnected &&
+                !netpacketFailed && netpacketSend)
+                pairAvailableNetworkByte();
             stepPartyClone();
             fastForwardPartyDigestion();
             renderFrame();
