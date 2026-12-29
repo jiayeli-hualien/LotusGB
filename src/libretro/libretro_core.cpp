@@ -307,10 +307,6 @@ bool netpacketLocalTransferActive = false;
 bool netpacketLocalInternalClock = false;
 bool netpacketLocalFastClock = false;
 uint32_t netpacketLocalReplyTo = 0;
-// Local request sequences completed as idle probes. A peer reply to
-// one of these may already be in flight when ProbeWithdraw is sent;
-// it must not complete a later transfer.
-std::vector<uint32_t> netpacketWithdrawnSequences;
 bool netpacketLocalByteSent = false;
 bool netpacketPeerByteTimedOut = false;
 std::chrono::steady_clock::time_point netpacketTransferStarted{};
@@ -961,7 +957,6 @@ bool completeIdleProbeTransfer() {
     // Tell the peer to drop our queued probe request; otherwise a
     // game that probes repeatedly fills the peer's byte queue until
     // its safety limit kills the session.
-    netpacketWithdrawnSequences.push_back(netpacketLocalTransferSequence);
     sendLinkPacket({LinkPacketType::ProbeWithdraw,
                     netpacketLocalTransferSequence, 0xFF, std::nullopt, 0});
     // The idle-line byte is not peer traffic, so the party detector
@@ -1255,8 +1250,7 @@ void bindNetworkSerial(GameBoySystem &system) {
     system.setSerialTransferCancelCallback([] {
         if (!netpacketLocalTransferActive || !netpacketLocalInternalClock)
             return;
-        netpacketWithdrawnSequences.push_back(netpacketLocalTransferSequence);
-        if (netpacketConnected && !netpacketFailed && netpacketSend)
+            if (netpacketConnected && !netpacketFailed && netpacketSend)
             sendLinkPacket({LinkPacketType::ProbeWithdraw,
                             netpacketLocalTransferSequence, 0xFF, std::nullopt, 0});
         finishLocalNetworkTransfer();
@@ -1288,7 +1282,6 @@ void netpacketStart(uint16_t clientId, retro_netpacket_send_t send,
     netpacketPeerByteTimedOut = false;
     netpacketTransferStarted = {};
     netpacketPeerByteQueue.clear();
-    netpacketWithdrawnSequences.clear();
     netpacketLocalReplyTo = 0;
     netpacketLastReceivedPeerSequence = 0;
     netpacketHasReceivedPeerSequence = false;
@@ -1479,10 +1472,7 @@ void netpacketReceive(const void *data, size_t size, uint16_t clientId) {
         netpacketHasReceivedPeerSequence = true;
         netpacketLastReceivedPeerSequence = packet->sequence;
         if (packet->type == LinkPacketType::ClockReply &&
-            (std::find(netpacketWithdrawnSequences.begin(),
-                       netpacketWithdrawnSequences.end(),
-                       packet->replyTo) != netpacketWithdrawnSequences.end() ||
-             packet->replyTo != netpacketLocalTransferSequence)) {
+            packet->replyTo != netpacketLocalTransferSequence) {
             // Delayed reply to a withdrawn probe (or to some other
             // request): ProbeWithdraw cannot retract a reply already
             // sent, so correlation is what keeps it from completing
