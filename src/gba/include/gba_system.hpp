@@ -2,6 +2,7 @@
 #define LOTUSGBA_GBA_SYSTEM_HPP
 
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
@@ -66,6 +67,13 @@ public:
 
     void reset();
     FrameResult runFrame();
+    // Host timing only. Guest cycles never depend on this clock.
+    struct RemoteWaitClock {
+        using Clock = std::chrono::steady_clock;
+        std::function<Clock::time_point()> now;
+        std::function<void(Clock::duration)> sleepFor;
+    };
+    FrameResult runFrameWithRemoteWaitClock(const RemoteWaitClock &clock);
     // The calling system is the parent and schedules both CPUs.
     void connectLinkChild(GbaSystem &child);
     void disconnectLink();
@@ -124,6 +132,7 @@ public:
                                         MultiplayerWordPredictor predictWord = {},
                                         MultiplayerDataBlockSender sendDataBlock = {});
     void setRemoteMultiplayerBufferedProtocol(bool enabled);
+    void setEmeraldProbeProgress(bool enabled) { emeraldProbeProgress_ = enabled; }
     bool remoteMultiplayerBufferedProtocolActive() const {
         return remoteBufferedProtocolActive_;
     }
@@ -475,6 +484,8 @@ private:
     uint8_t remoteStreamWordIndex_ = 0;
     uint8_t remoteChildPulseIndex_ = 0;
     uint8_t remoteBufferedBaudIndex_ = 3;
+    bool emeraldProbeProgress_ = false;
+    uint64_t remoteProbeStartCycle_ = 0;
     bool remoteBufferedProtocolRequested_ = false;
     bool remoteBufferedProtocolActive_ = false;
     bool remoteBufferedSwitchAfterTransfer_ = false;

@@ -3,10 +3,12 @@
 
 #include <algorithm>
 #include <cassert>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <limits>
 #include <stdexcept>
+#include <thread>
 #include <utility>
 
 namespace LOTUSGBA {
@@ -40,8 +42,21 @@ constexpr uint32_t CPU_CLOCK = 16'777'216;
 // This is not a model of a cable synchronizing console frame clocks; it preserves
 // actual SIO words and completion behavior while limiting guest-visible drift.
 constexpr uint64_t REMOTE_LINK_MAX_FRAME_LEAD = 2;
+// Roughly 100 ms of guest time covers several LAN polling intervals.
+// This is a per-probe limit, independent of the child's frame watermark.
+constexpr uint64_t EMERALD_PROBE_MAX_FRAMES = 6;
 constexpr uint64_t REMOTE_LINK_HOT_WINDOW_FRAMES = 8;
 constexpr size_t REMOTE_LINK_MAX_QUEUED_STARTS = 64;
+// Raw-discovery reply wait (Issue #105): when local wire time has elapsed
+// but the peer word has not arrived, poll the network briefly inside this
+// frontend frame instead of stall-returning immediately. Returning at once
+// quantizes every discovery round to a whole frontend frame (~16.7 ms)
+// even on LAN, which is the counter-dialogue stutter. All raw transfers
+// in one runFrame share the wait budget. On expiry the guest
+// stalls exactly as before. No word is fabricated and no guest-visible
+// timing changes when the reply lands inside the budget.
+constexpr auto REMOTE_WORD_WAIT_BUDGET = std::chrono::milliseconds(2);
+constexpr auto REMOTE_WORD_WAIT_POLL_INTERVAL = std::chrono::microseconds(100);
 constexpr size_t REMOTE_LINK_MAX_QUEUED_WORDS = 64;
 constexpr uint32_t EMERALD_LINK_TIMER3_CYCLES = 197 * 64;
 constexpr uint32_t CYCLES_PER_SCANLINE = 1232;
@@ -1096,6 +1111,7 @@ void GbaSystem::configureRemoteMultiplayerLink(
     sendRemoteFrame_ = std::move(sendFrame);
     predictRemoteWord_ = std::move(predictWord);
     sendRemoteDataBlock_ = std::move(sendDataBlock);
+    emeraldProbeProgress_ = false;
     remoteBufferedProtocolRequested_ = false;
     remotePredictedWords_.clear();
     remotePendingWords_.clear();
@@ -2124,6 +2140,7 @@ void GbaSystem::disconnectRemoteMultiplayerLink() {
     abortMultiplayerTransfer();
     remoteLinkEnabled_ = false;
     remoteLinkChild_ = false;
+    emeraldProbeProgress_ = false;
     remoteBufferedProtocolRequested_ = false;
     remoteBufferedProtocolActive_ = false;
     remoteBufferedSwitchAfterTransfer_ = false;
@@ -2306,6 +2323,7 @@ void GbaSystem::writeSerialControl(uint32_t address, uint16_t value) {
             throw std::runtime_error("GBA remote link has no start sender");
         ++remoteTransferSequence_;
         remoteActiveSequence_ = ++remoteRawTransferSequence_;
+        remoteProbeStartCycle_ = emulatedCycles_;
         sendRemoteStart_(remoteActiveSequence_, multiplayerWords_[0],
                          static_cast<uint8_t>(value & 3),
                          remoteElapsedCycles());
@@ -4396,6 +4414,18 @@ Arm7Tdmi::StepResult GbaSystem::stepCpu() {
 }
 
 GbaSystem::FrameResult GbaSystem::runFrame() {
+    static const RemoteWaitClock clock{
+        std::chrono::steady_clock::now,
+        [](std::chrono::steady_clock::duration delay) {
+            std::this_thread::sleep_for(delay);
+        }};
+    return runFrameWithRemoteWaitClock(clock);
+}
+
+GbaSystem::FrameResult GbaSystem::runFrameWithRemoteWaitClock(
+    const RemoteWaitClock &clock) {
+    using Duration = RemoteWaitClock::Clock::duration;
+    Duration remainingWait = REMOTE_WORD_WAIT_BUDGET;
     // Bound a stalled guest to about one second without a completed read.
     if (rfuClosing_ && ++rfuClosing_->idleFrames >= 60) {
         logRfuDiagnostic("RFU peer reset: guest stopped draining RX", true);
@@ -4436,16 +4466,47 @@ GbaSystem::FrameResult GbaSystem::runFrame() {
             applyPendingRemoteWord();
         }
 
+        // English Emerald repeats discovery probes while displaying the
+        // player count. Allow bounded guest time with SIO busy so text and
+        // audio continue. Only the real reply can complete this transfer.
+        // Keep the initial zero and final 0x8FFF exchanges synchronous.
+        const bool allowProbeProgress = multiplayerBusy_ && emeraldProbeProgress_ &&
+            remoteBufferedProtocolRequested_ && !remoteBufferedProtocolActive_ &&
+            !remoteLinkChild_ && multiplayerWords_[0] == 0xB9A0 &&
+            emulatedCycles_ - remoteProbeStartCycle_ <
+                EMERALD_PROBE_MAX_FRAMES * CYCLES_PER_FRAME;
+
         // Do not let guest code run past a completed local SIO clock while
         // the remote word is still in transit unless the frame-credit window
         // allows bounded guest progress. Keep SIOCNT busy and never fabricate
         // a receive word or completion IRQ.
-        if (remoteLinkEnabled_ && multiplayerBusy_ &&
-            multiplayerCycles_ == 0 && !remotePeerWordReady_) {
-            if (remoteEventPump_)
-                remoteEventPump_();
+        if (remoteLinkEnabled_ && multiplayerBusy_ && !allowProbeProgress &&
+            multiplayerCycles_ == 0 && !remotePeerWordReady_ &&
+            remoteEventPump_) {
+            // Always allow the original immediate poll. Charge only time
+            // spent here, including callbacks and scheduler oversleep.
+            const bool retry = !remoteBufferedProtocolActive_ &&
+                remainingWait > Duration::zero();
+            const auto start = retry ? clock.now() : RemoteWaitClock::Clock::time_point{};
+            const auto deadline = start + remainingWait;
+            do {
+                // A receive callback can disconnect and clear the pump.
+                const auto pump = remoteEventPump_;
+                pump();
+                if (!retry || remotePeerWordReady_ || !remoteLinkEnabled_ ||
+                    !multiplayerBusy_ || multiplayerCycles_ != 0 ||
+                    remoteBufferedProtocolActive_ || !remoteEventPump_)
+                    break;
+                const auto left = deadline - clock.now();
+                if (left <= Duration::zero())
+                    break;
+                clock.sleepFor(std::min<Duration>(
+                    left, REMOTE_WORD_WAIT_POLL_INTERVAL));
+            } while (clock.now() < deadline);
+            if (retry)
+                remainingWait = std::max(Duration::zero(), deadline - clock.now());
         }
-        if (remoteLinkEnabled_ && multiplayerBusy_ &&
+        if (remoteLinkEnabled_ && multiplayerBusy_ && !allowProbeProgress &&
             multiplayerCycles_ == 0 && !remotePeerWordReady_) {
             if (predictRemoteWord_) {
                 const auto predicted = predictRemoteWord_(
@@ -4468,7 +4529,7 @@ GbaSystem::FrameResult GbaSystem::runFrame() {
                 }
             }
         }
-        if (remoteLinkEnabled_ && multiplayerBusy_ &&
+        if (remoteLinkEnabled_ && multiplayerBusy_ && !allowProbeProgress &&
             multiplayerCycles_ == 0 && !remotePeerWordReady_) {
             if (remoteEventPump_) {
                 // Do not run guest code or VBlank timers past a transfer that

@@ -33,6 +33,8 @@
 
 ## 無線通訊（Wireless Adapter）
 
+如果使用 Link Cable 建立連線時反覆斷線，且雙方遊戲都支援無線通訊，可以改用 **Wireless Adapter**。雙方都要切換裝置並重新載入遊戲，再建立新連線。
+
 雙方在 **快速選單 → 核心選項 → Link device** 選 **Wireless Adapter Only**（部分前端顯示 **Wireless Adapter**），關閉並重新載入遊戲。回到 Cable Club 前請雙方切回 **Link Cable** 並重新載入。
 
 綠寶石無線連線請雙方使用相同的英文版綠寶石。

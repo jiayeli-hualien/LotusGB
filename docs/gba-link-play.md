@@ -41,6 +41,8 @@ When both players use a development build that includes [PR #29](https://github.
 
 ## Wireless Adapter
 
+If Link Cable repeatedly disconnects during setup, try **Wireless Adapter** when both games support it. Both players must switch devices and reload the game before starting a new session.
+
 Both players select **Quick Menu → Core Options → Link device → Wireless
 Adapter Only** (**Wireless Adapter** on some frontends), then close and reload
 the game. Switch both players back to **Link Cable** and reload for the Cable Club.

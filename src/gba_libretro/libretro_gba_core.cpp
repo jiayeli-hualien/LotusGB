@@ -1157,6 +1157,11 @@ void startRemoteEmulation() {
         gbaSystem->setRemoteMultiplayerBufferedProtocol(true);
         gbaSystem->setRemoteMultiplayerEventPump(pollActiveLink);
         if (id == POKEMON_EMERALD_US_ROM_FINGERPRINT) {
+            if (net.host()) {
+                gbaSystem->setEmeraldProbeProgress(true);
+                logMessage(RETRO_LOG_INFO,
+                           "Emerald cable host: discovery probe progress enabled (6 frames)");
+            }
             // The game's child can need another local handshake callback
             // after the real peer pair, before it accepts the player count.
             constexpr uint32_t LINK_STATE = 0x03003171;
