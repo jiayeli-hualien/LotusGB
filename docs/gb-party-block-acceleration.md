@@ -151,8 +151,10 @@ rejects 0xFE no-data sentinels in the canonical payload.
    payload prefix is compared against the validated clone. At least 12
    previously matched bytes and a matching current byte are required; a
    missing prediction or mismatch advertises zero.
-3. Bytes 13 and 14 of each 15-byte clock packet carry a big-endian offer
-   for bytes **after** that transfer. Once the ordinary pair completes,
+3. Bytes 13 and 14 of each 19-byte clock packet carry a big-endian offer
+   for bytes **after** that transfer; bytes 15-18 of a clock reply carry
+   the sequence of the request it answers, so a delayed reply to a
+   withdrawn probe cannot complete a later transfer. Once the ordinary pair completes,
    both peers take the smaller offer. Zero keeps the normal byte stream
    running.
 4. Each peer sends exactly the agreed number of predicted bytes starting

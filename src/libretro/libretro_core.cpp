@@ -306,6 +306,11 @@ std::optional<uint8_t> netpacketLocalTransferOffer;
 bool netpacketLocalTransferActive = false;
 bool netpacketLocalInternalClock = false;
 bool netpacketLocalFastClock = false;
+uint32_t netpacketLocalReplyTo = 0;
+// Local request sequences completed as idle probes. A peer reply to
+// one of these may already be in flight when ProbeWithdraw is sent;
+// it must not complete a later transfer.
+std::vector<uint32_t> netpacketWithdrawnSequences;
 bool netpacketLocalByteSent = false;
 bool netpacketPeerByteTimedOut = false;
 std::chrono::steady_clock::time_point netpacketTransferStarted{};
@@ -317,6 +322,7 @@ struct PeerSerialByte {
     bool internalClock = false;
     std::optional<uint8_t> externalOffer;
     uint16_t offer = 0;
+    uint32_t replyTo = 0;
 };
 std::deque<PeerSerialByte> netpacketPeerByteQueue;
 uint32_t netpacketLastReceivedPeerSequence = 0;
@@ -435,9 +441,13 @@ struct LinkBytePacket {
     uint8_t value;
     std::optional<uint8_t> externalOffer;
     uint16_t offer = 0;
+    // ClockReply only: sequence of the peer clock request this reply
+    // answers, so a delayed reply to a withdrawn probe can be told
+    // apart from a reply to the current transfer.
+    uint32_t replyTo = 0;
 };
 
-std::array<uint8_t, 15> encodeLinkPacket(const LinkBytePacket &packet) {
+std::array<uint8_t, 19> encodeLinkPacket(const LinkBytePacket &packet) {
     return {'L', 'G', 'B', 'L', static_cast<uint8_t>(packet.type),
             0,
             static_cast<uint8_t>(packet.sequence >> 24),
@@ -446,11 +456,15 @@ std::array<uint8_t, 15> encodeLinkPacket(const LinkBytePacket &packet) {
             static_cast<uint8_t>(packet.sequence), packet.value,
             static_cast<uint8_t>(packet.externalOffer.has_value()),
             packet.externalOffer.value_or(0), static_cast<uint8_t>(packet.offer >> 8),
-            static_cast<uint8_t>(packet.offer)};
+            static_cast<uint8_t>(packet.offer),
+            static_cast<uint8_t>(packet.replyTo >> 24),
+            static_cast<uint8_t>(packet.replyTo >> 16),
+            static_cast<uint8_t>(packet.replyTo >> 8),
+            static_cast<uint8_t>(packet.replyTo)};
 }
 
 std::optional<LinkBytePacket> decodeLinkPacket(const void *data, size_t size) {
-    if (!data || size != 15)
+    if (!data || size != 19)
         return std::nullopt;
     const auto *bytes = static_cast<const uint8_t *>(data);
     if (bytes[0] != 'L' || bytes[1] != 'G' || bytes[2] != 'B' ||
@@ -468,9 +482,15 @@ std::optional<LinkBytePacket> decodeLinkPacket(const void *data, size_t size) {
     const uint32_t sequence = (static_cast<uint32_t>(bytes[6]) << 24) |
                               (static_cast<uint32_t>(bytes[7]) << 16) |
                               (static_cast<uint32_t>(bytes[8]) << 8) | bytes[9];
+    const uint32_t replyTo = (static_cast<uint32_t>(bytes[15]) << 24) |
+                             (static_cast<uint32_t>(bytes[16]) << 16) |
+                             (static_cast<uint32_t>(bytes[17]) << 8) | bytes[18];
+    if (type != LinkPacketType::ClockReply && replyTo != 0)
+        return std::nullopt;
     return LinkBytePacket{type, sequence, bytes[10],
                           bytes[11] ? std::optional<uint8_t>{bytes[12]} : std::nullopt,
-                          static_cast<uint16_t>((bytes[13] << 8) | bytes[14])};
+                          static_cast<uint16_t>((bytes[13] << 8) | bytes[14]),
+                          replyTo};
 }
 
 void sendLinkPacket(const LinkBytePacket &packet) {
@@ -854,7 +874,14 @@ void beginLocalNetworkTransfer(bool internalClock) {
     if (!netpacketLocalTransferActive) {
         netpacketLocalTransferActive = true;
         netpacketLocalInternalClock = internalClock;
+        // SC bit 1 is the CGB fast-clock select, but DmgSerial::read
+        // forces unused SC bits high on DMG (and in DMG-compatibility
+        // mode), so the bit alone would misclassify every DMG
+        // normal-clock transfer as fast. Require native CGB mode.
         netpacketLocalFastClock =
+            emulatorSystem->getHardwareModel() ==
+                LOTUSGB::HardwareModel::CgbE &&
+            !emulatorSystem->isDmgCompatibilityMode() &&
             (emulatorSystem->getSerialControl() & 0x02) != 0;
         netpacketLocalTransferSequence = ++netpacketSequence;
         netpacketLocalOutgoingByte = emulatorSystem->getSerialData();
@@ -930,6 +957,7 @@ bool completeIdleProbeTransfer() {
     // Tell the peer to drop our queued probe request; otherwise a
     // game that probes repeatedly fills the peer's byte queue until
     // its safety limit kills the session.
+    netpacketWithdrawnSequences.push_back(netpacketLocalTransferSequence);
     sendLinkPacket({LinkPacketType::ProbeWithdraw,
                     netpacketLocalTransferSequence, 0xFF, std::nullopt, 0});
     // The idle-line byte is not peer traffic, so the party detector
@@ -992,7 +1020,8 @@ void publishLocalNetworkByte() {
     sendLinkPacket({netpacketLocalInternalClock ? LinkPacketType::ClockRequest
                                               : LinkPacketType::ClockReply,
                     netpacketLocalTransferSequence,
-                    netpacketLocalOutgoingByte, netpacketLocalTransferOffer, partyOffer});
+                    netpacketLocalOutgoingByte, netpacketLocalTransferOffer, partyOffer,
+                    netpacketLocalInternalClock ? 0 : netpacketLocalReplyTo});
 }
 
 bool completeLocalNetworkTransferFromQueue() {
@@ -1161,6 +1190,7 @@ bool pairAvailableNetworkByte() {
         netpacketPeerByteQueue.front().internalClock &&
         netpacketPeerByteQueue.front().sequence ==
             netpacketExpectedPeerSequence) {
+        netpacketLocalReplyTo = netpacketPeerByteQueue.front().sequence;
         beginLocalNetworkTransfer(false);
         publishLocalNetworkByte();
     }
@@ -1245,6 +1275,8 @@ void netpacketStart(uint16_t clientId, retro_netpacket_send_t send,
     netpacketPeerByteTimedOut = false;
     netpacketTransferStarted = {};
     netpacketPeerByteQueue.clear();
+    netpacketWithdrawnSequences.clear();
+    netpacketLocalReplyTo = 0;
     netpacketLastReceivedPeerSequence = 0;
     netpacketHasReceivedPeerSequence = false;
     netpacketExpectedPeerSequence = 1;
@@ -1434,6 +1466,21 @@ void netpacketReceive(const void *data, size_t size, uint16_t clientId) {
         netpacketHasReceivedPeerSequence = true;
         netpacketLastReceivedPeerSequence = packet->sequence;
         if (packet->type == LinkPacketType::ClockReply &&
+            (std::find(netpacketWithdrawnSequences.begin(),
+                       netpacketWithdrawnSequences.end(),
+                       packet->replyTo) != netpacketWithdrawnSequences.end() ||
+             packet->replyTo != netpacketLocalTransferSequence)) {
+            // Delayed reply to a withdrawn probe (or to some other
+            // request): ProbeWithdraw cannot retract a reply already
+            // sent, so correlation is what keeps it from completing
+            // the current transfer with stale data.
+            ++netpacketDiagnostics.sequenceErrors;
+            if (packet->sequence == netpacketExpectedPeerSequence)
+                ++netpacketExpectedPeerSequence;
+            logMessage(RETRO_LOG_WARN, "Ignoring a serial clock reply to a withdrawn or non-current request");
+            return;
+        }
+        if (packet->type == LinkPacketType::ClockReply &&
             (!netpacketLocalTransferActive || !netpacketLocalInternalClock)) {
             ++netpacketDiagnostics.sequenceErrors;
             if (packet->sequence == netpacketExpectedPeerSequence)
@@ -1449,7 +1496,8 @@ void netpacketReceive(const void *data, size_t size, uint16_t clientId) {
         }
         netpacketPeerByteQueue.push_back(
             {packet->sequence, packet->value,
-             packet->type == LinkPacketType::ClockRequest, packet->externalOffer, packet->offer});
+             packet->type == LinkPacketType::ClockRequest, packet->externalOffer, packet->offer,
+             packet->replyTo});
 
         const bool paired = pairAvailableNetworkByte();
         if (!paired && netpacketLocalTransferActive &&
