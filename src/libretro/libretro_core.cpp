@@ -42,7 +42,10 @@ namespace {
 // fast-forwarding frontend cannot outrun a peer byte that is still
 // in flight over a high-latency link.
 #ifdef LOTUSGB_LIBRETRO_TEST_TIMEOUT_MS
-constexpr uint64_t kNetpacketByteTimeoutFrames = 600;
+// Keep the test frame budget small: sanitizer builds run each frame
+// slowly, and the timeout test sleeps between frames, so a large
+// budget can exceed its wall-clock deadline before timing out.
+constexpr uint64_t kNetpacketByteTimeoutFrames = 60;
 constexpr auto kNetpacketIdleWallFloor =
     std::chrono::milliseconds(LOTUSGB_LIBRETRO_TEST_TIMEOUT_MS);
 #else
