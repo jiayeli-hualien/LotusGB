@@ -170,6 +170,24 @@ void mockNetpacketSend(int flags, const void *data, size_t size, uint16_t client
     netpacketInterface->receive(peerByte.data(), peerByte.size(), 0);
 }
 
+void mockNetpacketSendWithoutReply(int, const void *, size_t, uint16_t);
+unsigned mockSerialReplyBudget = 0;
+void mockNetpacketSendWithReplyBudget(int flags, const void *data, size_t size,
+                                      uint16_t clientId) {
+    const auto *request = static_cast<const uint8_t *>(data);
+    if (size == 15 && request[4] == 9)
+        return; // Ignore party hello.
+    mockNetpacketSendWithoutReply(flags, data, size, clientId);
+    if (mockSerialReplyBudget == 0)
+        return;
+    --mockSerialReplyBudget;
+    std::array<uint8_t, 15> peerByte{};
+    std::copy(request, request + size, peerByte.begin());
+    peerByte[4] = 5; // External clock reply.
+    peerByte[10] = 0x3C;
+    netpacketInterface->receive(peerByte.data(), peerByte.size(), 0);
+}
+
 void mockNetpacketPollReceive() {}
 
 std::vector<std::array<uint8_t, 15>> capturedNetpacketPackets;
@@ -197,9 +215,11 @@ void mockNetpacketSendWithoutReply(int flags, const void *data, size_t size,
                clientId == RETRO_NETPACKET_BROADCAST && data && size == 15 &&
                (static_cast<const uint8_t *>(data)[4] == 4 ||
                 static_cast<const uint8_t *>(data)[4] == 5 ||
-                static_cast<const uint8_t *>(data)[4] == 9),
+                static_cast<const uint8_t *>(data)[4] == 9 ||
+                static_cast<const uint8_t *>(data)[4] == 10),
            "core publishes a clock request or reply as a reliable byte packet");
-    if (static_cast<const uint8_t *>(data)[4] != 9)
+    if (static_cast<const uint8_t *>(data)[4] == 4 ||
+        static_cast<const uint8_t *>(data)[4] == 5)
         ++mockSerialRequests;
 }
 
@@ -3263,7 +3283,7 @@ void testLibretroNetpacketTimeoutKeepsFramesRunningAndAcceptsLateReply() {
     const uint8_t program[] = {
         0x3E, 0x0A, 0xEA, 0, 0,       // Enable SRAM.
         0x3E, 0xA5, 0xE0, 1,          // Load SB.
-        0x3E, 0x81, 0xE0, 2,          // Start internal-clock transfer.
+        0x3E, 0x83, 0xE0, 2,          // Start fast internal-clock probe.
         0xF0, 2, 0xCB, 0x7F, 0x20, 0xFA,
         0xF0, 1, 0xEA, 0, 0xA0,
         0x18, 0xFE,
@@ -3281,7 +3301,7 @@ void testLibretroNetpacketTimeoutKeepsFramesRunningAndAcceptsLateReply() {
     const unsigned videoBefore = videoRefreshCount;
     const unsigned audioBefore = audioBatchCallCount;
     const auto timeoutTestDeadline = std::chrono::steady_clock::now() +
-                                     std::chrono::seconds(2);
+                                     std::chrono::seconds(10);
     bool loggedTimeout = false;
     while (!loggedTimeout &&
            std::chrono::steady_clock::now() < timeoutTestDeadline) {
@@ -3317,17 +3337,72 @@ void testLibretroNetpacketTimeoutKeepsFramesRunningAndAcceptsLateReply() {
     expect(videoRefreshCount > videoBefore && audioBatchCallCount > audioBefore,
            "frames and audio keep being published during an unanswered serial byte");
 
+    // No byte has paired yet in this session, so the unanswered
+    // internal-clock transfer is a pre-exchange probe: after the
+    // frame timeout it completes with idle-line bits instead of
+    // hanging the game (Japanese Crystal boot probe).
+    auto *saveRam = static_cast<uint8_t *>(retro_get_memory_data(RETRO_MEMORY_SAVE_RAM));
+    expect(saveRam && saveRam[0] == 0xFF,
+           "an unanswered pre-exchange probe completes with idle-line bits after the frame timeout");
+    expect(std::any_of(logMessages.begin(), logMessages.end(), [](const std::string &message) {
+               return message.find("idle-line bits") != std::string::npos;
+           }),
+           "idle-line probe completion is logged");
     const std::array<uint8_t, 15> latePeerByte{
         'L', 'G', 'B', 'L', 5, 0, 0, 0, 0, 1, 0x3C, 0, 0, 0, 0};
     netpacketInterface->receive(latePeerByte.data(), latePeerByte.size(), 0);
     retro_run();
-    auto *saveRam = static_cast<uint8_t *>(retro_get_memory_data(RETRO_MEMORY_SAVE_RAM));
-    expect(saveRam && saveRam[0] == 0x3C,
-           "a valid late peer byte resumes the pending transfer and reaches the game");
+    expect(saveRam && saveRam[0] == 0xFF,
+           "a peer byte arriving after idle completion is not paired with a later transfer");
     std::vector<uint8_t> state(retro_serialize_size());
     expect(!state.empty() && retro_serialize(state.data(), state.size()),
            "a timed-out but running link core remains usable when its peer recovers");
 
+    netpacketInterface->stop();
+    retro_unload_game();
+}
+
+void testLibretroNetpacketMidExchangeStallIsNotIdleCompleted() {
+    std::vector<uint8_t> rom(0x8000);
+    rom[0x147] = 0x03;
+    rom[0x149] = 0x02;
+    const uint8_t program[] = {
+        0x3E, 0x0A, 0xEA, 0, 0,       // Enable SRAM.
+        0x3E, 0xEE, 0xEA, 1, 0xA0,    // Marker for the second byte.
+        0x3E, 0xA5, 0xE0, 1,          // Load SB.
+        0x3E, 0x81, 0xE0, 2,          // First internal-clock transfer.
+        0xF0, 2, 0xCB, 0x7F, 0x20, 0xFA,
+        0xF0, 1, 0xEA, 0, 0xA0,       // Store first received byte.
+        0x3E, 0x5A, 0xE0, 1,          // Load SB again.
+        0x3E, 0x81, 0xE0, 2,          // Second internal-clock transfer.
+        0xF0, 2, 0xCB, 0x7F, 0x20, 0xFA,
+        0xF0, 1, 0xEA, 1, 0xA0,       // Store second received byte.
+        0x18, 0xFE,
+    };
+    std::copy(std::begin(program), std::end(program), rom.begin() + 0x100);
+    const retro_game_info game{"netpacket-mid-exchange-stall.gb", rom.data(),
+                               rom.size(), nullptr};
+    expect(retro_load_game(&game), "mid-exchange stall test serial ROM loads");
+    logMessages.clear();
+    logLevels.clear();
+    mockSerialRequests = 0;
+    mockSerialReplyBudget = 1; // Only the first transfer gets a peer byte.
+    netpacketInterface->start(1, mockNetpacketSendWithReplyBudget,
+                              mockNetpacketPollReceive);
+    for (int frame = 0; frame < 700; ++frame) {
+        retro_run();
+        netpacketInterface->poll();
+    }
+    auto *saveRam = static_cast<uint8_t *>(retro_get_memory_data(RETRO_MEMORY_SAVE_RAM));
+    expect(mockSerialRequests == 2 && saveRam && saveRam[0] == 0x3C &&
+               saveRam[1] == 0xEE,
+           "a stall after pairing has begun is not idle-completed with fabricated data");
+    const std::array<uint8_t, 15> latePeerByte{
+        'L', 'G', 'B', 'L', 5, 0, 0, 0, 0, 2, 0x5A, 0, 0, 0, 0};
+    netpacketInterface->receive(latePeerByte.data(), latePeerByte.size(), 0);
+    retro_run();
+    expect(saveRam && saveRam[1] == 0x5A,
+           "a late peer byte still resumes a mid-exchange transfer");
     netpacketInterface->stop();
     retro_unload_game();
 }
@@ -3910,6 +3985,7 @@ int main(int argc, char **argv) {
     testLibretroNetpacketQueuesPeerByteBeforeLocalStart();
     testLibretroNetpacketDisconnectKeepsFrontendResponsive();
     testLibretroNetpacketTimeoutKeepsFramesRunningAndAcceptsLateReply();
+    testLibretroNetpacketMidExchangeStallIsNotIdleCompleted();
     testLibretroNetpacketTwoProcessExchange(64, true, true, NetpacketSerialMode::Dmg);
     testLibretroNetpacketTwoProcessExchange(4096, false, false, NetpacketSerialMode::Dmg);
     testLibretroNetpacketTwoProcessExchange(64, true, true, NetpacketSerialMode::CgbNormal);

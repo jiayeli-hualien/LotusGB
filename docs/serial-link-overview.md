@@ -152,8 +152,16 @@ retroarch --config /path/to/client.cfg -L /path/to/lotusgb_libretro.so \
 ```
 
 Replace `127.0.0.1` with the host's address for LAN play and use the same
-Netplay port. Both peers require `LotusGB-serial-stream-v5`; this is distinct
-from the LotusGBA RFU protocol. Protocol v5 negotiates each party prefetch
+Netplay port. Both peers require `LotusGB-serial-stream-v6`; this is distinct
+from the LotusGBA RFU protocol. Protocol v6 negotiates each party prefetch
 block using the paired byte packets described in `gb-party-block-acceleration.md`. Each process reads its own local controller
 and retains its own save. Session logs and game-derived artifacts remain
 private.
+
+Protocol v6 also withdraws a pre-exchange serial probe: a game that
+clocks the serial port before any link exchange has paired (observed
+at boot in the Japanese Crystal cartridge) completes that transfer
+with idle-line bits (`0xFF`) after a frame-based timeout, matching an
+idle peer on real hardware, and tells the peer to drop the queued
+probe request. A stall after pairing has begun is not completed this
+way; it keeps waiting and a late peer byte can still resume it.

@@ -30,7 +30,7 @@ output and sends it in bulk:
 
 ## 2. When it activates
 
-- Both peers need `LotusGB-serial-stream-v5`. The core and its tests
+- Both peers need `LotusGB-serial-stream-v6`. The core and its tests
   share `LOTUSGB_NETPACKET_PROTOCOL_VERSION` in
   [`netpacket_protocol.hpp`](../src/libretro/include/netpacket_protocol.hpp).
   Earlier protocols do not negotiate the same block boundaries.
