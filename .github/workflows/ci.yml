@@ -15,6 +15,20 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install lint tools
+        working-directory: ${{ runner.temp }}
+        run: |
+          python3 -m pip install ruff==0.17.8
+          curl -fsSL --retry 3 https://github.com/rhysd/actionlint/releases/download/v1.7.9/actionlint_1.7.9_linux_amd64.tar.gz -o actionlint.tar.gz
+          echo "233b280d05e100837f4af1433c7b40a5dcb306e3aa68fb4f17f8a7f45a7df7b4  actionlint.tar.gz" | sha256sum -c -
+          tar -xzf actionlint.tar.gz actionlint
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - run: make lint
+
   scope:
     runs-on: ubuntu-latest
     outputs:
@@ -110,12 +124,13 @@ jobs:
         run: make -j"$(nproc)" test-gba SANITIZE=1
 
   build-and-test:
-    needs: [scope, regression, platforms, sanitizers]
+    needs: [lint, scope, regression, platforms, sanitizers]
     if: always()
     runs-on: ubuntu-latest
     steps:
       - name: Require all selected jobs
         env:
+          LINT: ${{ needs.lint.result }}
           SCOPE: ${{ needs.scope.result }}
           REGRESSION: ${{ needs.regression.result }}
           REQUIRED: ${{ needs.scope.outputs.platforms }}
@@ -123,6 +138,7 @@ jobs:
           SANITIZERS: ${{ needs.sanitizers.result }}
           SUITES: ${{ needs.scope.outputs.suites }}
         run: |
+          test "$LINT" = success
           test "$SCOPE" = success
           test "$REGRESSION" = success
           case "$SUITES" in

@@ -548,7 +548,7 @@ def main():
                 except ValueError as error:
                     if str(error) != 'script did not visibly fill one complete row':
                         raise ValueError(
-                            'start-only baseline failed unexpectedly: ' + str(error))
+                            'start-only baseline failed unexpectedly: ' + str(error)) from error
                     report['baseline_progress_rejected'] = str(error)
                 else:
                     raise ValueError(
