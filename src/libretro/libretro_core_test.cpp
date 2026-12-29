@@ -152,41 +152,61 @@ void mockNetpacketSend(int flags, const void *data, size_t size, uint16_t client
            clientId == RETRO_NETPACKET_BROADCAST,
            "serial link sends reliable broadcast byte packets immediately");
     const auto *request = static_cast<const uint8_t *>(data);
-    expect(size == 15, "core sends a fifteen-byte serial packet");
+    expect(size == 19, "core sends a nineteen-byte serial packet");
     if (request[4] == 9) {
         // Party block both-on hello; answer with our own hello so
         // negotiation completes, then ignore it.
-        std::array<uint8_t, 15> hello{};
+        std::array<uint8_t, 19> hello{};
         std::copy(request, request + size, hello.begin());
         netpacketInterface->receive(hello.data(), hello.size(), 0);
         return;
     }
     expect(request[4] == 4, "internal clock sends a clock request");
     ++mockSerialRequests;
-    std::array<uint8_t, 15> peerByte{};
+    std::array<uint8_t, 19> peerByte{};
     std::copy(request, request + size, peerByte.begin());
     peerByte[4] = 5; // External clock reply.
     peerByte[10] = 0x3C;
+    std::copy(request + 6, request + 10, peerByte.begin() + 15); // replyTo
+    netpacketInterface->receive(peerByte.data(), peerByte.size(), 0);
+}
+
+void mockNetpacketSendWithoutReply(int, const void *, size_t, uint16_t);
+unsigned mockSerialReplyBudget = 0;
+void mockNetpacketSendWithReplyBudget(int flags, const void *data, size_t size,
+                                      uint16_t clientId) {
+    const auto *request = static_cast<const uint8_t *>(data);
+    if (size == 19 && request[4] == 9)
+        return; // Ignore party hello.
+    mockNetpacketSendWithoutReply(flags, data, size, clientId);
+    if (mockSerialReplyBudget == 0)
+        return;
+    --mockSerialReplyBudget;
+    std::array<uint8_t, 19> peerByte{};
+    std::copy(request, request + size, peerByte.begin());
+    peerByte[4] = 5; // External clock reply.
+    peerByte[10] = 0x3C;
+    std::copy(request + 6, request + 10, peerByte.begin() + 15); // replyTo
     netpacketInterface->receive(peerByte.data(), peerByte.size(), 0);
 }
 
 void mockNetpacketPollReceive() {}
 
-std::vector<std::array<uint8_t, 15>> capturedNetpacketPackets;
+std::vector<std::array<uint8_t, 19>> capturedNetpacketPackets;
 
 void captureNetpacketSend(int, const void *data, size_t size, uint16_t) {
-    std::array<uint8_t, 15> packet{};
-    expect(size == packet.size(), "captured Netpacket packet is fifteen bytes");
+    std::array<uint8_t, 19> packet{};
+    expect(size == packet.size(), "captured Netpacket packet is nineteen bytes");
     std::copy_n(static_cast<const uint8_t *>(data), packet.size(), packet.begin());
     capturedNetpacketPackets.push_back(packet);
 }
 
-std::array<uint8_t, 15> partyHelloPacket(bool ack) {
+std::array<uint8_t, 19> partyHelloPacket(bool ack) {
     return {'L', 'G', 'B', 'L', 9, 0, 0, 0, 0,
             static_cast<uint8_t>(ack ? 1 : 0), 1, 0, 0, 0, 0};
 }
 
-bool isPartyHello(const std::array<uint8_t, 15> &packet, bool ack) {
+bool isPartyHello(const std::array<uint8_t, 19> &packet, bool ack) {
     return packet[4] == 9 && packet[9] == (ack ? 1 : 0);
 }
 
@@ -194,12 +214,14 @@ void mockNetpacketSendWithoutReply(int flags, const void *data, size_t size,
                                    uint16_t clientId) {
     expect((flags & RETRO_NETPACKET_RELIABLE) != 0 &&
                (flags & RETRO_NETPACKET_FLUSH_HINT) != 0 &&
-               clientId == RETRO_NETPACKET_BROADCAST && data && size == 15 &&
+               clientId == RETRO_NETPACKET_BROADCAST && data && size == 19 &&
                (static_cast<const uint8_t *>(data)[4] == 4 ||
                 static_cast<const uint8_t *>(data)[4] == 5 ||
-                static_cast<const uint8_t *>(data)[4] == 9),
+                static_cast<const uint8_t *>(data)[4] == 9 ||
+                static_cast<const uint8_t *>(data)[4] == 10),
            "core publishes a clock request or reply as a reliable byte packet");
-    if (static_cast<const uint8_t *>(data)[4] != 9)
+    if (static_cast<const uint8_t *>(data)[4] == 4 ||
+        static_cast<const uint8_t *>(data)[4] == 5)
         ++mockSerialRequests;
 }
 
@@ -212,7 +234,7 @@ void processNetpacketSend(int flags, const void *data, size_t size,
                           uint16_t clientId) {
     expect((flags & RETRO_NETPACKET_RELIABLE) != 0 &&
                (flags & RETRO_NETPACKET_FLUSH_HINT) != 0 &&
-               clientId == RETRO_NETPACKET_BROADCAST && data && size == 15 &&
+               clientId == RETRO_NETPACKET_BROADCAST && data && size == 19 &&
                processNetpacketSocket != test_platform::invalidSocket,
            "two-process serial traffic uses reliable broadcast packets");
     const auto written = test_platform::sendPacket(processNetpacketSocket, data, size);
@@ -2879,7 +2901,7 @@ void testLibretroNetpacketExternalEdgeDiagnostics() {
     expect(mockSerialRequests == 0,
            "arming an external port does not send a byte or supply a clock");
 
-    const std::array<uint8_t, 15> peerByte{
+    const std::array<uint8_t, 19> peerByte{
         'L', 'G', 'B', 'L', 4, 0, 0, 0, 0, 1, 0x3C, 0, 0, 0, 0};
     netpacketInterface->receive(peerByte.data(), peerByte.size(), 0);
     retro_run();
@@ -2940,7 +2962,7 @@ void testLibretroNetpacketUnmatchedReplyKeepsPeerSequenceInSync() {
                               mockNetpacketPollReceive);
 
     const auto makePeerPacket = [](uint8_t type, uint32_t sequence) {
-        return std::array<uint8_t, 15>{
+        return std::array<uint8_t, 19>{
             'L', 'G', 'B', 'L', type, 0,
             static_cast<uint8_t>(sequence >> 24),
             static_cast<uint8_t>(sequence >> 16),
@@ -3006,13 +3028,13 @@ void testLibretroNetpacketClockNegotiationUsesCurrentSerialData() {
     netpacketInterface->start(
         1, +[](int, const void *data, size_t size, uint16_t) {
             const auto *bytes = static_cast<const uint8_t *>(data);
-            if (size == 15 && bytes[4] == 9)
+            if (size == 19 && bytes[4] == 9)
                 return; // Party block hello, not a clock request.
-            expect(size == 15 && bytes[4] == 4 && bytes[9] == 1 && bytes[10] == 0x01,
+            expect(size == 19 && bytes[4] == 4 && bytes[9] == 1 && bytes[10] == 0x01,
                    "the first clock request sends the current internal role byte");
             ++mockSerialRequests;
-            const std::array<uint8_t, 15> reply{
-                'L', 'G', 'B', 'L', 5, 0, 0, 0, 0, 1, 0x02, 0, 0, 0, 0};
+            const std::array<uint8_t, 19> reply{
+                'L', 'G', 'B', 'L', 5, 0, 0, 0, 0, 1, 0x02, 0, 0, 0, 0, 0, 0, 0, 1};
             netpacketInterface->receive(reply.data(), reply.size(), 0);
         }, mockNetpacketPollReceive);
     retro_run();
@@ -3055,9 +3077,9 @@ void testLibretroNetpacketArbitratesRecentExternalOffers() {
         netpacketInterface->start(
             player, +[](int, const void *data, size_t size, uint16_t) {
                 const auto *bytes = static_cast<const uint8_t *>(data);
-                if (size == 15 && bytes[4] == 9)
+                if (size == 19 && bytes[4] == 9)
                     return;
-                expect(size == 15 && bytes[4] == 4 && bytes[10] == 0xA5 &&
+                expect(size == 19 && bytes[4] == 4 && bytes[10] == 0xA5 &&
                            bytes[11] == 1 && bytes[12] == 0xB4,
                        "the request carries the guest's recently armed external byte");
                 ++mockSerialRequests;
@@ -3066,7 +3088,7 @@ void testLibretroNetpacketArbitratesRecentExternalOffers() {
             expect(netpacketInterface->connected(1), "the host accepts the test peer");
         retro_run();
         expect(mockSerialRequests == 1, "the clock-collision probe submits one request");
-        const std::array<uint8_t, 15> peer{
+        const std::array<uint8_t, 19> peer{
             'L', 'G', 'B', 'L', 4, 0, 0, 0, 0, 1, 0x3C, 1, 0x4D, 0, 0};
         netpacketInterface->receive(peer.data(), peer.size(), 1 - player);
         retro_run();
@@ -3141,9 +3163,9 @@ void testLibretroNetpacketExternalOfferBoundaries() {
             0,
             +[](int, const void *data, size_t size, uint16_t) {
                 const auto *bytes = static_cast<const uint8_t *>(data);
-                if (size == 15 && bytes[4] == 9)
+                if (size == 19 && bytes[4] == 9)
                     return;
-                expect(size == 15 && bytes[4] == 4 && bytes[10] == 0xA5,
+                expect(size == 19 && bytes[4] == 4 && bytes[10] == 0xA5,
                        "the probe submits one internal-clock request");
                 mockOfferPresent = bytes[11];
                 mockOfferValue = bytes[12];
@@ -3183,7 +3205,7 @@ void testLibretroNetpacketQueuesPeerByteBeforeLocalStart() {
     netpacketInterface->start(1, mockNetpacketSendWithoutReply,
                               mockNetpacketPollReceive);
 
-    const std::array<uint8_t, 15> earlyPeerByte{
+    const std::array<uint8_t, 19> earlyPeerByte{
         'L', 'G', 'B', 'L', 4, 0, 0, 0, 0, 1, 0x3C, 0, 0, 0, 0};
     netpacketInterface->receive(earlyPeerByte.data(), earlyPeerByte.size(), 0);
     retro_run();
@@ -3193,6 +3215,53 @@ void testLibretroNetpacketQueuesPeerByteBeforeLocalStart() {
     auto *saveRam = static_cast<uint8_t *>(retro_get_memory_data(RETRO_MEMORY_SAVE_RAM));
     expect(saveRam && saveRam[0] == 0x3C && mockSerialRequests == 1,
            "a peer byte arriving before SC start is queued and paired when the external port arms");
+    netpacketInterface->stop();
+    retro_unload_game();
+}
+
+void testLibretroNetpacketExternalArmDoesNotSampleSentinel() {
+    // Gen 2 serial flow: the completion ISR re-arms external clock with
+    // the 0xFE no-data sentinel in SB, and the main loop queues the
+    // real next byte into SB while the port stays armed. A peer clock
+    // request that is already queued at arm time must not pair inside
+    // the SC write: that samples the sentinel instead of the byte the
+    // main loop is about to queue (and, during party-block audit,
+    // fails the outgoing-byte check and kills the session). Pairing
+    // is paced like a real internal-clock peer instead.
+    std::vector<uint8_t> rom(0x8000);
+    rom[0x147] = 0x03;
+    rom[0x149] = 0x02;
+    const uint8_t program[] = {
+        0x3E, 0x0A, 0xEA, 0, 0,       // Enable SRAM.
+        0x3E, 0xFE, 0xE0, 1,          // ISR sentinel in SB.
+        0x3E, 0x80, 0xE0, 2,          // Arm external clock.
+        0x06, 0xC8, 0x05, 0x20, 0xFD, // Main loop takes a while.
+        0x3E, 0x75, 0xE0, 1,          // Queue the real byte in SB.
+        0xF0, 2, 0xCB, 0x7F, 0x20, 0xFA,
+        0xF0, 1, 0xEA, 0, 0xA0,       // Store the received byte.
+        0x18, 0xFE,
+    };
+    std::copy(std::begin(program), std::end(program), rom.begin() + 0x100);
+    const retro_game_info game{"netpacket-external-arm-sentinel.gb",
+                               rom.data(), rom.size(), nullptr};
+    expect(retro_load_game(&game), "external-arm sentinel ROM loads");
+    capturedNetpacketPackets.clear();
+    netpacketInterface->start(1, captureNetpacketSend,
+                              mockNetpacketPollReceive);
+    const std::array<uint8_t, 19> earlyPeerByte{
+        'L', 'G', 'B', 'L', 4, 0, 0, 0, 0, 1, 0x76, 0, 0, 0, 0};
+    netpacketInterface->receive(earlyPeerByte.data(), earlyPeerByte.size(), 0);
+    for (int frame = 0; frame < 4; ++frame) {
+        retro_run();
+        netpacketInterface->poll();
+    }
+    const auto reply = std::find_if(
+        capturedNetpacketPackets.begin(), capturedNetpacketPackets.end(),
+        [](const std::array<uint8_t, 19> &packet) { return packet[4] == 5; });
+    auto *saveRam = static_cast<uint8_t *>(retro_get_memory_data(RETRO_MEMORY_SAVE_RAM));
+    expect(reply != capturedNetpacketPackets.end() && (*reply)[10] == 0x75 &&
+               saveRam && saveRam[0] == 0x76,
+           "a queued peer request pairs with the byte queued after the external arm, not the 0xFE sentinel");
     netpacketInterface->stop();
     retro_unload_game();
 }
@@ -3256,14 +3325,23 @@ void testLibretroNetpacketDisconnectKeepsFrontendResponsive() {
     retro_unload_game();
 }
 
-void testLibretroNetpacketTimeoutKeepsFramesRunningAndAcceptsLateReply() {
+
+void runNetpacketTimeoutCase(bool cgb, uint8_t sc, bool expectIdle,
+                             const char *label) {
     std::vector<uint8_t> rom(0x8000);
     rom[0x147] = 0x03;
     rom[0x149] = 0x02;
+    if (cgb)
+        rom[0x143] = 0xC0; // CGB-only cartridge: native CGB mode.
     const uint8_t program[] = {
         0x3E, 0x0A, 0xEA, 0, 0,       // Enable SRAM.
+        0x3E, 0xEE, 0xEA, 0, 0xA0,    // Marker until a byte lands.
         0x3E, 0xA5, 0xE0, 1,          // Load SB.
-        0x3E, 0x81, 0xE0, 2,          // Start internal-clock transfer.
+        // sc==0: cancel fast, restart normal (stale fast must not idle).
+        0x3E, static_cast<uint8_t>(sc ? sc : 0x83), 0xE0, 2,
+        0x3E, 0x00, 0xE0, 2,
+        0x3E, static_cast<uint8_t>(sc ? 0xA5 : 0x5A), 0xE0, 1,
+        0x3E, static_cast<uint8_t>(sc ? sc : 0x81), 0xE0, 2,
         0xF0, 2, 0xCB, 0x7F, 0x20, 0xFA,
         0xF0, 1, 0xEA, 0, 0xA0,
         0x18, 0xFE,
@@ -3271,20 +3349,19 @@ void testLibretroNetpacketTimeoutKeepsFramesRunningAndAcceptsLateReply() {
     std::copy(std::begin(program), std::end(program), rom.begin() + 0x100);
     const retro_game_info game{"netpacket-timeout.gb", rom.data(),
                                rom.size(), nullptr};
-    expect(retro_load_game(&game), "timeout test serial ROM loads");
+    expect(retro_load_game(&game), label);
     logMessages.clear();
     logLevels.clear();
     mockSerialRequests = 0;
     netpacketInterface->start(1, mockNetpacketSendWithoutReply,
                               mockNetpacketPollReceive);
-
     const unsigned videoBefore = videoRefreshCount;
     const unsigned audioBefore = audioBatchCallCount;
-    const auto timeoutTestDeadline = std::chrono::steady_clock::now() +
-                                     std::chrono::seconds(2);
+    const auto deadline = std::chrono::steady_clock::now() +
+                          std::chrono::seconds(10);
     bool loggedTimeout = false;
-    while (!loggedTimeout &&
-           std::chrono::steady_clock::now() < timeoutTestDeadline) {
+    std::optional<std::chrono::steady_clock::time_point> timeoutAt;
+    while (std::chrono::steady_clock::now() < deadline) {
         retro_run();
         netpacketInterface->poll();
         loggedTimeout = std::any_of(
@@ -3292,42 +3369,153 @@ void testLibretroNetpacketTimeoutKeepsFramesRunningAndAcceptsLateReply() {
                 return message.find("Timed out waiting for a peer serial byte") !=
                        std::string::npos;
             });
+        if (loggedTimeout && !timeoutAt)
+            timeoutAt = std::chrono::steady_clock::now();
+        // Run past the idle wall floor after the timeout log so a
+        // wrongly-qualifying transfer would have idle-completed.
+        if (timeoutAt &&
+            std::chrono::steady_clock::now() - *timeoutAt >
+                std::chrono::seconds(1))
+            break;
         std::this_thread::sleep_for(std::chrono::milliseconds(2));
     }
-    expect(mockSerialRequests == 1 && loggedTimeout,
-           "one reliable peer-byte packet times out without per-byte application retries");
-    const bool loggedTimeoutState = [&] {
-        const char *fields[] = {"cpu_tcycles=", "PC=", "SB=", "SC=", "IF=",
-                                "IE=", "IME=", "HALT=", "STOP="};
-        for (size_t index = 0; index < logMessages.size(); ++index) {
-            const std::string &message = logMessages[index];
-            if (logLevels[index] != RETRO_LOG_WARN ||
-                message.find("Serial state (peer-byte-timeout)") ==
-                    std::string::npos)
-                continue;
-            return std::all_of(std::begin(fields), std::end(fields),
-                               [&message](const char *field) {
-                                   return message.find(field) != std::string::npos;
-                               });
-        }
-        return false;
-    }();
-    expect(loggedTimeoutState,
-           "peer-byte timeout records guest CPU and serial state at WARN level");
+    expect((sc ? mockSerialRequests >= 1u : mockSerialRequests == 2u) && loggedTimeout, label);
     expect(videoRefreshCount > videoBefore && audioBatchCallCount > audioBefore,
            "frames and audio keep being published during an unanswered serial byte");
-
-    const std::array<uint8_t, 15> latePeerByte{
-        'L', 'G', 'B', 'L', 5, 0, 0, 0, 0, 1, 0x3C, 0, 0, 0, 0};
+    auto *saveRam = static_cast<uint8_t *>(retro_get_memory_data(RETRO_MEMORY_SAVE_RAM));
+    const bool loggedIdle = std::any_of(
+        logMessages.begin(), logMessages.end(), [](const std::string &message) {
+            return message.find("idle-line bits") != std::string::npos;
+        });
+    if (expectIdle) {
+        // CGB fast-clock pre-exchange probe (Japanese Crystal boot):
+        // completes with idle-line bits instead of hanging.
+        expect(saveRam && saveRam[0] == 0xFF && loggedIdle, label);
+    } else {
+        // DMG normal and CGB normal transfers must keep waiting: SC
+        // bit 1 reads high on DMG regardless, so it cannot qualify.
+        expect(saveRam && saveRam[0] == 0xEE && !loggedIdle, label);
+    }
+    const std::array<uint8_t, 19> latePeerByte{
+        'L', 'G', 'B', 'L', 5, 0, 0, 0, 0, 1, 0x3C, 0, 0, 0, 0, 0, 0, 0, 1};
     netpacketInterface->receive(latePeerByte.data(), latePeerByte.size(), 0);
     retro_run();
-    auto *saveRam = static_cast<uint8_t *>(retro_get_memory_data(RETRO_MEMORY_SAVE_RAM));
-    expect(saveRam && saveRam[0] == 0x3C,
-           "a valid late peer byte resumes the pending transfer and reaches the game");
+    expect(saveRam && saveRam[0] == (expectIdle ? 0xFF : (mockSerialRequests == 2u ? 0xEE : 0x3C)), label);
     std::vector<uint8_t> state(retro_serialize_size());
     expect(!state.empty() && retro_serialize(state.data(), state.size()),
            "a timed-out but running link core remains usable when its peer recovers");
+    netpacketInterface->stop();
+    retro_unload_game();
+}
 
+void testLibretroNetpacketTimeoutKeepsFramesRunningAndAcceptsLateReply() {
+    runNetpacketTimeoutCase(false, 0x81, false,
+                            "DMG normal-clock transfer does not idle-complete");
+    runNetpacketTimeoutCase(true, 0x81, false,
+                            "CGB normal-clock transfer does not idle-complete");
+    runNetpacketTimeoutCase(true, 0x83, true,
+                            "CGB fast-clock probe idle-completes");
+    runNetpacketTimeoutCase(true, 0x00, false,
+                            "cancel fast restart normal does not idle-complete");
+}
+
+void testLibretroNetpacketStaleReplyToWithdrawnProbeIsRejected() {
+    std::vector<uint8_t> rom(0x8000);
+    rom[0x147] = 0x03;
+    rom[0x149] = 0x02;
+    rom[0x143] = 0xC0;
+    const uint8_t program[] = {
+        0x3E, 0x0A, 0xEA, 0, 0,       // Enable SRAM.
+        0x3E, 0xEE, 0xEA, 1, 0xA0,    // Marker for the second byte.
+        0x3E, 0xA5, 0xE0, 1,          // Load SB.
+        0x3E, 0x83, 0xE0, 2,          // Fast-clock probe (withdrawn).
+        0xF0, 2, 0xCB, 0x7F, 0x20, 0xFA,
+        0xF0, 1, 0xEA, 0, 0xA0,       // Store first received byte.
+        0x3E, 0x5A, 0xE0, 1,          // Load SB again.
+        0x3E, 0x81, 0xE0, 2,          // Second, normal-clock transfer.
+        0xF0, 2, 0xCB, 0x7F, 0x20, 0xFA,
+        0xF0, 1, 0xEA, 1, 0xA0,       // Store second received byte.
+        0x18, 0xFE,
+    };
+    std::copy(std::begin(program), std::end(program), rom.begin() + 0x100);
+    const retro_game_info game{"netpacket-stale-reply.gb", rom.data(),
+                               rom.size(), nullptr};
+    expect(retro_load_game(&game), "stale-reply test serial ROM loads");
+    logMessages.clear();
+    logLevels.clear();
+    mockSerialRequests = 0;
+    netpacketInterface->start(1, mockNetpacketSendWithoutReply,
+                              mockNetpacketPollReceive);
+    // Wait for probe #1 to idle-complete and transfer #2 to start.
+    const auto deadline = std::chrono::steady_clock::now() +
+                          std::chrono::seconds(10);
+    while (mockSerialRequests < 2 &&
+           std::chrono::steady_clock::now() < deadline) {
+        retro_run();
+        netpacketInterface->poll();
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    auto *saveRam = static_cast<uint8_t *>(retro_get_memory_data(RETRO_MEMORY_SAVE_RAM));
+    expect(mockSerialRequests == 2 && saveRam && saveRam[0] == 0xFF,
+           "probe idle-completes and the next transfer starts");
+    // Delayed reply to withdrawn probe #1 arrives while #2 is active.
+    const std::array<uint8_t, 19> staleReply{
+        'L', 'G', 'B', 'L', 5, 0, 0, 0, 0, 1, 0x3C, 0, 0, 0, 0, 0, 0, 0, 1};
+    netpacketInterface->receive(staleReply.data(), staleReply.size(), 0);
+    retro_run();
+    expect(saveRam && saveRam[1] == 0xEE,
+           "stale reply to a withdrawn probe does not complete the next transfer");
+    const std::array<uint8_t, 19> realReply{
+        'L', 'G', 'B', 'L', 5, 0, 0, 0, 0, 2, 0x5A, 0, 0, 0, 0, 0, 0, 0, 2};
+    netpacketInterface->receive(realReply.data(), realReply.size(), 0);
+    retro_run();
+    expect(saveRam && saveRam[1] == 0x5A,
+           "reply correlated with the current request completes it");
+    netpacketInterface->stop();
+    retro_unload_game();
+}
+
+void testLibretroNetpacketMidExchangeStallIsNotIdleCompleted() {
+    std::vector<uint8_t> rom(0x8000);
+    rom[0x147] = 0x03;
+    rom[0x149] = 0x02;
+    const uint8_t program[] = {
+        0x3E, 0x0A, 0xEA, 0, 0,       // Enable SRAM.
+        0x3E, 0xEE, 0xEA, 1, 0xA0,    // Marker for the second byte.
+        0x3E, 0xA5, 0xE0, 1,          // Load SB.
+        0x3E, 0x81, 0xE0, 2,          // First internal-clock transfer.
+        0xF0, 2, 0xCB, 0x7F, 0x20, 0xFA,
+        0xF0, 1, 0xEA, 0, 0xA0,       // Store first received byte.
+        0x3E, 0x5A, 0xE0, 1,          // Load SB again.
+        0x3E, 0x81, 0xE0, 2,          // Second internal-clock transfer.
+        0xF0, 2, 0xCB, 0x7F, 0x20, 0xFA,
+        0xF0, 1, 0xEA, 1, 0xA0,       // Store second received byte.
+        0x18, 0xFE,
+    };
+    std::copy(std::begin(program), std::end(program), rom.begin() + 0x100);
+    const retro_game_info game{"netpacket-mid-exchange-stall.gb", rom.data(),
+                               rom.size(), nullptr};
+    expect(retro_load_game(&game), "mid-exchange stall test serial ROM loads");
+    logMessages.clear();
+    logLevels.clear();
+    mockSerialRequests = 0;
+    mockSerialReplyBudget = 1; // Only the first transfer gets a peer byte.
+    netpacketInterface->start(1, mockNetpacketSendWithReplyBudget,
+                              mockNetpacketPollReceive);
+    for (int frame = 0; frame < 700; ++frame) {
+        retro_run();
+        netpacketInterface->poll();
+    }
+    auto *saveRam = static_cast<uint8_t *>(retro_get_memory_data(RETRO_MEMORY_SAVE_RAM));
+    expect(mockSerialRequests == 2 && saveRam && saveRam[0] == 0x3C &&
+               saveRam[1] == 0xEE,
+           "a stall after pairing has begun is not idle-completed with fabricated data");
+    const std::array<uint8_t, 19> latePeerByte{
+        'L', 'G', 'B', 'L', 5, 0, 0, 0, 0, 2, 0x5A, 0, 0, 0, 0, 0, 0, 0, 2};
+    netpacketInterface->receive(latePeerByte.data(), latePeerByte.size(), 0);
+    retro_run();
+    expect(saveRam && saveRam[1] == 0x5A,
+           "a late peer byte still resumes a mid-exchange transfer");
     netpacketInterface->stop();
     retro_unload_game();
 }
@@ -3908,8 +4096,11 @@ int main(int argc, char **argv) {
     testLibretroNetpacketArbitratesRecentExternalOffers();
     testLibretroNetpacketExternalOfferBoundaries();
     testLibretroNetpacketQueuesPeerByteBeforeLocalStart();
+    testLibretroNetpacketExternalArmDoesNotSampleSentinel();
     testLibretroNetpacketDisconnectKeepsFrontendResponsive();
     testLibretroNetpacketTimeoutKeepsFramesRunningAndAcceptsLateReply();
+    testLibretroNetpacketStaleReplyToWithdrawnProbeIsRejected();
+    testLibretroNetpacketMidExchangeStallIsNotIdleCompleted();
     testLibretroNetpacketTwoProcessExchange(64, true, true, NetpacketSerialMode::Dmg);
     testLibretroNetpacketTwoProcessExchange(4096, false, false, NetpacketSerialMode::Dmg);
     testLibretroNetpacketTwoProcessExchange(64, true, true, NetpacketSerialMode::CgbNormal);

@@ -38,12 +38,14 @@ public:
     void setInternalClockCallback(
         std::function<std::optional<bool>(bool)> callback);
     void setExternalArmCallback(std::function<void()> callback);
+    void setTransferCancelCallback(std::function<void()> callback);
 
 private:
     void clockBit();
     void shiftBit(bool incomingBit);
     std::function<std::optional<bool>(bool)> internalClockCallback;
     std::function<void()> externalArmCallback;
+    std::function<void()> transferCancelCallback;
 
     IInterruptController &interrupts;
     bool cgbMode;

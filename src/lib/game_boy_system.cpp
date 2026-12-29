@@ -183,6 +183,9 @@ void GameBoySystem::setSerialClockCallback(
 void GameBoySystem::setSerialExternalArmCallback(std::function<void()> callback) {
     serial.setExternalArmCallback(std::move(callback));
 }
+void GameBoySystem::setSerialTransferCancelCallback(std::function<void()> callback) {
+    serial.setTransferCancelCallback(std::move(callback));
+}
 bool GameBoySystem::getInfraredLedState() const {
     return cgbIo && cgbIo->nativeFeaturesEnabled() && cgbIo->infraredLedOn();
 }
