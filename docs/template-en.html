@@ -1,0 +1,583 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>LotusGB — Pokémon link trading, open and connect</title>
+<meta name="description" content="Two computers or phones, each running its own game, trade Pokémon over distance between versions of the same generation. No modified game files, no sending your save file.">
+<link rel="alternate" hreflang="en" href="../">
+<link rel="alternate" hreflang="zh-Hant" href="../">
+<style>  :root{
+    --bg:#e9f0ea; --bg-2:#dde8dd; --surface:#f7faf5; --surface-2:#eef4ec;
+    --ink:#14231b; --ink-2:#43564a; --ink-3:#6d8072;
+    --line:#c4d3c4; --line-strong:#9db49e;
+    --teal:#0d6e5f; --teal-deep:#084a40; --teal-soft:#cfe6da;
+    --lotus:#d94f70; --lotus-soft:#f6d9df;
+    --amber:#9a6a12; --amber-soft:#f3e5c3;
+    --hero-bg:#0c2b25; --hero-ink:#eef6ee; --hero-ink-2:#b9d2c2; --hero-line:#2a4d42;
+    --screen:#b8cc9a; --screen-ink:#24351c;
+    --shadow:0 18px 40px rgba(12,43,37,.16);
+    --radius:18px;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --bg:#0d1712; --bg-2:#101d16; --surface:#15241b; --surface-2:#1a2c21;
+      --ink:#e7f0e6; --ink-2:#b3c4b2; --ink-3:#84977f;
+      --line:#2a3f30; --line-strong:#3d5943;
+      --teal:#3ec9a7; --teal-deep:#8fe3cb; --teal-soft:#173a30;
+      --lotus:#f07d97; --lotus-soft:#3d222b;
+      --amber:#e3b95c; --amber-soft:#38300f;
+      --hero-bg:#081d18; --hero-ink:#eef6ee; --hero-ink-2:#a9c6b4; --hero-line:#21453a;
+      --screen:#a9bf8a; --screen-ink:#1e2c17;
+      --shadow:0 18px 40px rgba(0,0,0,.45);
+    }
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  @media (prefers-reduced-motion: reduce){ html{scroll-behavior:auto} }
+  body{
+    margin:0; background:var(--bg); color:var(--ink);
+    font-family:"Noto Sans TC",system-ui,-apple-system,"PingFang TC","Microsoft JhengHei",sans-serif;
+    line-height:1.65; -webkit-font-smoothing:antialiased;
+    padding-bottom:max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px));
+  }
+  .wrap{max-width:1120px;margin:0 auto;padding:0 20px}
+  a{color:var(--teal-deep)}
+  .mono{font-family:"IBM Plex Mono",ui-monospace,monospace}
+
+  /* ---------- top bar ---------- */
+  .topbar{
+    position:sticky;top:0;z-index:20;
+    background:color-mix(in srgb,var(--bg) 88%,transparent);
+    backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
+    border-bottom:1px solid var(--line);
+  }
+  .topbar-in{display:flex;align-items:center;gap:16px;min-height:58px}
+  .brand{display:flex;align-items:center;gap:9px;font-weight:900;font-size:1.12rem;letter-spacing:.01em;color:var(--ink);text-decoration:none;padding:8px 0}
+  .brand svg{width:28px;height:28px;flex:none}
+  .brand .ver{font-family:"IBM Plex Mono",monospace;font-weight:500;font-size:.72rem;color:var(--ink-3);border:1px solid var(--line-strong);border-radius:999px;padding:1px 8px;margin-left:2px}
+  .topnav{margin-left:auto;display:flex;align-items:center;gap:4px}
+  .topnav a{color:var(--ink-2);text-decoration:none;font-size:.92rem;font-weight:500;padding:9px 11px;border-radius:10px;min-height:40px;display:inline-flex;align-items:center}
+  .topnav a:hover{background:var(--surface-2);color:var(--ink)}
+  .topnav a.gh{background:var(--teal);color:#fff;font-weight:700;padding:9px 16px}
+  @media (prefers-color-scheme: dark){ .topnav a.gh{color:#06231c} }
+  .topnav a.gh:hover{background:var(--teal-deep);color:#fff}
+  @media (prefers-color-scheme: dark){ .topnav a.gh:hover{color:#06231c} }
+  @media (max-width:640px){ .topnav a:not(.gh){display:none} .brand .ver{display:none} }
+
+  /* ---------- hero ---------- */
+  .hero{background:var(--hero-bg);color:var(--hero-ink);overflow:hidden;position:relative}
+  .hero::before{
+    content:"";position:absolute;inset:0;pointer-events:none;opacity:.5;
+    background-image:radial-gradient(var(--hero-line) 1.2px,transparent 1.2px);
+    background-size:26px 26px;
+    mask-image:linear-gradient(180deg,black,transparent 85%);
+    -webkit-mask-image:linear-gradient(180deg,black,transparent 85%);
+  }
+  .hero-in{position:relative;display:grid;grid-template-columns:1.05fr .95fr;gap:36px;align-items:center;padding:56px 20px 30px}
+  .pill{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--hero-line);border-radius:999px;padding:5px 13px;font-size:.82rem;color:var(--hero-ink-2);font-family:"IBM Plex Mono",monospace}
+  .pill .dot{width:7px;height:7px;border-radius:50%;background:#57d9a3;flex:none}
+  h1{font-family:"Noto Serif TC",serif;font-weight:900;font-size:clamp(2.1rem,5.2vw,3.4rem);line-height:1.22;margin:20px 0 16px;letter-spacing:.01em}
+  h1 .accent{color:#f2a7b8}
+  .lede{list-style:none;margin:0 0 28px;padding:0;display:grid;gap:9px;font-size:1.08rem;color:var(--hero-ink-2)}
+  .lede li{display:flex;gap:11px;align-items:baseline}
+  .lede li::before{content:"";width:7px;height:7px;border-radius:50%;background:#f2a7b8;flex:none;transform:translateY(-2px)}
+  .lede strong{color:var(--hero-ink)}
+  .cta-row{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+  .btn{display:inline-flex;align-items:center;gap:8px;min-height:48px;padding:12px 22px;border-radius:12px;font-weight:700;font-size:1rem;text-decoration:none;border:1px solid transparent}
+  .btn-primary{background:var(--lotus);color:#fff}
+  .btn-primary:hover{filter:brightness(1.08)}
+  .btn-ghost{border-color:var(--hero-line);color:var(--hero-ink)}
+  .btn-ghost:hover{background:rgba(255,255,255,.06)}
+  .hero-note{margin:16px 0 0;font-size:.86rem;color:var(--hero-ink-2)}
+  .hero-note .mono{color:#f2c94c}
+
+  /* devices illustration */
+  .stage{position:relative;padding:72px 0 0}
+  .devices{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;position:relative;z-index:2}
+  .device{width:44%;max-width:210px;background:linear-gradient(160deg,#fdfbf3,#f1ead6);border-radius:22px;padding:14px 14px 18px;box-shadow:0 24px 44px rgba(0,0,0,.4);color:#1d3329}
+  .device.b{background:linear-gradient(160deg,#176354,#0c3d34);border-radius:22px;transform:translateY(-26px);color:#eef6ee}
+  .screen{background:var(--screen);border-radius:8px;border:3px solid #4a463c;padding:10px;min-height:118px;display:flex;flex-direction:column;gap:7px;box-shadow:inset 0 0 0 2px rgba(255,255,255,.25)}
+  .screen .s-title{font-family:"IBM Plex Mono",monospace;font-size:.62rem;letter-spacing:.14em;color:var(--screen-ink);opacity:.75;display:flex;justify-content:space-between}
+  .party{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+  .slot{aspect-ratio:1;border:2px solid rgba(36,53,28,.55);border-radius:6px;display:grid;place-items:center;font-size:1rem;color:var(--screen-ink);background:rgba(255,255,255,.18)}
+  .slot.swap{background:var(--screen-ink);color:var(--screen);font-weight:700}
+  .screen .s-bar{height:6px;border-radius:3px;background:rgba(36,53,28,.25);overflow:hidden}
+  .screen .s-bar i{display:block;height:100%;background:var(--screen-ink);border-radius:3px}
+  .pad-row{display:flex;justify-content:space-between;align-items:center;margin-top:14px;padding:0 4px}
+  .dpad{width:44px;height:44px;position:relative;flex:none}
+  .dpad::before,.dpad::after{content:"";position:absolute;background:#3c3a34;border-radius:4px}
+  .dpad::before{left:15px;top:0;width:14px;height:44px}
+  .dpad::after{left:0;top:15px;width:44px;height:14px}
+  .device.b .dpad::before,.device.b .dpad::after{background:#dcebe0}
+  .ab{display:flex;gap:10px}
+  .ab i{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;color:#fff;font-style:normal;font-weight:700;font-size:.8rem}
+  .ab i:first-child{background:#e56b8a;box-shadow:0 3px 0 #b04a66}
+  .ab i:last-child{background:#14967f;box-shadow:0 3px 0 #0b5f4f}
+  .device .who{margin-top:12px;text-align:center;font-size:.8rem;font-weight:700;color:#33503f}
+  .device .who span{display:block;font-weight:500;font-size:.72rem;color:#6d8072;font-family:"IBM Plex Mono",monospace}
+  .device.b .who{color:#eef6ee}
+  .device.b .who span{color:#b9d2c2}
+  /* cable arcs over the tops of the two devices, like a link cable plugged
+     into the top of each handheld. The two party-slot squares travel from
+     one screen's highlighted slot, up and along the cable, into the other
+     screen's slot, pause, then run back. JS positions them from the real
+     slot geometry so the path stays continuous at any width. */
+  .cable-top{position:absolute;inset:0;width:100%;height:100%;z-index:1;pointer-events:none;overflow:visible}
+  .runner-sq{
+    position:absolute;left:0;top:0;width:20px;height:20px;border-radius:6px;z-index:3;
+    border:2px solid rgba(255,255,255,.85);box-shadow:0 4px 10px rgba(0,0,0,.4);
+    pointer-events:none;will-change:transform;
+  }
+  .runner-sq::after{content:"";position:absolute;inset:0;margin:auto;width:6px;height:6px;border-radius:50%;background:var(--screen-ink)}
+  .sq-a{background:#f2a7b8}
+  .sq-b{background:#f2c94c}
+  /* the highlighted party slot glows while a square sits in it */
+  .slot.swap.glow{box-shadow:0 0 0 3px rgba(242,167,184,.55)}
+  .stage-cap{position:relative;z-index:2;text-align:center;color:var(--hero-ink-2);font-size:.88rem;margin:12px 0 0}
+  .stage-cap strong{color:var(--hero-ink)}
+  .stage-unofficial{position:relative;z-index:2;text-align:center;color:var(--hero-ink-2);font-size:.78rem;margin:6px 0 0}
+
+  /* metric strip */
+  .metrics{position:relative;border-top:1px solid var(--hero-line);padding:26px 0 34px}
+  .metrics-head{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:baseline;margin-bottom:18px}
+  .metrics-head h2{font-size:1.02rem;margin:0;font-weight:700}
+  .metrics-head p{margin:0;color:var(--hero-ink-2);font-size:.88rem}
+  .metric-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  .metric{border:1px solid var(--hero-line);border-radius:var(--radius);padding:18px 20px;background:rgba(255,255,255,.03)}
+  .metric .m-label{display:flex;align-items:center;gap:9px;font-size:.9rem;color:var(--hero-ink-2);margin-bottom:10px;flex-wrap:wrap}
+  .tag{font-size:.72rem;font-weight:700;border-radius:999px;padding:2px 9px;background:var(--amber-soft);color:var(--amber)}
+  .metric .m-nums{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
+  .metric .before{font-family:"IBM Plex Mono",monospace;font-size:1.25rem;color:var(--hero-ink-2);text-decoration:line-through;text-decoration-thickness:2px;text-decoration-color:var(--lotus)}
+  .metric .arrow{color:var(--hero-ink-2)}
+  .metric .after{font-family:"IBM Plex Mono",monospace;font-size:2.5rem;font-weight:600;line-height:1;color:#57d9a3}
+  .metric .unit{font-size:.95rem;color:var(--hero-ink-2)}
+  .bars{margin-top:14px;display:grid;gap:6px}
+  .bar-row{display:grid;grid-template-columns:64px 1fr;gap:10px;align-items:center;font-size:.74rem;color:var(--hero-ink-2);font-family:"IBM Plex Mono",monospace}
+  .bar-track{height:10px;border-radius:5px;background:rgba(255,255,255,.08);overflow:hidden}
+  .bar-fill{height:100%;border-radius:5px;width:0;transition:width 1.1s cubic-bezier(.2,.7,.2,1)}
+  .bar-fill.old{background:#7d8f83}
+  .bar-fill.new{background:#57d9a3}
+  .metric .m-note{margin:12px 0 0;font-size:.84rem;color:var(--hero-ink-2)}
+  .metrics-foot{margin:16px 0 0;font-size:.84rem;color:var(--hero-ink-2);max-width:62em}
+  .metrics-foot summary{
+    display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;
+    cursor:pointer;list-style:none;min-height:40px;padding:4px 0;
+  }
+  .metrics-foot summary::-webkit-details-marker{display:none}
+  .metrics-foot summary strong{color:#f2c94c}
+  .metrics-foot .more{
+    display:inline-flex;align-items:center;gap:6px;
+    color:var(--hero-ink);font-weight:500;
+    border:1px solid var(--hero-line);border-radius:999px;padding:3px 12px;
+  }
+  .metrics-foot .more::after{content:"▾";font-size:.78em;color:var(--hero-ink-2);transition:transform .2s ease}
+  .metrics-foot[open] .more::after{transform:rotate(180deg)}
+  .metrics-foot summary:hover .more{background:rgba(255,255,255,.06)}
+  .metrics-foot summary:focus-visible{outline:2px solid #57d9a3;outline-offset:3px;border-radius:6px}
+  .metrics-foot p{margin:2px 0 0}
+  @media (prefers-reduced-motion: reduce){ .metrics-foot .more::after{transition:none} }
+
+  /* ---------- sections ---------- */
+  section.block{padding:58px 0 8px}
+  .sec-head{max-width:44em;margin-bottom:24px}
+  .sec-head h2{font-family:"Noto Serif TC",serif;font-weight:900;font-size:clamp(1.55rem,3.4vw,2.05rem);margin:0 0 8px;line-height:1.3}
+  .sec-head p{margin:0;color:var(--ink-2)}
+  .plat{font-family:"IBM Plex Mono",monospace;font-weight:600;font-size:.86rem;color:var(--teal-deep)}
+  .status{display:inline-flex;align-items:center;gap:7px;font-size:.86rem;font-weight:700;justify-self:start}
+  .status::before{content:"";width:9px;height:9px;border-radius:50%;flex:none}
+  .status.pass{color:var(--teal-deep)} .status.pass::before{background:#1da97c}
+  .table-note{margin:14px 2px 0;font-size:.88rem;color:var(--ink-2);max-width:62em}
+
+  /* representative classics */
+  .classics{border:1px solid var(--line);border-radius:var(--radius);overflow:hidden;background:var(--surface);box-shadow:var(--shadow)}
+  .classic-row{display:grid;grid-template-columns:118px 1fr auto;gap:14px;align-items:center;padding:20px;border-top:1px solid var(--line)}
+  .classic-row:first-child{border-top:none}
+  .classic-row .pair-name{font-family:"Noto Serif TC",serif;font-weight:900;font-size:1.22rem;line-height:1.35}
+  .classic-row .pair-name .arrow{color:var(--lotus);font-family:"Noto Sans TC",sans-serif;font-weight:700;padding:0 2px}
+  .classic-row .pair-sub{display:block;font-weight:400;color:var(--ink-2);font-size:.9rem;margin-top:3px}
+  @media (max-width:680px){
+    .classic-row{grid-template-columns:1fr auto;gap:6px 14px;padding:16px}
+    .classic-row .plat{grid-column:1}
+    .classic-row .status{grid-column:2;grid-row:1;justify-self:end}
+    .classic-row .pair-main{grid-column:1/-1}
+    .classic-row .pair-name{font-size:1.12rem}
+  }
+
+  /* steps */
+  .steps{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;counter-reset:step}
+  .step{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:22px;box-shadow:var(--shadow)}
+  .step .num{
+    width:42px;height:42px;border-radius:12px;display:grid;place-items:center;margin-bottom:14px;
+    background:var(--teal-soft);color:var(--teal-deep);
+    font-family:"IBM Plex Mono",monospace;font-weight:600;font-size:1.1rem;
+  }
+  .step h3{margin:0 0 8px;font-size:1.08rem}
+  .step p{margin:0;color:var(--ink-2);font-size:.95rem}
+  .step code{font-family:"IBM Plex Mono",monospace;font-size:.86em;background:var(--surface-2);border:1px solid var(--line);border-radius:6px;padding:1px 6px;color:var(--ink)}
+  .step ul{margin:0;padding-left:1.25em;display:grid;gap:8px;color:var(--ink-2);font-size:.95rem}
+  .step li::marker{color:var(--teal)}
+  .step ul ul{margin-top:6px;font-size:.92em}
+  .step li strong{color:var(--ink)}
+  .callout{
+    margin-top:16px;border:1px solid var(--amber);background:var(--amber-soft);
+    border-radius:var(--radius);padding:16px 20px;display:flex;gap:14px;align-items:flex-start;
+  }
+  .callout .ico{flex:none;width:26px;height:26px;border-radius:50%;background:var(--amber);color:#fff;display:grid;place-items:center;font-weight:900;font-size:.95rem;margin-top:2px}
+  @media (prefers-color-scheme: dark){ .callout .ico{color:#241c04} }
+  .callout p{margin:0;font-size:.95rem}
+  .callout strong{color:var(--ink)}
+
+  /* limits */
+  .limits{border:1px solid var(--line);border-radius:var(--radius);background:var(--surface);overflow:hidden;box-shadow:var(--shadow)}
+  .limit-list{margin:0;padding:20px 20px 20px 42px;display:grid;gap:10px;color:var(--ink-2);font-size:.98rem}
+  .limit-list li::marker{color:var(--lotus)}
+  .limit-list strong{color:var(--ink)}
+  .limits-meta{margin:14px 2px 0;font-size:.9rem;color:var(--ink-2);display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center}
+  .limits-meta a{font-weight:700;min-height:40px;display:inline-flex;align-items:center}
+  .issue{font-family:"IBM Plex Mono",monospace;font-size:.8rem;color:var(--ink-3);border:1px solid var(--line);border-radius:999px;padding:3px 10px;white-space:nowrap;margin-top:2px}
+
+  /* testing */
+  .test-row{display:grid;grid-template-columns:42px 1fr;gap:16px;padding:18px 20px;border-top:1px solid var(--line);align-items:start}
+  .test-row:first-child{border-top:none}
+  .test-num{width:42px;height:42px;border-radius:12px;display:grid;place-items:center;background:var(--teal-soft);color:var(--teal-deep);font-family:"IBM Plex Mono",monospace;font-weight:600;font-size:1.05rem}
+  .test-row h3{margin:6px 0 4px;font-size:1rem}
+  .test-row p{margin:0;color:var(--ink-2);font-size:.94rem;max-width:56em}
+
+  /* footer */
+  footer{margin-top:64px;background:var(--hero-bg);color:var(--hero-ink-2)}
+  .foot-in{padding:40px 20px 46px;display:grid;grid-template-columns:1.2fr .8fr;gap:28px}
+  .foot-brand{display:flex;align-items:center;gap:9px;color:var(--hero-ink);font-weight:900;font-size:1.1rem;margin-bottom:10px}
+  .foot-brand svg{width:26px;height:26px}
+  footer p{margin:0 0 8px;font-size:.9rem;max-width:38em}
+  .foot-links{list-style:none;margin:0;padding:0;display:grid;gap:6px;justify-items:start}
+  .foot-links a{color:var(--hero-ink);text-decoration:none;font-weight:500;padding:8px 0;min-height:40px;display:inline-flex;align-items:center;gap:8px}
+  .foot-links a:hover{text-decoration:underline}
+  .foot-links .pending{color:var(--hero-ink-2);font-size:.88rem;padding:8px 0;min-height:40px;display:inline-flex;align-items:center;gap:8px}
+  .foot-legal{border-top:1px solid var(--hero-line);padding:18px 20px 26px;font-size:.8rem}
+  .foot-legal .wrap{padding:0}
+
+  @media (max-width:900px){
+    .hero-in{grid-template-columns:1fr;padding-top:40px}
+    .stage{max-width:520px;margin:6px auto 0;width:100%}
+    .metric-grid{grid-template-columns:1fr}
+    .steps{grid-template-columns:1fr}
+    .foot-in{grid-template-columns:1fr}
+  }
+  @media (max-width:680px){
+    .issue{justify-self:start}
+    .metric .after{font-size:2.1rem}
+    section.block{padding-top:44px}
+  }
+  @media (prefers-reduced-motion: reduce){
+    .bar-fill{transition:none}
+    /* JS parks the squares side by side on the cable, no motion */
+  }
+
+  /* formal site: language switch stays visible on mobile */
+  @media (max-width:640px){ .topnav a.lang{display:inline-flex} }
+</style>
+</head>
+<body>
+
+<header class="topbar"><div class="wrap topbar-in">
+<a class="brand" href="#top" aria-label="LotusGB home"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 6c4 6 4 12 0 18-4-6-4-12 0-18Z" fill="#e86a92"/><path d="M8 15c7 1 12 5 15 11-7 1-12-3-15-11Z" fill="#2a9d8f"/><path d="M40 15c-3 8-8 12-15 11 3-6 8-10 15-11Z" fill="#2a9d8f"/><path d="M7 31c6 6 12 9 17 9s11-3 17-9c-2 8-8 13-17 13S9 39 7 31Z" fill="#f2b04a"/></svg>LotusGB<span class="ver">{{version}}</span></a>
+<nav class="topnav" aria-label="Page navigation">
+<a href="#verified">Verified pairings</a><a href="#install">Install</a><a href="#limits">Known limitations</a><a href="#testing">Why you can trade with confidence</a><a class="lang" href="../">中文</a><a class="gh" href="{{repo_url}}" target="_blank" rel="noopener">GitHub</a>
+</nav></div></header>
+
+<section class="hero" id="top">
+<div class="wrap hero-in">
+<div>
+<span class="pill"><span class="dot"></span>Computer / phone · GB/GBC + GBA</span>
+<h1>Pokémon link trading,<br><span class="accent">open and connect</span></h1>
+<ul class="lede">
+<li>Two computers or phones, each running its own game</li>
+<li><strong>Trade Pokémon over distance, between versions of the same generation</strong></li>
+<li>No modified game files</li>
+<li>No sending your save file to the other player</li>
+</ul>
+<div class="cta-row">
+<a class="btn btn-primary" href="#install">Install in three steps</a>
+<a class="btn btn-ghost" href="{{repo_url}}" target="_blank" rel="noopener">View source</a>
+</div>
+<p class="hero-note">Current public release: <span class="mono">{{version}}</span>.</p>
+</div>
+<div class="stage">
+      <svg class="cable-top" aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none">
+        <path id="cablePath" d="M22 18 C 22 2, 78 2, 78 12" fill="none" stroke="#57d9a3" stroke-width="3" stroke-dasharray="7 7" stroke-linecap="round" opacity=".85" vector-effect="non-scaling-stroke"/>
+      </svg>
+      <span class="runner-sq sq-a" aria-hidden="true"></span>
+      <span class="runner-sq sq-b" aria-hidden="true"></span>
+      <div class="devices" aria-hidden="true">
+        <div class="device a">
+          <div class="screen">
+            <div class="s-title"><span>PARTY</span><span>1P</span></div>
+            <div class="party">
+              <div class="slot">●</div><div class="slot swap">⇄</div><div class="slot">●</div>
+              <div class="slot">●</div><div class="slot">●</div><div class="slot">●</div>
+            </div>
+            <div class="s-bar"><i style="width:82%"></i></div>
+          </div>
+          <div class="pad-row"><div class="dpad"></div><div class="ab"><i>B</i><i>A</i></div></div>
+          <div class="who">Player 1<span>Own game · own save</span></div>
+        </div>
+        <div class="device b">
+          <div class="screen">
+            <div class="s-title"><span>PARTY</span><span>2P</span></div>
+            <div class="party">
+              <div class="slot">●</div><div class="slot">●</div><div class="slot swap">⇄</div>
+              <div class="slot">●</div><div class="slot">●</div><div class="slot">●</div>
+            </div>
+            <div class="s-bar"><i style="width:64%"></i></div>
+          </div>
+          <div class="pad-row"><div class="dpad"></div><div class="ab"><i>B</i><i>A</i></div></div>
+          <div class="who">Player 2<span>Own game · own save</span></div>
+        </div>
+      </div>
+      <p class="stage-cap"><strong>Trade Pokémon without sending your save file to a friend</strong></p>
+      <p class="stage-unofficial">Unofficial fan project</p>
+    </div>
+</div>
+
+<div class="wrap metrics">
+<div class="metrics-head"><h2>Long-distance trades, without waiting minutes</h2><p>Measured with delay deliberately set high: how long it takes to reach the trade screen.</p></div>
+<div class="metric-grid">
+<article class="metric">
+<div class="m-label">Red / Blue / Yellow trade entry</div>
+<div class="m-nums"><span class="before">{{gen1_before}} sec</span><span class="arrow">→</span><span class="after">{{gen1_after}}</span><span class="unit">sec</span></div>
+<div class="bars">
+<div class="bar-row"><span>Baseline</span><div class="bar-track"><div class="bar-fill old" data-w="100"></div></div></div>
+<div class="bar-row"><span>LotusGB</span><div class="bar-track"><div class="bar-fill new" data-w="{{gen1_bar}}"></div></div></div>
+</div>
+<p class="m-note">About {{gen1_percent}}% less waiting (about {{gen1_speedup}}x faster).</p>
+</article>
+<article class="metric">
+<div class="m-label">Gold ↔ Crystal trade entry</div>
+<div class="m-nums"><span class="before">{{gen2_before}} sec</span><span class="arrow">→</span><span class="after">{{gen2_after}}</span><span class="unit">sec</span></div>
+<div class="bars">
+<div class="bar-row"><span>Baseline</span><div class="bar-track"><div class="bar-fill old" data-w="100"></div></div></div>
+<div class="bar-row"><span>LotusGB</span><div class="bar-track"><div class="bar-fill new" data-w="{{gen2_bar}}"></div></div></div>
+</div>
+<p class="m-note">About {{gen2_percent}}% less waiting (about {{gen2_speedup}}x faster).</p>
+</article>
+</div>
+<details class="metrics-foot">
+<summary><strong>Simulated one-way delay of {{latency_ms}} ms (not ping)</strong><span class="more">How this was measured</span></summary>
+<p>Numbers come from automated verification (trade data is transferred ahead of time to speed up entry); see the GitHub documentation for a summary of the method.</p>
+</details>
+</div>
+</section>
+
+<main>
+<section class="block wrap" id="verified">
+<div class="sec-head"><h2>Verified pairings</h2><p>Three representative classics are listed here. These are combinations that have actually been tested and passed; anything not listed has not been tested yet, and is not claimed.</p></div>
+<div class="classics" aria-label="Representative classic pairings">
+<div class="classic-row"><span class="plat">GB / GBC</span><div class="pair-main"><span class="pair-name">English Red <span class="arrow">↔</span> Blue / Yellow</span><span class="pair-sub">Gen 1 cross-version trading and battling</span></div><span class="status pass">Verified Pass</span></div>
+<div class="classic-row"><span class="plat">GB / GBC</span><div class="pair-main"><span class="pair-name">English Gold <span class="arrow">↔</span> Crystal</span><span class="pair-sub">Gen 2 cross-version trading (battling verified for representative pairings)</span></div><span class="status pass">Verified Pass</span></div>
+<div class="classic-row"><span class="plat">GBA</span><div class="pair-main"><span class="pair-name">English FireRed / LeafGreen <span class="arrow">↔</span> Emerald</span><span class="pair-sub">Wired trading (simulated Link Cable) · wireless trading (simulated GBA Wireless Adapter)</span></div><span class="status pass">Verified Pass</span></div>
+</div>
+<p class="table-note">For detailed conditions, see the <a href="{{repo_url}}" target="_blank" rel="noopener">repository documentation</a>; the repository is the latest source.</p>
+</section>
+
+<section class="block wrap" id="install">
+<div class="sec-head"><h2>Install in three steps</h2><p>Install it inside RetroArch; no separate program is needed. Both sides should use the same version.</p></div>
+<div class="steps">
+<article class="step"><div class="num">1</div><h3>Download LotusGB</h3><ul>
+<li><strong>Android / Windows / Mac / Linux:</strong> open RetroArch → Online Updater → <code>Core Downloader</code>, search for <code>LotusGB</code> (GB/GBC) or <code>LotusGBA</code> (GBA), and download.</li>
+<li>The Google Play Android build and the Steam build of RetroArch have no Core Downloader; use the official build instead.</li>
+<li>The Core Downloader provides the latest nightly; both sides should download the same version on the same day.</li>
+<li><strong>iOS (iPhone / iPad):</strong> not officially released yet; build it yourself from source. The author has verified that linking works.</li>
+</ul></article>
+<article class="step"><div class="num">2</div><h3>Each player opens their own game</h3><ul>
+<li>Each side uses its own game and save, and enters the game beforehand.</li>
+<li>Back up your save before trading.</li>
+</ul></article>
+<article class="step"><div class="num">3</div><h3>Connect and start trading</h3><ul>
+<li>Turn on <strong>Netplay</strong> and connect to the other player</li>
+<li>Go to the link counter in game (Cable Club / Direct Corner) to trade or battle</li>
+<li>GBA defaults to wired; for wireless, both sides must switch the link device to wireless in Core Options and reload the game
+<ul><li><strong>Wired:</strong> simulates the GBA Link Cable</li>
+<li><strong>Wireless:</strong> simulates the GBA Wireless Adapter, not Wi-Fi</li></ul></li>
+<li>If the two sides are set differently, the connection will not work</li>
+</ul></article>
+</div>
+<div class="callout"><span class="ico" aria-hidden="true">!</span><p><strong>After trading, close the game normally so the save is written.</strong> Saves are not written automatically during a link session; force-closing can lose the Pokémon you just received.</p></div>
+</section>
+
+<section class="block wrap" id="limits">
+<div class="sec-head"><h2>Known limitations</h2></div>
+<div class="limits"><ul class="limit-list">
+<li><strong>Over longer distances, GBA link trade entry can stutter</strong>; where wireless trading is supported, wireless is recommended. With a wired GBA link, the counter dialogue can stutter, more so over distance.</li>
+<li><strong>Leaving the trade room is not sped up yet</strong>; expect a longer wait over distance.</li>
+<li><strong>Lower-end phones may not run smoothly</strong> (for example, the Galaxy A15); both sides need steady performance while linked.</li>
+<li><strong>Both sides must use the same version</strong>; different versions will not connect.</li>
+<li><strong>Japanese versions are still experimental</strong> and are not claimed as supported.</li>
+</ul></div>
+<div class="limits-meta"><span>This page reflects {{version}} (released {{release_date}}), updated {{page_updated}}.</span><a href="{{issues_url}}" target="_blank" rel="noopener">Questions or progress tracking: GitHub Issues ↗</a></div>
+</section>
+
+<section class="block wrap" id="testing">
+<div class="sec-head"><h2>Why you can trade with confidence</h2><p>What players care about is simple: the traded Pokémon arrives, and the save stays intact.</p></div>
+<div class="classics">
+<div class="test-row"><div class="test-num">1</div><div><h3>The save must stay intact after trading</h3><p>Connecting is not enough: after trading or battling, the game is closed normally and reopened; the Pokémon must still be there and the save must load. Backing up your save beforehand remains the safest approach.</p></div></div>
+<div class="test-row"><div class="test-num">2</div><div><h3>Untested combinations are not claimed as supported</h3><p>The verified pairings above have actually been run and passed. Anything not listed has not finished verification; Japanese versions, for example, are still experimental and are not presented as supported.</p></div></div>
+<div class="test-row"><div class="test-num">3</div><div><h3>Behind the scenes: a matrix, checked cell by cell</h3><p>Version pairings, delay conditions, and actions (trading, battling, leaving, reopening and loading the save) form a matrix; each cell is one scenario, verified before it is claimed publicly. Before a new release, representative combinations are run again to check that working paths still work.</p></div></div>
+</div>
+</section>
+</main>
+
+<footer>
+<div class="wrap foot-in">
+<div>
+<div class="foot-brand"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 6c4 6 4 12 0 18-4-6-4-12 0-18Z" fill="#e86a92"/><path d="M8 15c7 1 12 5 15 11-7 1-12-3-15-11Z" fill="#2a9d8f"/><path d="M40 15c-3 8-8 12-15 11 3-6 8-10 15-11Z" fill="#2a9d8f"/><path d="M7 31c6 6 12 9 17 9s11-3 17-9c-2 8-8 13-17 13S9 39 7 31Z" fill="#f2b04a"/></svg>LotusGB</div>
+<p>Open source; pull requests welcome. Developed with AI assistance; direction, specifications, and verification are led by the author.</p>
+</div>
+<ul class="foot-links">
+<li><a href="{{repo_url}}" target="_blank" rel="noopener">GitHub — jiayeli-hualien/LotusGB ↗</a></li>
+<li><a href="{{issues_url}}" target="_blank" rel="noopener">Report an issue / Issues ↗</a></li>
+</ul>
+{{buildbot_link}}{{bahamut_link}}
+</div>
+<div class="foot-legal"><div class="wrap">Unofficial fan project, not affiliated with Nintendo or The Pokémon Company. Game names are used to describe compatibility. Please use ROMs and saves you obtained legally.</div></div>
+</footer>
+
+<script>
+(function(){
+  // Metric bars animate in when visible.
+  var fills = document.querySelectorAll('.bar-fill');
+  function showBars(){
+    fills.forEach(function(el){ el.style.width = el.getAttribute('data-w') + '%'; });
+  }
+  if ('IntersectionObserver' in window) {
+    var io = new IntersectionObserver(function(entries){
+      entries.forEach(function(e){
+        if (e.isIntersecting) { showBars(); io.disconnect(); }
+      });
+    }, {threshold: 0.25});
+    var metrics = document.querySelector('.metrics');
+    if (metrics) io.observe(metrics); else showBars();
+  } else { showBars(); }
+
+  // Party-slot squares run from one screen, along the cable over the tops
+  // of the devices, into the other screen, pause, then run back.
+  var stage = document.querySelector('.stage');
+  var svg = document.querySelector('.cable-top');
+  var cablePath = document.getElementById('cablePath');
+  var sqA = document.querySelector('.sq-a');
+  var sqB = document.querySelector('.sq-b');
+  var devA = document.querySelector('.device.a');
+  var devB = document.querySelector('.device.b');
+  var slotA = document.querySelector('.device.a .slot.swap');
+  var slotB = document.querySelector('.device.b .slot.swap');
+  if (stage && svg && cablePath && sqA && sqB && devA && devB && slotA && slotB) {
+    var NS = 'http://www.w3.org/2000/svg';
+    var plugL = document.createElementNS(NS, 'circle');
+    var plugR = document.createElementNS(NS, 'circle');
+    [plugL, plugR].forEach(function(c){
+      c.setAttribute('r', '5'); c.setAttribute('fill', '#57d9a3');
+      svg.appendChild(c);
+    });
+
+    function cubic(p0, p1, p2, p3, t){
+      var u = 1 - t;
+      return {
+        x: u*u*u*p0.x + 3*u*u*t*p1.x + 3*u*t*t*p2.x + t*t*t*p3.x,
+        y: u*u*u*p0.y + 3*u*u*t*p1.y + 3*u*t*t*p2.y + t*t*t*p3.y
+      };
+    }
+
+    // Build the full route as an arc-length polyline from the live layout:
+    // left slot -> left device top -> cable arc -> right device top -> right slot.
+    function buildRoute(){
+      var s = stage.getBoundingClientRect();
+      function center(el){
+        var r = el.getBoundingClientRect();
+        return { x: r.left - s.left + r.width / 2, y: r.top - s.top + r.height / 2 };
+      }
+      function topCenter(el){
+        var r = el.getBoundingClientRect();
+        return { x: r.left - s.left + r.width / 2, y: r.top - s.top };
+      }
+      var A = center(slotA), B = center(slotB);
+      var L = topCenter(devA), R = topCenter(devB);
+      var segs = [
+        [A, {x:A.x, y:A.y - (A.y - L.y) * 0.55}, {x:L.x, y:L.y + (A.y - L.y) * 0.4}, L],
+        [L, {x:L.x, y:L.y - 58}, {x:R.x, y:R.y - 58}, R],
+        [R, {x:R.x, y:R.y + (B.y - R.y) * 0.4}, {x:B.x, y:B.y - (B.y - R.y) * 0.55}, B]
+      ];
+      var pts = [], total = 0, i, j, p, prev = null;
+      for (i = 0; i < segs.length; i++){
+        for (j = (i === 0 ? 0 : 1); j <= 48; j++){
+          p = cubic(segs[i][0], segs[i][1], segs[i][2], segs[i][3], j / 48);
+          if (prev) total += Math.hypot(p.x - prev.x, p.y - prev.y);
+          pts.push({ x: p.x, y: p.y, d: total });
+          prev = p;
+        }
+      }
+      svg.setAttribute('viewBox', '0 0 ' + s.width + ' ' + s.height);
+      cablePath.setAttribute('d',
+        'M' + L.x + ' ' + (L.y + 4) +
+        ' C ' + L.x + ' ' + (L.y - 58) + ', ' + R.x + ' ' + (R.y - 58) +
+        ', ' + R.x + ' ' + (R.y + 4));
+      plugL.setAttribute('cx', L.x); plugL.setAttribute('cy', L.y + 2);
+      plugR.setAttribute('cx', R.x); plugR.setAttribute('cy', R.y + 2);
+      return { pts: pts, total: total };
+    }
+
+    function pointAt(route, t, lane){
+      var target = t * route.total, pts = route.pts, i = 1;
+      while (i < pts.length - 1 && pts[i].d < target) i++;
+      var a = pts[i - 1], b = pts[i];
+      var span = (b.d - a.d) || 1, f = (target - a.d) / span;
+      var x = a.x + (b.x - a.x) * f, y = a.y + (b.y - a.y) * f;
+      // lane offset fades out at the slots so squares land exactly in them
+      var off = Math.sin(Math.PI * t) * 7 * lane;
+      var dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy) || 1;
+      return { x: x + (-dy / len) * off, y: y + (dx / len) * off };
+    }
+
+    function place(el, pt){
+      el.style.transform = 'translate(' + (pt.x - 10) + 'px,' + (pt.y - 10) + 'px)';
+    }
+
+    var reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
+    function park(){
+      var route = buildRoute();
+      place(sqA, pointAt(route, 0.465, -1));
+      place(sqB, pointAt(route, 0.535, 1));
+      slotA.classList.remove('glow'); slotB.classList.remove('glow');
+    }
+
+    var LOOP = 6400, start = null, rafId = null;
+    function smooth(t){ return t * t * (3 - 2 * t); }
+    function frame(now){
+      if (start === null) start = now;
+      var p = ((now - start) % LOOP) / LOOP, t, paused;
+      if (p < 0.10)      { t = 0; paused = true; }
+      else if (p < 0.42) { t = smooth((p - 0.10) / 0.32); paused = false; }
+      else if (p < 0.60) { t = 1; paused = true; }
+      else if (p < 0.92) { t = 1 - smooth((p - 0.60) / 0.32); paused = false; }
+      else               { t = 0; paused = true; }
+      var route = buildRoute();
+      place(sqA, pointAt(route, t, -1));
+      place(sqB, pointAt(route, 1 - t, 1));
+      slotA.classList.toggle('glow', paused);
+      slotB.classList.toggle('glow', paused);
+      rafId = requestAnimationFrame(frame);
+    }
+    function applyMotionPref(){
+      if (rafId !== null) { cancelAnimationFrame(rafId); rafId = null; }
+      start = null;
+      if (reduced.matches) park();
+      else rafId = requestAnimationFrame(frame);
+    }
+    if (reduced.addEventListener) reduced.addEventListener('change', applyMotionPref);
+    window.addEventListener('resize', function(){ if (reduced.matches) park(); });
+    applyMotionPref();
+  }
+})();
+</script>
+</body>
+</html>
