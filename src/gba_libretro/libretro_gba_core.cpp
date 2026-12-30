@@ -832,6 +832,7 @@ enum class CartridgeFamily { Hoenn, Kanto };
 
 struct CartridgeProfile {
     uint64_t identity;
+    const char *name;
     CartridgeLanguage language;
     CartridgeFamily family;
     bool wireless;   // original game supports the Wireless Adapter
@@ -871,30 +872,40 @@ constexpr uint64_t japaneseProfileIdentity(const char (&code)[5]) {
 
 constexpr CartridgeProfile CARTRIDGE_PROFILES[] = {
     // English Hoenn: Ruby/Sapphire have no Wireless Adapter support.
-    {RUBY_US_REV0, CartridgeLanguage::English, CartridgeFamily::Hoenn, false, false},
-    {RUBY_EN_REV1, CartridgeLanguage::English, CartridgeFamily::Hoenn, false, false},
-    {RUBY_EN_REV2, CartridgeLanguage::English, CartridgeFamily::Hoenn, false, false},
-    {SAPPHIRE_US_REV0, CartridgeLanguage::English, CartridgeFamily::Hoenn, false, false},
-    {SAPPHIRE_EN_REV1, CartridgeLanguage::English, CartridgeFamily::Hoenn, false, false},
-    {SAPPHIRE_EN_REV2, CartridgeLanguage::English, CartridgeFamily::Hoenn, false, false},
-    {POKEMON_EMERALD_US_ROM_FINGERPRINT, CartridgeLanguage::English,
-     CartridgeFamily::Hoenn, true, false},
+    {RUBY_US_REV0, "English Ruby/Sapphire",
+     CartridgeLanguage::English, CartridgeFamily::Hoenn, false, false},
+    {RUBY_EN_REV1, "English Ruby/Sapphire",
+     CartridgeLanguage::English, CartridgeFamily::Hoenn, false, false},
+    {RUBY_EN_REV2, "English Ruby/Sapphire",
+     CartridgeLanguage::English, CartridgeFamily::Hoenn, false, false},
+    {SAPPHIRE_US_REV0, "English Ruby/Sapphire",
+     CartridgeLanguage::English, CartridgeFamily::Hoenn, false, false},
+    {SAPPHIRE_EN_REV1, "English Ruby/Sapphire",
+     CartridgeLanguage::English, CartridgeFamily::Hoenn, false, false},
+    {SAPPHIRE_EN_REV2, "English Ruby/Sapphire",
+     CartridgeLanguage::English, CartridgeFamily::Hoenn, false, false},
+    {POKEMON_EMERALD_US_ROM_FINGERPRINT, "English Emerald",
+     CartridgeLanguage::English, CartridgeFamily::Hoenn, true, false},
     // English Kanto.
-    {FIRERED_US_REV0, CartridgeLanguage::English, CartridgeFamily::Kanto, true, false},
-    {FIRERED_US_REV1, CartridgeLanguage::English, CartridgeFamily::Kanto, true, false}, // BPRE rev 1
-    {LEAFGREEN_US_REV0, CartridgeLanguage::English, CartridgeFamily::Kanto, true, false},
-    {LEAFGREEN_US_REV1, CartridgeLanguage::English, CartridgeFamily::Kanto, true, false}, // BPGE rev 1
+    {FIRERED_US_REV0, "English FireRed/LeafGreen",
+     CartridgeLanguage::English, CartridgeFamily::Kanto, true, false},
+    {FIRERED_US_REV1, "English FireRed/LeafGreen",
+     CartridgeLanguage::English, CartridgeFamily::Kanto, true, false}, // BPRE rev 1
+    {LEAFGREEN_US_REV0, "English FireRed/LeafGreen",
+     CartridgeLanguage::English, CartridgeFamily::Kanto, true, false},
+    {LEAFGREEN_US_REV1, "English FireRed/LeafGreen",
+     CartridgeLanguage::English, CartridgeFamily::Kanto, true, false}, // BPGE rev 1
     // Japanese Gen 3: unverified, opt-in required for mixed pairings.
-    {japaneseProfileIdentity("AXVJ"), CartridgeLanguage::Japanese,
-     CartridgeFamily::Hoenn, false, true},
-    {japaneseProfileIdentity("AXPJ"), CartridgeLanguage::Japanese,
-     CartridgeFamily::Hoenn, false, true},
-    {japaneseProfileIdentity("BPEJ"), CartridgeLanguage::Japanese,
-     CartridgeFamily::Hoenn, true, true},
-    {japaneseProfileIdentity("BPRJ"), CartridgeLanguage::Japanese,
-     CartridgeFamily::Kanto, true, true},
-    {japaneseProfileIdentity("BPGJ"), CartridgeLanguage::Japanese,
-     CartridgeFamily::Kanto, true, true},
+    {japaneseProfileIdentity("AXVJ"), "Japanese Ruby (AXVJ)",
+     CartridgeLanguage::Japanese, CartridgeFamily::Hoenn, false, true},
+    {japaneseProfileIdentity("AXPJ"), "Japanese Sapphire (AXPJ)",
+     CartridgeLanguage::Japanese, CartridgeFamily::Hoenn, false, true},
+    {japaneseProfileIdentity("BPEJ"), "Japanese Emerald (BPEJ)",
+     CartridgeLanguage::Japanese, CartridgeFamily::Hoenn, true, true},
+    {japaneseProfileIdentity("BPRJ"), "Japanese FireRed (BPRJ)",
+     CartridgeLanguage::Japanese, CartridgeFamily::Kanto, true, true},
+    {japaneseProfileIdentity("BPGJ"), "Japanese LeafGreen (BPGJ)",
+     CartridgeLanguage::Japanese, CartridgeFamily::Kanto, true, true},
 };
 
 constexpr const CartridgeProfile *cartridgeProfile(uint64_t id) {
@@ -996,17 +1007,8 @@ constexpr std::optional<size_t> expectedRtcSize(uint64_t id) {
 }
 
 const char *cartridgeProfileName(uint64_t id) {
-    if (id == RUBY_JP) return "Japanese Ruby (AXVJ)";
-    if (id == SAPPHIRE_JP) return "Japanese Sapphire (AXPJ)";
-    if (id == EMERALD_JP) return "Japanese Emerald (BPEJ)";
-    if (id == FIRERED_JP) return "Japanese FireRed (BPRJ)";
-    if (id == LEAFGREEN_JP) return "Japanese LeafGreen (BPGJ)";
     const auto *profile = cartridgeProfile(id);
-    if (!profile || profile->language != CartridgeLanguage::English)
-        return "unknown cartridge";
-    if (profile->family == CartridgeFamily::Kanto)
-        return "English FireRed/LeafGreen";
-    return profile->wireless ? "English Emerald" : "English Ruby/Sapphire";
+    return profile ? profile->name : "unknown cartridge";
 }
 
 // RTC and peer save-size differences are diagnostics, not gates: each peer
@@ -1057,6 +1059,11 @@ constexpr bool cartridgeProfilesAreUnique() {
     return true;
 }
 static_assert(cartridgeProfilesAreUnique());
+static_assert([] {
+    for (const auto &profile : CARTRIDGE_PROFILES)
+        if (!profile.name || !profile.name[0]) return false;
+    return true;
+}(), "Each cartridge profile needs a diagnostic name");
 static_assert(cartridgeProfile(0) == nullptr);
 static_assert(cartridgeProfile(0xdeadbeefdeadbeefull) == nullptr);
 static_assert(cartridgeProfile(RUBY_US_REV0) &&
