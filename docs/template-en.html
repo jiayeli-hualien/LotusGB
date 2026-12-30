@@ -293,7 +293,7 @@
 <header class="topbar"><div class="wrap topbar-in">
 <a class="brand" href="#top" aria-label="LotusGB home"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 6c4 6 4 12 0 18-4-6-4-12 0-18Z" fill="#e86a92"/><path d="M8 15c7 1 12 5 15 11-7 1-12-3-15-11Z" fill="#2a9d8f"/><path d="M40 15c-3 8-8 12-15 11 3-6 8-10 15-11Z" fill="#2a9d8f"/><path d="M7 31c6 6 12 9 17 9s11-3 17-9c-2 8-8 13-17 13S9 39 7 31Z" fill="#f2b04a"/></svg>LotusGB<span class="ver">{{version}}</span></a>
 <nav class="topnav" aria-label="Page navigation">
-<a href="#verified">Verified pairings</a><a href="#install">Install</a><a href="#limits">Known limitations</a><a href="#testing">Why you can trade with confidence</a><a class="lang" href="../">中文</a><a class="gh" href="{{repo_url}}" target="_blank" rel="noopener">GitHub</a>
+<a href="#verified">Verified game combinations</a><a href="#install">Install</a><a href="#limits">Known limitations</a><a href="#testing">Why you can trade with confidence</a><a class="lang" href="../">中文</a><a class="gh" href="{{repo_url}}" target="_blank" rel="noopener">GitHub</a>
 </nav></div></header>
 
 <section class="hero" id="top">
@@ -351,7 +351,7 @@
 </div>
 
 <div class="wrap metrics">
-<div class="metrics-head"><h2>Long-distance trades, without waiting minutes</h2><p>Measured with delay deliberately set high: how long it takes to reach the trade screen.</p></div>
+<div class="metrics-head"><h2>Long-distance trades: from minutes to seconds</h2><p>We simulated high network latency and compared how long it took to reach the trade screen with and without acceleration.</p></div>
 <div class="metric-grid">
 <article class="metric">
 <div class="m-label">Red / Blue / Yellow trade entry</div>
@@ -381,7 +381,7 @@
 
 <main>
 <section class="block wrap" id="verified">
-<div class="sec-head"><h2>Verified pairings</h2><p>Three representative classics are listed here. These are combinations that have actually been tested and passed; anything not listed has not been tested yet, and is not claimed.</p></div>
+<div class="sec-head"><h2>Verified game combinations</h2><p>Here are three classic game combinations we’ve tested. See the documentation on GitHub for the full results.</p></div>
 <div class="classics" aria-label="Representative classic pairings">
 <div class="classic-row"><span class="plat">GB / GBC</span><div class="pair-main"><span class="pair-name">English Red <span class="arrow">↔</span> Blue / Yellow</span><span class="pair-sub">Gen 1 cross-version trading and battling</span></div><span class="status pass">Verified Pass</span></div>
 <div class="classic-row"><span class="plat">GB / GBC</span><div class="pair-main"><span class="pair-name">English Gold <span class="arrow">↔</span> Crystal</span><span class="pair-sub">Gen 2 cross-version trading (battling verified for representative pairings)</span></div><span class="status pass">Verified Pass</span></div>
@@ -406,7 +406,7 @@
 <article class="step"><div class="num">3</div><h3>Connect and start trading</h3><ul>
 <li>Turn on <strong>Netplay</strong> and connect to the other player</li>
 <li>Go to the link counter in game (Cable Club / Direct Corner) to trade or battle</li>
-<li>GBA defaults to wired; for wireless, both sides must switch the link device to wireless in Core Options and reload the game
+<li>GBA uses a Link Cable by default. If you want to play wirelessly, both players must select Wireless Adapter in Core Options and reload the game.
 <ul><li><strong>Wired:</strong> simulates the GBA Link Cable</li>
 <li><strong>Wireless:</strong> simulates the GBA Wireless Adapter, not Wi-Fi</li></ul></li>
 <li>If the two sides are set differently, the connection will not work</li>
@@ -430,8 +430,8 @@
 <section class="block wrap" id="testing">
 <div class="sec-head"><h2>Why you can trade with confidence</h2><p>What players care about is simple: the traded Pokémon arrives, and the save stays intact.</p></div>
 <div class="classics">
-<div class="test-row"><div class="test-num">1</div><div><h3>The save must stay intact after trading</h3><p>Connecting is not enough: after trading or battling, the game is closed normally and reopened; the Pokémon must still be there and the save must load. Backing up your save beforehand remains the safest approach.</p></div></div>
-<div class="test-row"><div class="test-num">2</div><div><h3>Untested combinations are not claimed as supported</h3><p>The verified pairings above have actually been run and passed. Anything not listed has not finished verification; Japanese versions, for example, are still experimental and are not presented as supported.</p></div></div>
+<div class="test-row"><div class="test-num">1</div><div><h3>Checking that saves load after a trade</h3><p>Connecting is not enough: after trading or battling, the game is closed normally and reopened; the Pokémon must still be there and the save must load. Backing up your save beforehand remains the safest approach.</p></div></div>
+<div class="test-row"><div class="test-num">2</div><div><h3>Untested combinations are not claimed as supported</h3><p>The list above shows a selection of game combinations that passed testing. Japanese versions are still experimental and are not yet listed as supported.</p></div></div>
 <div class="test-row"><div class="test-num">3</div><div><h3>Behind the scenes: a matrix, checked cell by cell</h3><p>Version pairings, delay conditions, and actions (trading, battling, leaving, reopening and loading the save) form a matrix; each cell is one scenario, verified before it is claimed publicly. Before a new release, representative combinations are run again to check that working paths still work.</p></div></div>
 </div>
 </section>
