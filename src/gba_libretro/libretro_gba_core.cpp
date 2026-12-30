@@ -858,8 +858,17 @@ constexpr bool emeraldProbeProgressHost(uint64_t id, bool allowUnverified) {
         (allowUnverified && id == EMERALD_JP);
 }
 
+constexpr bool isJapaneseRubySapphire(uint64_t id) {
+    return id == RUBY_JP || id == SAPPHIRE_JP;
+}
+
 constexpr bool compatibleCartridges(LinkDevice device, uint64_t local, uint64_t peer,
                                     bool allowUnverified = false) {
+    // Permanent incompatibility first: Japanese Ruby/Sapphire have no
+    // Wireless Adapter support, even against an identical cartridge.
+    if (device == LinkDevice::WirelessAdapter &&
+        (isJapaneseRubySapphire(local) || isJapaneseRubySapphire(peer)))
+        return false;
     if (local == peer) return true;
     if (device == LinkDevice::WirelessAdapter) {
         if (isEnglishRfuRom(local) && isEnglishRfuRom(peer)) return true;
@@ -873,6 +882,32 @@ constexpr bool compatibleCartridges(LinkDevice device, uint64_t local, uint64_t 
     if (isGen3CableRom(local) && isGen3CableRom(peer)) return true;
     return allowUnverified && isJapaneseGen3Rom(local) &&
         isJapaneseGen3Rom(peer);
+}
+
+// Actionable rejection reason for an incompatible pair. Permanent
+// incompatibilities take priority; the unverified opt-in is only
+// recommended when enabling it can actually resolve the rejection.
+constexpr const char *cartridgeCompatibilityError(LinkDevice device,
+                                                  uint64_t local,
+                                                  uint64_t peer,
+                                                  bool allowUnverified) {
+    if (device == LinkDevice::WirelessAdapter &&
+        (isJapaneseRubySapphire(local) || isJapaneseRubySapphire(peer)))
+        return "Japanese Ruby/Sapphire do not support the Wireless "
+               "Adapter. Use Link Cable.";
+    const bool japaneseEnglish =
+        (isJapaneseGen3Rom(local) && isGen3CableRom(peer)) ||
+        (isGen3CableRom(local) && isJapaneseGen3Rom(peer));
+    if (japaneseEnglish)
+        return "Japanese and English cartridges cannot link with each other.";
+    if (!allowUnverified && isJapaneseGen3Rom(local) &&
+        isJapaneseGen3Rom(peer) &&
+        compatibleCartridges(device, local, peer, true))
+        return "GBA Netplay Japanese cartridge pairing is unverified; enable "
+               "'Allow unverified cartridges' in Core Options on both peers "
+               "and reload the game to attempt it at your own save risk";
+    return "Unsupported cartridge compatibility: GBA Netplay requires "
+           "identical ROMs or a supported cartridge pair";
 }
 
 // Each peer owns its own RTC. Kanto cartridges have none, unlike Hoenn.
@@ -975,6 +1010,18 @@ static_assert(compatibleCartridges(LinkDevice::WirelessAdapter, FIRERED_JP, EMER
 static_assert(!compatibleCartridges(LinkDevice::WirelessAdapter, RUBY_JP, EMERALD_JP, true));
 static_assert(!compatibleCartridges(LinkDevice::WirelessAdapter, FIRERED_JP, POKEMON_EMERALD_US_ROM_FINGERPRINT, true));
 static_assert(!compatibleCartridges(LinkDevice::LinkCable, RUBY_JP, 0, true));
+// Japanese Emerald Wireless predates the opt-in: canonical profile identity
+// matches regardless of whole-ROM fingerprint, option off included.
+static_assert(compatibleCartridges(LinkDevice::WirelessAdapter, EMERALD_JP, EMERALD_JP));
+static_assert(!compatibleCartridges(LinkDevice::WirelessAdapter, EMERALD_JP, FIRERED_JP));
+static_assert(!compatibleCartridges(LinkDevice::WirelessAdapter, EMERALD_JP, LEAFGREEN_JP));
+static_assert(compatibleCartridges(LinkDevice::WirelessAdapter, EMERALD_JP, FIRERED_JP, true));
+static_assert(compatibleCartridges(LinkDevice::WirelessAdapter, EMERALD_JP, LEAFGREEN_JP, true));
+static_assert(!compatibleCartridges(LinkDevice::WirelessAdapter, EMERALD_JP, POKEMON_EMERALD_US_ROM_FINGERPRINT));
+static_assert(!compatibleCartridges(LinkDevice::WirelessAdapter, EMERALD_JP, POKEMON_EMERALD_US_ROM_FINGERPRINT, true));
+static_assert(!compatibleCartridges(LinkDevice::WirelessAdapter, RUBY_JP, RUBY_JP));
+static_assert(!compatibleCartridges(LinkDevice::WirelessAdapter, RUBY_JP, RUBY_JP, true));
+static_assert(!compatibleCartridges(LinkDevice::WirelessAdapter, EMERALD_JP, SAPPHIRE_JP, true));
 static_assert(expectedRtcSize(FIRERED_JP) == std::optional<size_t>{0});
 static_assert(expectedRtcSize(EMERALD_JP) ==
               std::optional<size_t>{LOTUSGBA::GbaCartridgeRtc::STORAGE_SIZE});
@@ -995,21 +1042,9 @@ void receiveStartup(const uint8_t *data, size_t size) {
         throw std::runtime_error("Invalid GBA Netplay startup");
     const auto local = cartridgeIdentity();
     const auto peer = readInteger(data, 8);
-    if (!compatibleCartridges(loadedLinkDevice, local, peer, loadedAllowUnverified)) {
-        if (loadedLinkDevice == LinkDevice::WirelessAdapter &&
-            (local == RUBY_JP || local == SAPPHIRE_JP ||
-             peer == RUBY_JP || peer == SAPPHIRE_JP))
-            throw std::runtime_error(
-                "Japanese Ruby/Sapphire have no Wireless Adapter support in "
-                "the original games; use Link Cable");
-        if (!loadedAllowUnverified &&
-            (isJapaneseGen3Rom(local) || isJapaneseGen3Rom(peer)))
-            throw std::runtime_error(
-                "GBA Netplay Japanese cartridge pairing is unverified; enable "
-                "'Allow unverified cartridges' in Core Options on both peers "
-                "and reload the game to attempt it at your own save risk");
-        throw std::runtime_error("GBA Netplay requires identical ROMs or a supported cartridge pair");
-    }
+    if (!compatibleCartridges(loadedLinkDevice, local, peer, loadedAllowUnverified))
+        throw std::runtime_error(cartridgeCompatibilityError(
+            loadedLinkDevice, local, peer, loadedAllowUnverified));
     if (loadedAllowUnverified &&
         (isJapaneseGen3Rom(local) || isJapaneseGen3Rom(peer))) {
         char message[224];
@@ -1263,17 +1298,22 @@ void startRemoteEmulation() {
     const bool cableAllowed = englishEmerald || isEnglishRubySapphire(id) ||
         isKantoRom(id) || (loadedAllowUnverified && japanese);
     if ((cable && !cableAllowed) || (!cable && !hasPokemonRfuProfile())) {
-        if (japanese && !loadedAllowUnverified)
+        // Permanent incompatibility first: the opt-in cannot give
+        // Japanese Ruby/Sapphire Wireless Adapter support.
+        if (!cable && isJapaneseRubySapphire(id))
+            failNetplay("Japanese Ruby/Sapphire do not support the "
+                        "Wireless Adapter. Use Link Cable.");
+        else if (japanese && !loadedAllowUnverified)
             failNetplay("Japanese cartridge link play is unverified; enable "
                         "'Allow unverified cartridges' in Core Options on "
                         "both peers and reload the game to attempt it at "
                         "your own save risk");
-        else if (!cable && (id == RUBY_JP || id == SAPPHIRE_JP))
-            failNetplay("Japanese Ruby/Sapphire have no Wireless Adapter "
-                        "support in the original games; use Link Cable");
         else
-            failNetplay(cable ? "Unsupported Pokemon Link Cable cartridge"
-                             : "Wireless Adapter requires a supported Pokemon RFU profile");
+            failNetplay(cable ? "Unsupported cartridge compatibility: "
+                                "unsupported Pokemon Link Cable cartridge"
+                             : "Unsupported cartridge compatibility: "
+                               "Wireless Adapter requires a supported "
+                               "Pokemon RFU profile");
         return;
     }
     if (japanese && loadedAllowUnverified) {

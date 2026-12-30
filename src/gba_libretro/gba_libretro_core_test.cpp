@@ -2380,7 +2380,7 @@ void runFrlgRev1CableCheck() {
         netpacket->receive(startup.data(), startup.size(), 1); retro_run();
         assert(std::any_of(logMessages.begin(), logMessages.end(), [validHeader](const auto &s) {
             return s.find(validHeader ? "buffered Pokemon cable (English FireRed/LeafGreen)"
-                                      : "Unsupported Pokemon Link Cable cartridge") != std::string::npos;
+                                      : "Unsupported cartridge compatibility") != std::string::npos;
         }));
         netpacket->stop(); retro_unload_game();
     }
@@ -2458,6 +2458,13 @@ void runJapaneseUnverifiedCheck() {
     assert(cartridgeIdentity(makeJapaneseHeaderRom("BPRJ", 0)) == FIRERED_JP);
     assert(cartridgeIdentity(makeJapaneseHeaderRom("BPRJ", 1)) == FIRERED_JP);
     assert(cartridgeIdentity(makeJapaneseHeaderRom("BPGJ", 0)) == LEAFGREEN_JP);
+    // Canonical identity is intentional: differing whole-ROM fingerprints
+    // of recognized Japanese Emerald cartridges share one profile.
+    auto emeraldVariant = makeJapaneseHeaderRom("BPEJ", 0);
+    emeraldVariant[0x2000] = 0x5A;
+    assert(romFingerprint(emeraldVariant) !=
+           romFingerprint(makeJapaneseHeaderRom("BPEJ", 0)));
+    assert(cartridgeIdentity(emeraldVariant) == EMERALD_JP);
     auto badHeader = makeJapaneseHeaderRom("BPRJ", 0);
     badHeader[0xBD] ^= 0xFF;
     assert(cartridgeIdentity(badHeader) != FIRERED_JP);
@@ -2491,6 +2498,42 @@ void runJapaneseUnverifiedCheck() {
                            "Wireless Adapter", "Disabled", EMERALD_JP,
                            flashSave, 24);
     assert(logContains("independent-clock Emerald RFU link"));
+    // Different fingerprint, same canonical profile: still allowed off.
+    runJapaneseStartupCase(emeraldVariant, "Wireless Adapter", "Disabled",
+                           EMERALD_JP, flashSave, 24);
+    assert(logContains("independent-clock Emerald RFU link"));
+    // Japanese Emerald <-> FireRed/LeafGreen Wireless: off rejected with
+    // opt-in guidance, on (both peers) allowed.
+    for (uint64_t peer : {FIRERED_JP, LEAFGREEN_JP}) {
+        runJapaneseStartupCase(makeJapaneseHeaderRom("BPEJ", 0),
+                               "Wireless Adapter", "Disabled", peer,
+                               flashSave, 0);
+        assert(logContains("enable 'Allow unverified cartridges'"));
+        assert(logContains("on both peers and reload the game"));
+        assert(!logContains("RFU link"));
+        runJapaneseStartupCase(makeJapaneseHeaderRom("BPEJ", 0),
+                               "Wireless Adapter", "Enabled", peer,
+                               flashSave, 0);
+        assert(logContains("independent-clock Emerald RFU link"));
+    }
+    // Asymmetric opt-in: the enabled side accepts, the disabled peer side
+    // (modeled as local) rejects with guidance to enable on both peers.
+    runJapaneseStartupCase(makeJapaneseHeaderRom("BPRJ", 0),
+                           "Wireless Adapter", "Disabled", EMERALD_JP,
+                           flashSave, 24);
+    assert(logContains("enable 'Allow unverified cartridges'"));
+    assert(!logContains("RFU link"));
+    // Japanese <-> English is permanent: same message on or off, and the
+    // opt-in is never recommended for it.
+    for (const char *option : {"Disabled", "Enabled"}) {
+        runJapaneseStartupCase(makeJapaneseHeaderRom("BPEJ", 0),
+                               "Wireless Adapter", option,
+                               0xf2380811e03f0662ull, flashSave, 24);
+        assert(logContains("Japanese and English cartridges cannot link "
+                           "with each other."));
+        assert(!logContains("enable 'Allow unverified cartridges'"));
+        assert(!logContains("RFU link"));
+    }
 
     // Switch on: Japanese Cable and FireRed/LeafGreen RFU allowed and
     // logged as unverified.
@@ -2520,19 +2563,50 @@ void runJapaneseUnverifiedCheck() {
                        "Japanese FireRed (BPRJ) revision 1"));
     assert(logContains("FireRed/LeafGreen RFU link"));
 
-    // Switch on still blocks Ruby wireless, Japanese<->English and unknown.
-    runJapaneseStartupCase(makeJapaneseHeaderRom("AXVJ", 0),
-                           "Wireless Adapter", "Enabled", EMERALD_JP,
-                           flashSave, 24);
-    assert(logContains("no Wireless Adapter support in the original games"));
-    assert(!logContains("RFU link"));
-    runJapaneseStartupCase(makeJapaneseHeaderRom("AXVJ", 0), "Link Cable",
-                           "Enabled", 0xf2380811e03f0662ull, flashSave, 24);
-    assert(logContains("requires identical ROMs or a supported cartridge pair"));
-    assert(!logContains("buffered Pokemon cable"));
+    // Japanese Ruby/Sapphire Wireless is permanent, on or off (including
+    // identical cartridges), and never recommends the opt-in.
+    for (const char *option : {"Disabled", "Enabled"}) {
+        runJapaneseStartupCase(makeJapaneseHeaderRom("AXVJ", 0),
+                               "Wireless Adapter", option, RUBY_JP,
+                               flashSave, 24);
+        assert(logContains("Japanese Ruby/Sapphire do not support the "
+                           "Wireless Adapter. Use Link Cable."));
+        assert(!logContains("enable 'Allow unverified cartridges'"));
+        assert(!logContains("RFU link"));
+        runJapaneseStartupCase(makeJapaneseHeaderRom("BPEJ", 0),
+                               "Wireless Adapter", option, SAPPHIRE_JP,
+                               flashSave, 24);
+        assert(logContains("Japanese Ruby/Sapphire do not support the "
+                           "Wireless Adapter. Use Link Cable."));
+        assert(!logContains("enable 'Allow unverified cartridges'"));
+        assert(!logContains("RFU link"));
+    }
+    // Japanese<->English Cable: permanent message, no opt-in advice,
+    // whichever side has the option on.
+    for (const char *option : {"Disabled", "Enabled"}) {
+        runJapaneseStartupCase(makeJapaneseHeaderRom("AXVJ", 0), "Link Cable",
+                               option, 0xf2380811e03f0662ull, flashSave, 24);
+        assert(logContains("Japanese and English cartridges cannot link "
+                           "with each other."));
+        assert(!logContains("enable 'Allow unverified cartridges'"));
+        assert(!logContains("buffered Pokemon cable"));
+    }
+    // Unknown/unsupported: reported as such, no ineffective opt-in advice,
+    // including asymmetric settings against a Japanese peer.
     runJapaneseStartupCase(makeJapaneseHeaderRom("XXXX", 0), "Link Cable",
                            "Enabled", RUBY_JP, flashSave, 24);
-    assert(logContains("requires identical ROMs or a supported cartridge pair"));
+    assert(logContains("Unsupported cartridge compatibility"));
+    assert(!logContains("enable 'Allow unverified cartridges'"));
+    assert(!logContains("buffered Pokemon cable"));
+    runJapaneseStartupCase(makeJapaneseHeaderRom("AXVJ", 0), "Link Cable",
+                           "Enabled", 0x0123456789abcdefull, flashSave, 24);
+    assert(logContains("Unsupported cartridge compatibility"));
+    assert(!logContains("enable 'Allow unverified cartridges'"));
+    assert(!logContains("buffered Pokemon cable"));
+    runJapaneseStartupCase(makeJapaneseHeaderRom("AXVJ", 0), "Link Cable",
+                           "Disabled", 0x0123456789abcdefull, flashSave, 24);
+    assert(logContains("Unsupported cartridge compatibility"));
+    assert(!logContains("enable 'Allow unverified cartridges'"));
     assert(!logContains("buffered Pokemon cable"));
 
     // RTC / peer save-size mismatches log and continue, never block.
