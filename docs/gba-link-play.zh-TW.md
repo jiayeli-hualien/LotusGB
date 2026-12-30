@@ -13,6 +13,18 @@
 
 交換時不會傳送整份存檔，雙方各自更新存檔。
 
+交換前雙方請把 **Settings → Saving → SaveRAM Autosave Interval** 設為
+**10 秒**。否則 RetroArch 會把電池存檔留在記憶體裡，只在正常關閉時才寫入
+`.srm` 檔。注意 RetroArch 在 Netplay 連線期間會暫停 SRAM autosave，正常
+斷線後才恢復，所以交換後請在遊戲內存檔、正常斷線，並正常關閉遊戲內容後
+再關閉 app；存檔寫入磁碟前當機或滑掉 app，可能遺失剛交換到的寶可夢。
+10 秒 interval 不會保護 Netplay 連線進行中的存檔，只在 autosave 啟用時
+（單機、本地連線、正常斷線後）有幫助。
+若只想讓這個設定套用到 LotusGBA，可在載入遊戲後改好 interval，再用
+**Quick Menu → Overrides → Save Core Overrides** 存成 core override
+（或在 `config/LotusGBA/LotusGBA.cfg` 加上 `autosave_interval = "10"`），
+之後重新載入遊戲內容。
+
 ## 原房重連（Link Cable 和 Wireless Adapter）
 
 **core-v0.1.12 尚未包含原房重連修正。** 使用此版本時，若客端斷線，請主機關閉房間後重新開房。
@@ -20,6 +32,8 @@
 雙方使用包含 [PR #29](https://github.com/jiayeli-hualien/LotusGB/pull/29) 修正的開發版時，客端可重新加入仍開著的原房間。**重新加入會讓雙方遊戲重新啟動，未存檔的進度會遺失。** 請各自讀取存檔，重新開始交換或對戰。
 
 ## 無線通訊（Wireless Adapter）
+
+如果使用 Link Cable 建立連線時反覆斷線，且雙方遊戲都支援無線通訊，可以改用 **Wireless Adapter**。雙方都要切換裝置並重新載入遊戲，再建立新連線。
 
 雙方在 **快速選單 → 核心選項 → Link device** 選 **Wireless Adapter Only**（部分前端顯示 **Wireless Adapter**），關閉並重新載入遊戲。回到 Cable Club 前請雙方切回 **Link Cable** 並重新載入。
 
@@ -65,7 +79,7 @@ Mac 本機雙程序測試使用 core-v0.1.12 原始碼編譯的核心。火紅�
 
 自動測試在同一台電腦上以兩個獨立程序執行，無法據此判斷 LAN 或中繼連線的穩定性。跨遊戲配對尚未確認中繼連線結果。
 
-日文版綠寶石可辨識無線設定檔，尚未驗證無線遊玩，連接線支援仍待開發。
+日文版第三世代遊戲屬於 **Unverified（未驗證）**：不在上表中，目前沒有任何日文版配對是已驗證組合。實驗性核心選項 **Allow unverified cartridges**（預設 **Disabled**）可讓已辨識的日文版紅寶石、藍寶石、綠寶石、火紅、葉綠彼此嘗試連線——全部可用 Link Cable，Wireless Adapter 僅限綠寶石、火紅、葉綠（原作紅寶石、藍寶石不支援無線）。雙方都必須啟用此選項並重新載入遊戲後再連線。日文版不能與英文版連線。這不是支援宣稱：請先備份存檔，風險自負。
 
 回報問題時請附核心與 RetroArch 版本、裝置、LAN 或中繼、卡住的步驟及雙端日誌。請勿附上 ROM 或存檔。
 

@@ -13,6 +13,8 @@ output and sends it in bulk:
 1. **A clone runs ahead.** A temporary local copy of the machine, built
    from a snapshot with private copies of SRAM and RTC storage, runs the
    exchange locally and produces the bytes the game is about to send.
+   The clone and snapshot validator share the original cartridge's immutable
+   ROM image and SHA-256 identity. Mapper registers remain private to each machine.
 2. **The bulk goes in one packet.** Once both sides agree the prediction
    is trustworthy, the agreed span is sent as a single block instead of
    hundreds of round trips.
@@ -28,7 +30,7 @@ output and sends it in bulk:
 
 ## 2. When it activates
 
-- Both peers need `LotusGB-serial-stream-v5`. The core and its tests
+- Both peers need `LotusGB-serial-stream-v6`. The core and its tests
   share `LOTUSGB_NETPACKET_PROTOCOL_VERSION` in
   [`netpacket_protocol.hpp`](../src/libretro/include/netpacket_protocol.hpp).
   Earlier protocols do not negotiate the same block boundaries.
@@ -149,8 +151,10 @@ rejects 0xFE no-data sentinels in the canonical payload.
    payload prefix is compared against the validated clone. At least 12
    previously matched bytes and a matching current byte are required; a
    missing prediction or mismatch advertises zero.
-3. Bytes 13 and 14 of each 15-byte clock packet carry a big-endian offer
-   for bytes **after** that transfer. Once the ordinary pair completes,
+3. Bytes 13 and 14 of each 19-byte clock packet carry a big-endian offer
+   for bytes **after** that transfer; bytes 15-18 of a clock reply carry
+   the sequence of the request it answers, so a delayed reply to a
+   withdrawn probe cannot complete a later transfer. Once the ordinary pair completes,
    both peers take the smaller offer. Zero keeps the normal byte stream
    running.
 4. Each peer sends exactly the agreed number of predicted bytes starting

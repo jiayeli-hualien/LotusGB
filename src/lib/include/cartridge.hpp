@@ -50,11 +50,18 @@ private:
     friend class GameBoySystem;
     friend struct Test::CartridgeTestAccess;
 
-    Cartridge(std::vector<uint8_t> rom,
+    // Keep the bytes and their identity together. Only immutable cartridge
+    // data is shared across snapshot clones and validation machines.
+    struct RomImage {
+        explicit RomImage(std::vector<uint8_t> data);
+        std::vector<uint8_t> bytes;
+        std::array<uint8_t, 32> hash;
+    };
+
+    Cartridge(std::shared_ptr<const RomImage> image,
               std::shared_ptr<std::vector<uint8_t>> saveRam,
               std::shared_ptr<std::vector<uint8_t>> saveRtc,
-              RtcNowFunction rtcNow,
-              const std::array<uint8_t, 32> *knownRomHash);
+              RtcNowFunction rtcNow);
 
     enum class Mapper {
         RomOnly,
@@ -101,9 +108,7 @@ private:
     void setRumbleCallback(std::function<void(bool)> callback);
     void notifyRumbleState();
 
-    std::vector<uint8_t> rom;
-    // ROM content is immutable; save states reuse this identity per snapshot.
-    std::array<uint8_t, 32> romHash{};
+    std::shared_ptr<const RomImage> romImage;
     std::shared_ptr<std::vector<uint8_t>> externalRam;
     std::shared_ptr<std::vector<uint8_t>> rtcStorage;
     RtcNowFunction rtcNow;

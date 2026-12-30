@@ -172,13 +172,13 @@ SUB_FUNC_IMPL(MemWriteIndirectA16) {
 SUB_FUNC_IMPL(MemWriteSPA16LSB) {
     pInstState->memMode = MEM_MODE_WRITE;
     pInstState->memAddr = pInstState->a16Addr;
-    pInstState->memValue = (pReg->getRefSP()) & 0xFF;
+    pInstState->memValue = static_cast<uint8_t>(pReg->getRefSP() & 0xFF);
 }
 
 SUB_FUNC_IMPL(MemWriteSPA16MSB) {
     pInstState->memMode = MEM_MODE_WRITE;
     pInstState->memAddr = pInstState->a16Addr + 1;
-    pInstState->memValue = (pReg->getRefSP()>>8) & 0xFF;
+    pInstState->memValue = static_cast<uint8_t>((pReg->getRefSP() >> 8) & 0xFF);
 }
 
 SUB_FUNC_IMPL(WriteHighC) {
@@ -207,13 +207,13 @@ SUB_FUNC_IMPL(PUSH_A16_MSB) {
     // The high-byte write shares its M-cycle with the second IDU decrement.
     pInstState->iduActive = true; pInstState->iduAddress = pReg->getRefSP();
     --pReg->getRefSP();
-    pInstState->memValue = (pInstState->a16Addr>>8)&0xFF;
+    pInstState->memValue = static_cast<uint8_t>((pInstState->a16Addr >> 8) & 0xFF);
 }
 
 SUB_FUNC_IMPL(PUSH_A16_LSB) {
     pInstState->memMode = MEM_MODE_WRITE;
     pInstState->memAddr = pReg->getRefSP();
-    pInstState->memValue = (pInstState->a16Addr)&0xFF;
+    pInstState->memValue = static_cast<uint8_t>(pInstState->a16Addr & 0xFF);
 }
 
 SUB_FUNC_IMPL(POP_LD_A16_LSB) {
@@ -523,7 +523,8 @@ SUB_FUNC_IMPL(CondLD_PC_MEM16) {
 }
 
 SUB_FUNC_IMPL(JR) {
-    pReg->getRefPC() += (int8_t)(pInstState->memValue);
+    pReg->getRefPC() = static_cast<uint16_t>(pReg->getRefPC() +
+                                             static_cast<int8_t>(pInstState->memValue));
     pInstState->memMode = MEM_MODE_SLEEP;
 }
 
@@ -531,7 +532,8 @@ SUB_FUNC_IMPL(CondJR) {
     GB_Flag flag;
     pReg->getFlag(flag);
     if (_jpConditionTrue(pInstState->opcode, flag)) {
-        pReg->getRefPC() += (int8_t)(pInstState->memValue);
+        pReg->getRefPC() = static_cast<uint16_t>(pReg->getRefPC() +
+                                                 static_cast<int8_t>(pInstState->memValue));
         pInstState->memMode = MEM_MODE_SLEEP;
     }
 }

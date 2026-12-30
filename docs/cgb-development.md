@@ -213,7 +213,7 @@ collisions. No snapshot fields or format versions change.
 
 The CGB uses VBK to select the source bank for OAM DMA from `$8000–$9FFF`,
 and SVBK for sources from `$D000–$DFFF`, as documented in section 2.4.10 of
-the [Game Boy Programming Manual](https://files.nekoblog.org/uploads/pdf/39999184-GameBoy-Programming-Manual.pdf).
+the *Game Boy Programming Manual* (Nintendo).
 `cgb_hardware_test` now starts DMA from both ranges with the alternate bank
 filled with distinct decoy bytes, then checks all 160 OAM bytes came from the
 selected bank. A ROM-bus fixture also copies all 160 bytes from `$4000–$409F`,
@@ -225,7 +225,7 @@ revisions are not covered.
 
 ## CGB VRAM DMA banked sources (2026-11-03)
 
-The [Game Boy Programming Manual](https://files.nekoblog.org/uploads/pdf/39999184-GameBoy-Programming-Manual.pdf)
+The *Game Boy Programming Manual* (Nintendo)
 specifies that VRAM DMA reads `$D000–$DFFF` from the SVBK-selected WRAM bank
 and writes `$8000–$9FFF` to the VBK-selected VRAM bank. `cgb_hardware_test`
 fills WRAM bank 1 with decoy bytes, selects bank 3, and checks both a GDMA
@@ -235,7 +235,7 @@ transfer is not covered.
 
 ## CGB VRAM DMA rate at double speed (2026-11-03)
 
-The [Game Boy Programming Manual](https://files.nekoblog.org/uploads/pdf/39999184-GameBoy-Programming-Manual.pdf)
+The *Game Boy Programming Manual* (Nintendo)
 specifies that CGB VRAM DMA transfers at a fixed rate in normal and double CPU
 speed. A 16-byte block therefore consumes 32 base-clock T-cycles at either
 speed, while CPU blocking spans eight M-cycles at normal speed or sixteen at

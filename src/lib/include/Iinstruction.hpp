@@ -5,7 +5,6 @@
 #include <string>
 #include <vector>
 #include <functional>
-#include "instSubFuncMacro.hpp"
 #include "gb_reg.hpp"
 
 namespace LOTUSGB {
@@ -34,7 +33,6 @@ enum CLOCK_ACTION {
     CLOCK_ACTION_LOCKUP,
 };
 
-static constexpr size_t MAX_INST_LEN = 4; // in bytes, acutaly 3 but align 4
 struct InstState {
     uint8_t opcode = 0;
 
@@ -59,25 +57,18 @@ struct InstState {
     uint16_t iduAddress = 0;
 };
 
-InstState* createInitState();
-void destoryInitState(InstState* pInstState);
-void clearInitState(InstState* pInstState);
-
 using SUB_FUNC_OP_RET = void;
 
-#define INST_USE_FUNC_OBJ 1 // Use func obj or func ptr for FUNC_TYPE
+#define SUB_FUNC_PARAMS InstState *pInstState, Reg *pReg
+#define SUB_FUNC_ARGS pInstState, pReg
 
 class IInstruction {
 // Stateless interface/object, state from InstructState
 // Child class can hold read-only data/function pointer
 public:
     virtual ~IInstruction() = default;
-#if INST_USE_FUNC_OBJ
     using FUNC_TYPE =
         std::function<SUB_FUNC_OP_RET(SUB_FUNC_PARAMS)>;
-#else // INST_USE_FUNC_OBJ
-    using FUNC_TYPE = SUB_FUNC_OP_RET(*)(SUB_FUNC_PARAMS);
-#endif // INST_USE_FUNC_OBJ
     virtual bool stepOneMemCycle(SUB_FUNC_PARAMS) = 0;
 };
 

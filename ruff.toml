@@ -1,0 +1,7 @@
+# Use Python 3.9 as the lint baseline to avoid requiring zip(strict=...).
+target-version = "py39"
+
+[lint]
+select = ["E4", "E7", "E9", "F", "B"]
+# Allow compact statements and lambdas in existing scripts.
+ignore = ["E701", "E702", "E731"]

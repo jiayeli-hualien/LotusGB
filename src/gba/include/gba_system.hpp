@@ -2,6 +2,7 @@
 #define LOTUSGBA_GBA_SYSTEM_HPP
 
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
@@ -28,6 +29,29 @@ constexpr uint64_t LEAFGREEN_US_REV0 = 0x952bcbce7525b2e7ull;
 constexpr bool isKantoRom(uint64_t id) {
     return id == FIRERED_US_REV0 || id == LEAFGREEN_US_REV0 ||
         id == FIRERED_US_REV1 || id == LEAFGREEN_US_REV1;
+}
+
+// Canonical header identities for Japanese Gen 3 cartridges (game codes
+// AXVJ/AXPJ/BPEJ/BPRJ/BPGJ). These are profile identities, not whole-ROM
+// fingerprints: every revision of a title maps to the same profile, and
+// entering a profile does not by itself claim verified support.
+constexpr uint64_t RUBY_JP = 0x4a50525542590001ull;
+constexpr uint64_t SAPPHIRE_JP = 0x4a50534150500002ull;
+constexpr uint64_t EMERALD_JP = 0x4a50454d45000003ull;
+constexpr uint64_t FIRERED_JP = 0x4a50465245000004ull;
+constexpr uint64_t LEAFGREEN_JP = 0x4a504c4700000005ull;
+constexpr bool isJapaneseHoennRom(uint64_t id) {
+    return id == RUBY_JP || id == SAPPHIRE_JP || id == EMERALD_JP;
+}
+constexpr bool isJapaneseKantoRom(uint64_t id) {
+    return id == FIRERED_JP || id == LEAFGREEN_JP;
+}
+constexpr bool isJapaneseGen3Rom(uint64_t id) {
+    return isJapaneseHoennRom(id) || isJapaneseKantoRom(id);
+}
+// Ruby/Sapphire have no Wireless Adapter support in the original games.
+constexpr bool isJapaneseRfuRom(uint64_t id) {
+    return id == EMERALD_JP || isJapaneseKantoRom(id);
 }
 
 uint64_t romFingerprint(const std::vector<uint8_t>& rom);
@@ -66,6 +90,13 @@ public:
 
     void reset();
     FrameResult runFrame();
+    // Host timing only. Guest cycles never depend on this clock.
+    struct RemoteWaitClock {
+        using Clock = std::chrono::steady_clock;
+        std::function<Clock::time_point()> now;
+        std::function<void(Clock::duration)> sleepFor;
+    };
+    FrameResult runFrameWithRemoteWaitClock(const RemoteWaitClock &clock);
     // The calling system is the parent and schedules both CPUs.
     void connectLinkChild(GbaSystem &child);
     void disconnectLink();
@@ -124,6 +155,7 @@ public:
                                         MultiplayerWordPredictor predictWord = {},
                                         MultiplayerDataBlockSender sendDataBlock = {});
     void setRemoteMultiplayerBufferedProtocol(bool enabled);
+    void setEmeraldProbeProgress(bool enabled) { emeraldProbeProgress_ = enabled; }
     bool remoteMultiplayerBufferedProtocolActive() const {
         return remoteBufferedProtocolActive_;
     }
@@ -175,6 +207,7 @@ public:
         uint32_t sequence, uint8_t payloadBytes,
         const std::vector<uint32_t> &frameWords);
     void receiveRemoteRfuDisconnect();
+    void queueRemoteRfuDisconnect(size_t deferred);
     void disconnectRemoteRfuLink();
     void disconnectRemoteMultiplayerLink();
     FrameResult runLinkedFrame();
@@ -215,11 +248,19 @@ public:
     bool hasBios() const override { return !bios_.empty(); }
     uint64_t emulatedCycles() const { return emulatedCycles_; }
     bool hasPokemonRfuProfile() const {
-        return rfuAdapterEnabled_ && (kantoRfu_ || (rom_.size() > 0xAF && rom_[0xAC] == 'B' &&
+        return rfuAdapterEnabled_ && (kantoRfu_ ||
+            (allowUnverifiedCartridges_ && japaneseRfu_) ||
+            (rom_.size() > 0xAF && rom_[0xAC] == 'B' &&
             rom_[0xAD] == 'P' && rom_[0xAE] == 'E' &&
             (rom_[0xAF] == 'J' || rom_[0xAF] == 'E')));
     }
     void setRfuAdapterEnabled(bool enabled) { rfuAdapterEnabled_ = enabled; }
+    // Opt-in for unverified cartridge profiles (default off). Permission to
+    // link does not enable game-specific optimizations keyed to verified
+    // ROM fingerprints.
+    void setAllowUnverifiedCartridges(bool enabled) {
+        allowUnverifiedCartridges_ = enabled;
+    }
     void beginCpuStep() override;
     uint32_t endCpuStep(uint32_t baseCycles) override;
 
@@ -325,6 +366,8 @@ private:
     bool multiplayerReady() const;
     bool multiplayerChild() const;
     void writeSerialControl(uint32_t address, uint16_t value);
+    uint32_t clockRfuAdapter(uint32_t guestWord);
+    void finishRfuEvent(bool simultaneous);
     void tickNormalSerial(uint32_t cycles);
     void answerEmeraldRfuRequest(
         const GbaRfuRequestDecoder::Request &request);
@@ -472,6 +515,8 @@ private:
     uint8_t remoteStreamWordIndex_ = 0;
     uint8_t remoteChildPulseIndex_ = 0;
     uint8_t remoteBufferedBaudIndex_ = 3;
+    bool emeraldProbeProgress_ = false;
+    uint64_t remoteProbeStartCycle_ = 0;
     bool remoteBufferedProtocolRequested_ = false;
     bool remoteBufferedProtocolActive_ = false;
     bool remoteBufferedSwitchAfterTransfer_ = false;
@@ -507,6 +552,8 @@ private:
     std::function<void(const std::string &)> rfuDiagnosticLogger_;
     bool rfuDetailedDiagnostics_ = false;
     bool kantoRfu_ = false;
+    bool japaneseRfu_ = false;
+    bool allowUnverifiedCartridges_ = false;
     bool rfuAdapterEnabled_ = true;
     std::function<void()> rfuNetworkPump_;
     uint32_t rfuTransferCount_ = 0;
@@ -515,16 +562,23 @@ private:
     std::deque<std::string> rfuRecentGuestContexts_;
     bool rfuLoginActive_ = false;
     bool rfuCommandSessionActive_ = false;
-    bool rfuMasterSwitchPending_ = false;
-    bool rfuAdapterClockMaster_ = false;
-    bool rfuAdapterAwaitingAck_ = false;
-    uint8_t rfuAdapterEventCommand_ = 0;
-    bool rfuDisconnectEventPending_ = false;
-    bool rfuDisconnectPayloadPending_ = false;
-    uint8_t rfuDisconnectEventSlotMask_ = 0;
-    uint8_t rfuDisconnectEventReason_ = 0;
+    enum class RfuPhase : uint8_t {
+        Guest, Handoff, Ready, DataBody, DataAck, DisconnectBody, DisconnectAck
+    };
+    struct RfuAdapter {
+        RfuPhase phase = RfuPhase::Guest;
+        uint32_t body = 0; // Immutable from header through ACK.
+
+        bool ownsClock() const { return phase != RfuPhase::Guest && phase != RfuPhase::Handoff; }
+        bool ready() const { return phase == RfuPhase::Ready; }
+        bool inFlight() const { return ownsClock() && !ready(); }
+        uint8_t command() const {
+            if (!inFlight()) return 0;
+            return phase == RfuPhase::DisconnectBody || phase == RfuPhase::DisconnectAck
+                ? 0x29 : 0x28;
+        }
+    } rfuAdapter_;
     std::array<uint32_t, 6> rfuBroadcastData_{};
-    uint32_t rfuSystemConfig_ = 0;
     bool rfuSearchingChildren_ = false;
     bool rfuSearchingParents_ = false;
     bool rfuSiLineHigh_ = false;
@@ -545,6 +599,12 @@ private:
     RfuDataAcceptedSender sendRfuDataAccepted_;
     RfuDisconnectSender sendRfuDisconnect_;
     GbaRfuDataChannel rfuDataChannel_;
+    void finishOrderedRfuDisconnect();
+    struct OrderedDisconnect {
+        size_t deferred;
+        unsigned idleFrames = 0;
+    };
+    std::optional<OrderedDisconnect> rfuClosing_;
     struct RemoteRfuData {
         uint32_t sequence = 0;
         uint8_t payloadBytes = 0;
@@ -558,13 +618,36 @@ private:
     bool rfuPendingTxClockChange_ = false;
     bool rfuParentAttemptPending_ = false;
     bool rfuParentReplyReady_ = false;
-    bool rfuDataAckPayloadPending_ = false;
-    uint8_t rfuDataAckMask_ = 0;
     uint32_t rfuPendingRadioEvents_ = 0;
     bool rfuPeerAdvertisementKnown_ = false;
-    bool rfuConnectionPending_ = false;
-    bool rfuConnected_ = false;
-    bool rfuIsParent_ = false;
+    class RfuLink {
+        // Crossed requests can establish a parent while our request is outstanding.
+        enum class State : uint8_t { Idle, Connecting, ParentConnecting, Parent, Child, PeerLost };
+        State state = State::Idle;
+
+    public:
+        bool parent() const { return state == State::Parent || state == State::ParentConnecting; }
+        bool connected() const { return parent() || state == State::Child; }
+        bool connecting() const { return state == State::Connecting || state == State::ParentConnecting; }
+        bool active() const { return connected() || connecting(); }
+        bool owesDisconnect() const { return state == State::PeerLost; }
+
+        void beginRequest() { state = State::Connecting; }
+        void losePeer(bool adapterReady) {
+            const bool notify = state == State::Child || (parent() && adapterReady);
+            state = notify ? State::PeerLost : State::Idle;
+        }
+        void acceptIncoming() { state = connecting() ? State::ParentConnecting : State::Parent; }
+        void finishRequest(bool accepted) {
+            if (accepted) state = State::Child;
+            else state = parent() ? State::Parent : State::Idle;
+        }
+        bool clearDisconnect() {
+            if (!owesDisconnect()) return false;
+            state = State::Idle;
+            return true;
+        }
+    } rfuLink_;
     bool remoteRfuEnabled_ = false;
     uint64_t rfuGuestFrameCount_ = 0;
     uint32_t linkedFrameCarry_ = 0;

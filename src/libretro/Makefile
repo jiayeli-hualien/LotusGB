@@ -1,5 +1,5 @@
 CXX ?= g++
-CPPFLAGS := -Wall -Wextra -std=c++17 -O3 -flto -fPIC -Iinclude -I../lib/include
+CPPFLAGS := -Wall -Wextra -Wconversion -std=c++17 -O3 -flto -fPIC -Iinclude -I../lib/include
 # UBSan+ASan spot check: make test-gb SANITIZE=1
 # Drop -O3/-flto so reports stay readable; -O1 below wins over earlier -O flags.
 SANITIZE ?= 0

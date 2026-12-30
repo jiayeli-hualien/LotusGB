@@ -67,7 +67,7 @@ GbaRfuDataChannel::ReceiveResult GbaRfuDataChannel::receive(
     if (sequence != expectedSequence_)
         return ReceiveResult::UnexpectedSequence;
     if (payloadBytes > 127 ||
-        frameWords.size() != (payloadBytes + 3) / 4 ||
+        frameWords.size() != static_cast<size_t>((payloadBytes + 3) / 4) ||
         frameWords.size() + 1 > GbaRfuRequestDecoder::MAX_PAYLOAD_WORDS)
         return ReceiveResult::PayloadTooLarge;
     if (!connected_) {

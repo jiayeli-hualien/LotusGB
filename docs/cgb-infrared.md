@@ -11,7 +11,7 @@ The [CGB register reference](https://gbdev.io/pandocs/CGB_Registers.html#ff56--r
 defines RP bit 0 as LED output, bits 7–6 as receive enable, and bit 1 as the
 read-only active-low sensor result. Bits 2–5 read high. With either receive
 enable bit clear, bit 1 reads high. After reception is enabled, the
-[Game Boy Programming Manual](https://thissideout.wordpress.com/wp-content/uploads/2014/02/gameboyprogrammingmanual.pdf)
+*Game Boy Programming Manual* (Nintendo)
 requires at least 50 ms before sampling. LotusGB counts 209,716 base T-cycles
 (the first whole clock at or after 50 ms); this remains 50 ms in CGB double
 speed. Disabling reception and enabling it again restarts the wait. Toggling

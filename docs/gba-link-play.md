@@ -20,6 +20,19 @@ players have the same device selected.
 
 Trades send the required Pokémon data. Each game updates its own save.
 
+Set **Settings → Saving → SaveRAM Autosave Interval** to **10 seconds** on
+both sides before trading. RetroArch otherwise keeps battery saves in memory
+and only writes the `.srm` file on a clean close. Note that RetroArch pauses
+SRAM autosave while Netplay is connected and resumes it after a normal
+disconnect, so after a trade, save in-game, disconnect normally, and close
+the content cleanly before closing the app; a crash or killed app before the
+save is flushed may cause the traded Pokémon to be lost. The 10-second
+interval does not protect saves during an active Netplay session; it only
+helps when autosave is enabled. To apply the interval only to
+LotusGBA, load content, set the interval, then use **Quick Menu → Overrides →
+Save Core Overrides** (or add `autosave_interval = "10"` to
+`config/LotusGBA/LotusGBA.cfg`), and reload the content afterwards.
+
 ## Rejoining with Link Cable or Wireless Adapter
 
 **core-v0.1.12 does not include the rejoin fix.** On that release, the host should close and reopen the room after a client disconnects.
@@ -27,6 +40,8 @@ Trades send the required Pokémon data. Each game updates its own save.
 When both players use a development build that includes [PR #29](https://github.com/jiayeli-hualien/LotusGB/pull/29), the client can rejoin while the host keeps the room open. **Rejoining restarts both games.** Unsaved progress is lost. Each player must load their own save and start the trade or battle again.
 
 ## Wireless Adapter
+
+If Link Cable repeatedly disconnects during setup, try **Wireless Adapter** when both games support it. Both players must switch devices and reload the game before starting a new session.
 
 Both players select **Quick Menu → Core Options → Link device → Wireless
 Adapter Only** (**Wireless Adapter** on some frontends), then close and reload
@@ -103,8 +118,16 @@ National Pokédex.
 The automated tests used two local processes. They do not establish LAN
 or relay reliability. Mixed pairs have no confirmed relay results.
 
-For Japanese Emerald, the core recognizes the wireless profile. Wireless
-gameplay remains unverified and Link Cable support is pending.
+Japanese Gen 3 games are **Unverified**: they are not in the table above
+and no Japanese pairing is a Verified combination yet. An experimental
+core option, **Allow unverified cartridges** (default **Disabled**), lets
+recognized Japanese Ruby, Sapphire, Emerald, FireRed and LeafGreen
+cartridges attempt link play with each other — Link Cable for all of
+them, Wireless Adapter only for Emerald, FireRed and LeafGreen (the
+original Ruby and Sapphire have no wireless support). Both players must
+enable the option and reload the game before connecting. Japanese games
+cannot link with English games. This is not a support claim: back up
+your save first and use it at your own risk.
 
 When reporting issues, include core and RetroArch versions, device, LAN or
 relay, the step that failed and both logs. Do not attach ROMs or saves.

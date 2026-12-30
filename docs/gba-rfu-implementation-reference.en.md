@@ -107,7 +107,7 @@ reconciled with the captured trace before treating the test as proof of correct 
 | `14` | Slot status. | Not implemented; rejected by the default path. |
 | `15` | Config status. | Not implemented; rejected by the default path. |
 | `16` | Game configuration, six words containing serial/game/user identification. | Stores six words as the peer advertisement payload. Full RFU identity/checksum behavior is not modeled. |
-| `17` | System configuration, one word: MC timer, max multi-frame count and available slots. | Stores the word; does not schedule RFU radio timing from it. |
+| `17` | System configuration, one word: MC timer, max multi-frame count and available slots. | Requires exactly one word. The link model ignores its timing and slot settings. |
 | `19`–`1B` | Start, poll and end child search. | Mapped to network advertisement and connection state. |
 | `1C`–`1E` | Start, poll and end parent search. | Mapped to network advertisement and parent discovery. |
 | `1F`–`21` | Start, poll and finalize connection to selected parent. | Mapped to a two-peer network connection. Multi-child slot allocation is not modeled. |
@@ -116,7 +116,7 @@ reconciled with the captured trace before treating the test as proof of correct 
 | `26` | Receive link-layer data. Response body is one role-specific receive-metadata word followed by LLSF bytes; empty poll has no body. | Returns completed adapter RX data. Transport credit follows bounded adapter admission, not ROM consumption. |
 | `27` | Change SIO clock role, no request body. | Changes the SIO role after its ACK. |
 | `28` | Adapter-to-guest data-ready-and-change event; normally no body, with an optional one-word form in the library API. Guest ACK is `A8`. | Synthesizes the event when the current scheduling condition is met. |
-| `29` | Adapter-to-guest disconnected-and-change event with one packed slot/reason word; guest ACK is `A9`. | A network disconnect with adapter clock ownership and no event already in flight sends `0x29`, the slot/reason word, then waits for `0xA9` before restoring the guest clock. Other disconnect timing clears connection state directly. |
+| `29` | Adapter-to-guest disconnected-and-change event with one packed slot/reason word; guest ACK is `A9`. | A network disconnect with adapter clock ownership and no event already in flight sends `0x29`, the slot/reason word, then waits for `0xA9` before restoring the guest clock. A child that owns SIO can also report peer loss at the next clock handoff (see below). |
 | `30` | Disconnect request with one slot bitmask word. | Clears local connection state and notifies the network peer. |
 | `31`–`36` | Test/recovery and undocumented commands. `32`–`34` are child recovery; `35`/`36` have special clock/event behavior. | Not implemented. Emerald's ordinary profile disables link recovery, but these paths are not generally supported. |
 | `37` | Parent resume-retransmit-and-change request. | Re-arms a retained parent attempt without adding a network copy; rejects requests with no outstanding attempt. |
@@ -321,6 +321,76 @@ the round trips needed to exchange data, and game-level readiness still waits
 for real peer data. Actual animation smoothness, input response and transfer
 duration still require game-level compatibility measurements.
 
+### Link and serial state (#86)
+
+The link tracks Idle, Connecting, Parent, Child and PeerLost. Crossed requests
+also allow ParentConnecting. An incoming request has established a parent
+while its outgoing request still awaits a result. Acceptance switches to
+Child and rejection leaves the parent connected.
+
+The serial transaction advances independently. Handoff waits for A5, A7 or
+B7 before Ready gives the adapter the clock. A header starts DataBody or
+DataAck for 0x28, or DisconnectBody for 0x29. Each body is fixed at header
+time and advances to DataAck or DisconnectAck. A matching ACK returns to
+Guest. A bodyless 0x28 also accepts A8 in the header transfer.
+
+If the guest takes the clock before completing the body or ACK, LotusGBA
+rejects 0x25, 0x27 and 0x37 with EE before sending or queuing data. The
+next adapter transfer resumes at the pending word. This is an emulator
+recovery policy covered by synthetic NI tests.
+
+PeerLost represents one unsent notification. Starting 0x29 consumes it,
+leaving the adapter to finish the body and A9. A parent schedules 0x29 only
+in Ready. A parent losing its peer during Handoff cancels the switch, and
+one already sending 0x28 finishes that event without queuing 0x29.
+
+### Child disconnect during clock handoff (#83)
+
+The parent can leave while the child is acknowledging data ready
+(`0x28` / `A8`), between receive (`0x26`) and send-and-change (`0x25`),
+or before the child reads the local `A5` response. Losing the notification
+in any of these windows can cause a communication error on exit.
+
+An ordered RFU reset closes the send window and records how many earlier
+packets still await admission. Both roles can finish reading those packets,
+the adapter queue and any in-flight `0x26` response. Admission returns
+transport credit. The last response word releases the reset. Later data
+waits for the disconnected path, which advances sequence and returns credit
+without exposing stale bytes to the guest.
+
+An empty receive path releases the reset immediately. A local disconnect or
+60 frame calls without a completed read aborts the drain. Repeated resets
+cannot extend the packet boundary or restart the watchdog. Immediate peer
+loss bypasses the drain. Once loss takes effect, the child retains one
+disconnect notification. An in-flight `0x28` finishes with its original
+`A8` before the next handoff.
+
+For a valid `0x25`, the local `A5` permits the
+clock handoff without sending or retaining the payload or granting peer
+credit. A plain send (`0x24`) remains rejected. The next adapter turn after
+`A5` or a clock-only `A7` reports `0x29`, then the slot/reason and `A9`
+handshake finish normally. Reset, stop, a new search or a new connection
+cancels the deferred notification. This is an Emerald compatibility rule.
+Hardware behavior during this race remains unverified.
+
+#### Why a repeated peer reset cannot replay the notification
+
+For one child session, follow the notification from effective peer loss to
+`A9`. While pending, it belongs to exactly one of two places:
+
+- Before the header, the link is `PeerLost`. Completing the previous `A8`
+  and reading the local `A5` leave that state intact.
+- When `clockRfuAdapter` emits the header, `clearDisconnect` moves the link
+  to `Idle` and the adapter takes custody of the body and ACK. A valid
+  `A9` ends the event.
+
+Both `PeerLost` and `Idle` fail the active-link check in
+`receiveRemoteRfuDisconnect`, so another peer reset cannot erase or recreate
+the notification. Delivery requires continued clock transfers and valid
+guest acknowledgements, with no intervening cancellation or reconnection.
+The NI test `child_repeated_loss_across_handoff` injects resets during the
+A8 wait and on both sides of A5, then checks the next turn after A9.
+
 ### Connection and acknowledgement contracts
 
 The adapter profile recognizes English Emerald (`BPEE`) and Japanese Emerald
@@ -432,6 +502,8 @@ There are no wall-clock sleeps. A single case can be selected, for example:
 | `oracle`, `connection_identity` | Independent NI oracle and own adapter ID |
 | `async_uplink`, `async_local_completion` | Unsolicited ordered child uplinks; local parent completion with empty RX; immutable pending write under delayed credit |
 | `async_readiness_barrier` | Ordered block data arrives before actual peer readiness; nothing is fabricated |
+| `ordered_child_disconnect`, `ordered_parent_disconnect` | Earlier RX survives reset in both directions without further peer sends |
+| `ordered_reset_during_read`, `ordered_disconnect_abort` | Complete the response before reset, bound stalled reads and isolate reconnects |
 | `async_receive_pump`, `async_pump_disconnect` | Bounded in-frame receive polling and reentrant disconnect |
 | `async_ni_identity`, `async_ni_lost_ack` | Complete NI identity over the independent streams, including guest-owned recovery from one lost NI ACK |
 | `wrong_serial` | Finish NI transfer but reject the identity's serial number |

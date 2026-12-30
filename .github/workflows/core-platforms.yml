@@ -39,15 +39,14 @@ jobs:
           if-no-files-found: error
       - name: Build, smoke test and stage LotusGBA core
         run: |
-          runner_temp="$RUNNER_TEMP"
-          build_dir="$runner_temp/gba-build"
+          build_dir="$RUNNER_TEMP/gba-build"
           make -C src/gba_libretro build_dir="$build_dir"
           python3 tools/smoke_libretro_core.py \
             --core "$build_dir/lotusgba_libretro.so" \
             --rom tests/roms/gba-pong/pong.gba --size 240 160 --frames 120
           python3 tools/verify_core_binary.py --product LotusGBA \
             --platform linux-x86_64 --core "$build_dir/lotusgba_libretro.so" \
-            --info "$build_dir/lotusgba_libretro.info" --output "$runner_temp/gba-release"
+            --info "$build_dir/lotusgba_libretro.info" --output "$RUNNER_TEMP/gba-release"
       - uses: actions/upload-artifact@v7
         with:
           name: LotusGBA-linux-x86_64
@@ -80,15 +79,14 @@ jobs:
           if-no-files-found: error
       - name: Build, smoke test and stage LotusGBA core
         run: |
-          runner_temp="$RUNNER_TEMP"
-          build_dir="$runner_temp/gba-build"
+          build_dir="$RUNNER_TEMP/gba-build"
           make -C src/gba_libretro build_dir="$build_dir"
           python3 tools/smoke_libretro_core.py \
             --core "$build_dir/lotusgba_libretro.so" \
             --rom tests/roms/gba-pong/pong.gba --size 240 160 --frames 120
           python3 tools/verify_core_binary.py --product LotusGBA \
             --platform linux-aarch64 --core "$build_dir/lotusgba_libretro.so" \
-            --info "$build_dir/lotusgba_libretro.info" --output "$runner_temp/gba-release"
+            --info "$build_dir/lotusgba_libretro.info" --output "$RUNNER_TEMP/gba-release"
       - uses: actions/upload-artifact@v7
         with:
           name: LotusGBA-linux-arm64
@@ -207,8 +205,7 @@ jobs:
           if-no-files-found: error
       - name: Build, smoke test and stage LotusGBA core
         run: |
-          runner_temp="$RUNNER_TEMP"
-          build_dir="$runner_temp/gba-build"
+          build_dir="$RUNNER_TEMP/gba-build"
           make -C src/gba_libretro build_dir="$build_dir" \
             CXX="$GITHUB_WORKSPACE/build/toolchains/zig-0.17.0/zig c++ -target x86_64-linux-gnu -g0 -Wl,--strip-debug"
           python3 tools/smoke_libretro_core.py \
@@ -216,7 +213,7 @@ jobs:
             --rom tests/roms/gba-pong/pong.gba --size 240 160 --frames 120
           python3 tools/verify_core_binary.py --product LotusGBA \
             --platform steam-deck-x86_64 --core "$build_dir/lotusgba_libretro.so" \
-            --info "$build_dir/lotusgba_libretro.info" --output "$runner_temp/gba-release"
+            --info "$build_dir/lotusgba_libretro.info" --output "$RUNNER_TEMP/gba-release"
       - uses: actions/upload-artifact@v7
         with:
           name: LotusGBA-Steam-Deck-x86_64

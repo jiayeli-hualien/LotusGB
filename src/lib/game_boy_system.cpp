@@ -57,11 +57,18 @@ GameBoySystem::GameBoySystem(std::vector<uint8_t> rom,
                              StartupProfile startupProfile,
                              std::shared_ptr<std::vector<uint8_t>> saveRam,
                              std::shared_ptr<std::vector<uint8_t>> saveRtc,
-                             std::vector<uint8_t> bootRomImage, HardwareModel model,
-                             const std::array<uint8_t, 32> *knownRomHash)
+                             std::vector<uint8_t> bootRomImage, HardwareModel model)
+    : GameBoySystem(std::make_shared<const Cartridge::RomImage>(std::move(rom)),
+                    startupProfile, std::move(saveRam), std::move(saveRtc),
+                    std::move(bootRomImage), model) {}
+
+GameBoySystem::GameBoySystem(std::shared_ptr<const Cartridge::RomImage> image,
+                             StartupProfile startupProfile,
+                             std::shared_ptr<std::vector<uint8_t>> saveRam,
+                             std::shared_ptr<std::vector<uint8_t>> saveRtc,
+                             std::vector<uint8_t> bootRomImage, HardwareModel model)
     : model(model), cgbBootProbe(model == HardwareModel::CgbE && startupProfile == StartupProfile::TestReset),
-      cartridge(std::move(rom), std::move(saveRam), std::move(saveRtc), {},
-                knownRomHash),
+      cartridge(std::move(image), std::move(saveRam), std::move(saveRtc), {}),
       bootRom(cartridge, std::move(bootRomImage), model),
       cgbWorkRam(model == HardwareModel::CgbE ? std::make_unique<CgbWorkRam>() : nullptr),
       cgbVideoRam(model == HardwareModel::CgbE ? std::make_unique<CgbVideoRam>() : nullptr),
@@ -175,6 +182,9 @@ void GameBoySystem::setSerialClockCallback(
 }
 void GameBoySystem::setSerialExternalArmCallback(std::function<void()> callback) {
     serial.setExternalArmCallback(std::move(callback));
+}
+void GameBoySystem::setSerialTransferCancelCallback(std::function<void()> callback) {
+    serial.setTransferCancelCallback(std::move(callback));
 }
 bool GameBoySystem::getInfraredLedState() const {
     return cgbIo && cgbIo->nativeFeaturesEnabled() && cgbIo->infraredLedOn();
@@ -364,10 +374,11 @@ void GameBoySystem::initializeCgbPostBootState() {
         // Synthetic no-BIOS compatibility startup uses a neutral palette.
         // A supplied BIOS remains responsible for title/input colorization.
         for (auto index : {0xFF68, 0xFF6A}) {
-            ppu.write(index, 0x80);
+            ppu.write(static_cast<uint16_t>(index), 0x80);
             for (unsigned palette = 0; palette < (index == 0xFF68 ? 1u : 2u); ++palette)
-                for (uint16_t color : {0x7FFF, 0x56B5, 0x294A, 0}) {
-                    ppu.write(index + 1, color & 255); ppu.write(index + 1, color >> 8);
+                for (auto color : {0x7FFF, 0x56B5, 0x294A, 0}) {
+                    ppu.write(static_cast<uint16_t>(index + 1), static_cast<uint8_t>(color & 255));
+                    ppu.write(static_cast<uint16_t>(index + 1), static_cast<uint8_t>(color >> 8));
                 }
         }
         cgbIo->initializeCompatibility();

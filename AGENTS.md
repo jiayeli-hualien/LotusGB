@@ -29,6 +29,7 @@ Hardware behavior remains an important reference and should be tested through pu
 
 From the repository root:
 
+- `make lint` checks Python scripts and GitHub Actions workflows. Install Ruff 0.17.8 and actionlint 1.7.9 on PATH for this target. CI runs it independently of the build.
 - `make build` builds the project.
 - `make test` runs the CPU, hardware-component, system, libretro, framebuffer, homebrew and GBA tests. It does not require downloaded ROM suites; the pinned GBIT comparison is a separate integration check.
 - `make test-roms` optionally runs available Blargg CH3 ROMs from
@@ -116,3 +117,35 @@ These guidelines apply to AI-assisted development and review. Human contributors
 - Exercise independent judgment. Change conclusions when evidence or requirements change. A review may have zero findings.
 - Verify earlier fixes and inspect new changes and their effects. Expand review when new evidence calls earlier conclusions into question. Raise missed major problems promptly and record missed minor ones separately.
 - Recommend merging once essential outcomes are met, no blockers remain, verification matches the risk, and remaining concerns are accepted or deferred. Stop unless there is a concrete reason for another pass.
+
+## Issue labels
+
+Each issue carries exactly one label from each of three dimensions. Keep
+each dimension to at most five labels; adding a new label needs maintainer
+agreement.
+
+- Priority: `P1`, `P2`, `P3`.
+  - `P1` blocks players or the supported scope, including a policy decision
+    and its implementation.
+  - `P2` is meaningful player-facing friction or a known limitation.
+  - `P3` is cleanup, maintenance, observation or minor player-facing
+    issues with negligible impact; it blocks nobody.
+- Module: `gb`, `gba`, `link-policy`, `build`, `shared`.
+- Type: `decision`, `feature`, `known-limitation`, `bug`, `maintenance`.
+
+## Token-saving rules
+
+- Prefer headless tests, scripted input, read-only state assertions,
+  serial counters, and logs. Capture screenshots only when needed to
+  diagnose a stall or verify visual output.
+- Start from the files named in the task and locate related code with
+  targeted searches. Expand the reading scope as needed; avoid
+  scanning the whole repo without a purpose.
+- Do not paste large logs into the conversation. Filter to the key
+  lines and report conclusions, failure causes, and necessary evidence.
+- Split complex tasks into verifiable steps and execute them
+  autonomously. Report at major milestones, when blocked, or when a
+  decision is needed.
+- When the conversation context grows long, summarize progress,
+  verified results, and open items, and suggest starting a new
+  conversation when needed.
