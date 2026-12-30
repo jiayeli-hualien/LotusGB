@@ -3419,6 +3419,43 @@ void testLibretroNetpacketTimeoutKeepsFramesRunningAndAcceptsLateReply() {
                             "cancel fast restart normal does not idle-complete");
 }
 
+void testLibretroNetpacketRearmKeepsPairedStreamRequest() {
+    std::vector<uint8_t> rom(0x8000);
+    rom[0x147] = 0x03;
+    rom[0x149] = 0x02;
+    rom[0x143] = 0xC0;
+    const uint8_t program[] = {
+        0x3E, 0x0A, 0xEA, 0, 0,       // Enable SRAM.
+        0x3E, 0x83, 0xE0, 2,          // First fast transfer.
+        0xF0, 2, 0xCB, 0x7F, 0x20, 0xFA,
+        0x3E, 0x55, 0xE0, 1,
+        0x3E, 0x83, 0xE0, 2,          // Publish request #2.
+        0x06, 0x10, 0x05, 0x20, 0xFD, // Wait past the first divider edge.
+        0xAF, 0xE0, 2,                // Clear SC and retry the same byte.
+        0x3E, 0x83, 0xE0, 2,
+        0xF0, 2, 0xCB, 0x7F, 0x20, 0xFA,
+        0xF0, 1, 0xEA, 0, 0xA0,
+        0x18, 0xFE,
+    };
+    std::copy(std::begin(program), std::end(program), rom.begin() + 0x100);
+    const retro_game_info game{"netpacket-rearm.gb", rom.data(), rom.size(), nullptr};
+    expect(retro_load_game(&game), "re-arm test ROM loads");
+    mockSerialRequests = 0;
+    netpacketInterface->start(1, mockNetpacketSendWithoutReply, mockNetpacketPollReceive);
+    retro_run();
+    for (uint8_t seq = 1; seq <= 2; ++seq) {
+        const std::array<uint8_t, 19> reply{
+            'L', 'G', 'B', 'L', 5, 0, 0, 0, 0, seq, 0x3C, 0, 0, 0, 0, 0, 0, 0, seq};
+        netpacketInterface->receive(reply.data(), reply.size(), 0);
+        retro_run();
+    }
+    auto *ram = static_cast<uint8_t *>(retro_get_memory_data(RETRO_MEMORY_SAVE_RAM));
+    expect(mockSerialRequests == 2 && ram && ram[0] == 0x3C,
+           "mid-exchange SC re-arm preserves request #2 and accepts its delayed reply");
+    netpacketInterface->stop();
+    retro_unload_game();
+}
+
 void testLibretroNetpacketStaleReplyToWithdrawnProbeIsRejected() {
     std::vector<uint8_t> rom(0x8000);
     rom[0x147] = 0x03;
@@ -4099,6 +4136,7 @@ int main(int argc, char **argv) {
     testLibretroNetpacketExternalArmDoesNotSampleSentinel();
     testLibretroNetpacketDisconnectKeepsFrontendResponsive();
     testLibretroNetpacketTimeoutKeepsFramesRunningAndAcceptsLateReply();
+    testLibretroNetpacketRearmKeepsPairedStreamRequest();
     testLibretroNetpacketStaleReplyToWithdrawnProbeIsRejected();
     testLibretroNetpacketMidExchangeStallIsNotIdleCompleted();
     testLibretroNetpacketTwoProcessExchange(64, true, true, NetpacketSerialMode::Dmg);
