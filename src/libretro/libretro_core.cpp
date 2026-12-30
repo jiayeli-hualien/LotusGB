@@ -922,6 +922,13 @@ void markPendingNetworkByteTimedOut() {
     logNetpacketDiagnostics("serial byte timeout");
 }
 
+// Fast clock is latched at transfer start only for native CGB. The cancel
+// callback runs after SC has been cleared, so it cannot use the live SC bits.
+bool isPendingIdleProbe() {
+    return netpacketLocalTransferActive && netpacketLocalInternalClock &&
+           netpacketLocalFastClock && netpacketDiagnostics.bytesPaired == 0;
+}
+
 // Some games probe the serial port with an internal-clock transfer
 // before any link exchange has happened (observed at boot in the
 // Japanese Crystal cartridge; the English release does not probe).
@@ -938,9 +945,7 @@ void markPendingNetworkByteTimedOut() {
 // (timeout log, late byte can still resume) instead of being silently
 // completed with fabricated data.
 bool completeIdleProbeTransfer() {
-    if (!netpacketLocalTransferActive || !netpacketLocalInternalClock ||
-        !netpacketLocalFastClock ||
-        !emulatorSystem || netpacketDiagnostics.bytesPaired != 0 ||
+    if (!isPendingIdleProbe() || !emulatorSystem ||
         !netpacketPeerByteQueue.empty() ||
         emulatorSystem->getSerialBitsTransferred() != 0 ||
         // Re-check current SC: game may cancel fast transfer and
@@ -1248,9 +1253,11 @@ void bindNetworkSerial(GameBoySystem &system) {
             netpacketExternalOffer = {system.getElapsedTCycles(), system.getSerialData()};
     });
     system.setSerialTransferCancelCallback([] {
-        if (!netpacketLocalTransferActive || !netpacketLocalInternalClock)
+        // Gold/Silver retry the same byte by clearing and re-arming SC.
+        // Keep its sequence alive so an in-flight reply still matches.
+        if (!isPendingIdleProbe())
             return;
-            if (netpacketConnected && !netpacketFailed && netpacketSend)
+        if (netpacketConnected && !netpacketFailed && netpacketSend)
             sendLinkPacket({LinkPacketType::ProbeWithdraw,
                             netpacketLocalTransferSequence, 0xFF, std::nullopt, 0});
         finishLocalNetworkTransfer();
