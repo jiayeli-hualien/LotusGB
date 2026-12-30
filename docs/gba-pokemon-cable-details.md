@@ -94,7 +94,8 @@ identify which layer caused it.
 Before buffered delivery starts, initial discovery may wait for a real peer
 word on each VBlank. Network round trips can therefore lengthen the handshake.
 
-For the English Emerald host, a pending raw 0xB9A0 probe may remain busy
+For the English Emerald host (and the Japanese Emerald host when the
+unverified-cartridge option is enabled), a pending raw 0xB9A0 probe may remain busy
 for up to six guest frames of continued execution, measured from the transfer
 start. This compatibility behavior keeps audio and text advancing during
 short LAN waits. A repeated start while busy does not replace the transfer.

@@ -43,6 +43,8 @@ std::string biosStartupMode = "Automatic";
 bool biosOptionRegistered = false;
 const char *linkDeviceOption = "Wireless Adapter";
 bool linkDeviceOptionRegistered = false;
+const char *unverifiedOption = "Disabled";
+bool unverifiedOptionRegistered = false;
 bool labeledOptionsRegistered = false;
 unsigned optionsVersion = 0;
 bool achievementsOptedOut = false;
@@ -125,6 +127,14 @@ bool environment(unsigned command, void *data) {
         assert(std::string(link.values[1].value) == "Wireless Adapter");
         assert(std::string(link.values[1].label) == "Wireless Adapter Only");
         assert(!link.values[2].value);
+        const auto &unverified = options[2];
+        assert(std::string(unverified.key) ==
+               "lotusgba_allow_unverified_cartridges");
+        assert(std::string(unverified.default_value) == "Disabled");
+        assert(std::string(unverified.values[0].value) == "Disabled");
+        assert(std::string(unverified.values[1].value) == "Enabled");
+        assert(!unverified.values[2].value);
+        assert(!options[3].key);
         labeledOptionsRegistered = true;
         return true;
     }
@@ -136,6 +146,11 @@ bool environment(unsigned command, void *data) {
             if (std::string(options[index].key) == "lotusgba_link_device") {
                 assert(std::string(options[index].value).find("; Link Cable|Wireless Adapter") != std::string::npos);
                 linkDeviceOptionRegistered = true;
+            }
+            if (std::string(options[index].key) ==
+                "lotusgba_allow_unverified_cartridges") {
+                assert(std::string(options[index].value).find("; Disabled|Enabled") != std::string::npos);
+                unverifiedOptionRegistered = true;
             }
         }
         return true;
@@ -149,6 +164,11 @@ bool environment(unsigned command, void *data) {
         if (option && option->key && std::string(option->key) == "lotusgba_link_device") {
             option->value = linkDeviceOption;
             return linkDeviceOption != nullptr;
+        }
+        if (option && option->key &&
+            std::string(option->key) == "lotusgba_allow_unverified_cartridges") {
+            option->value = unverifiedOption;
+            return unverifiedOption != nullptr;
         }
         if (option && option->key &&
             std::string(option->key) == "lotusgba_bios_mode") {
@@ -2367,6 +2387,174 @@ void runFrlgRev1CableCheck() {
     linkDeviceOption = "Wireless Adapter"; biosStartupMode = "Automatic";
 }
 
+// Synthetic 16 MiB header ROM for a Japanese Gen 3 profile. Hoenn titles
+// carry the RTC marker, Kanto titles do not, matching the originals.
+std::vector<uint8_t> makeJapaneseHeaderRom(const char *code, uint8_t revision,
+                                           bool rtcMarker = true) {
+    std::vector<uint8_t> rom(16u * 1024u * 1024u, 0);
+    rom[0] = 0x2E; rom[3] = 0xEA; // b .
+    std::copy_n(code, 4, rom.begin() + 0xAC);
+    rom[0xBC] = revision;
+    uint8_t complement = 0x19;
+    for (size_t i = 0xA0; i <= 0xBC; ++i)
+        complement = static_cast<uint8_t>(complement + rom[i]);
+    rom[0xBD] = static_cast<uint8_t>(-complement);
+    constexpr char flash[] = "FLASH1M_V103";
+    std::copy(std::begin(flash), std::end(flash), rom.begin() + 0x1000);
+    const bool hoenn = std::string(code) == "AXVJ" ||
+        std::string(code) == "AXPJ" || std::string(code) == "BPEJ";
+    if (hoenn && rtcMarker) {
+        constexpr char rtc[] = "SIIRTC_V001";
+        std::copy(std::begin(rtc), std::end(rtc), rom.begin() + 0x1100);
+    }
+    return rom;
+}
+
+bool logContains(const char *needle) {
+    return std::any_of(logMessages.begin(), logMessages.end(),
+                       [needle](const std::string &message) {
+                           return message.find(needle) != std::string::npos;
+                       });
+}
+
+// Loads a synthetic local cartridge, starts Netplay as host and feeds a
+// peer startup packet with the given identity/storage sizes.
+void runJapaneseStartupCase(const std::vector<uint8_t> &rom, const char *device,
+                            const char *allowUnverified, uint64_t peerIdentity,
+                            uint32_t peerSaveSize, uint8_t peerRtcSize) {
+    linkDeviceOption = device;
+    unverifiedOption = allowUnverified;
+    biosStartupMode = "Skip BIOS";
+    const retro_game_info game{"japanese-profile-probe.gba", rom.data(),
+                               rom.size(), nullptr};
+    assert(retro_load_game(&game));
+    sentNetpackets.clear(); logMessages.clear();
+    netpacket->start(0, [](int, const void *data, size_t len, uint16_t) {
+        const auto *bytes = static_cast<const uint8_t *>(data);
+        sentNetpackets.emplace_back(bytes, bytes + len);
+    }, nullptr);
+    assert(netpacket->connected(1));
+    retro_run();
+    assert(sentNetpackets.size() == 1 && sentNetpackets.front().size() == 27);
+    auto startup = sentNetpackets.front();
+    for (unsigned i = 0; i < 8; ++i)
+        startup[5 + i] = static_cast<uint8_t>(peerIdentity >> (8 * i));
+    for (unsigned i = 0; i < 4; ++i)
+        startup[21 + i] = static_cast<uint8_t>(peerSaveSize >> (8 * i));
+    startup[25] = peerRtcSize;
+    netpacket->receive(startup.data(), startup.size(), 1);
+    retro_run();
+    netpacket->stop();
+    retro_unload_game();
+}
+
+void runJapaneseUnverifiedCheck() {
+    using namespace LOTUSGBA::PokemonLink;
+    assert(unverifiedOptionRegistered);
+    // Canonical identities across revisions; bad complement stays unknown.
+    assert(cartridgeIdentity(makeJapaneseHeaderRom("AXVJ", 0)) == RUBY_JP);
+    assert(cartridgeIdentity(makeJapaneseHeaderRom("AXPJ", 0)) == SAPPHIRE_JP);
+    assert(cartridgeIdentity(makeJapaneseHeaderRom("BPEJ", 0)) == EMERALD_JP);
+    assert(cartridgeIdentity(makeJapaneseHeaderRom("BPRJ", 0)) == FIRERED_JP);
+    assert(cartridgeIdentity(makeJapaneseHeaderRom("BPRJ", 1)) == FIRERED_JP);
+    assert(cartridgeIdentity(makeJapaneseHeaderRom("BPGJ", 0)) == LEAFGREEN_JP);
+    auto badHeader = makeJapaneseHeaderRom("BPRJ", 0);
+    badHeader[0xBD] ^= 0xFF;
+    assert(cartridgeIdentity(badHeader) != FIRERED_JP);
+    // RFU profile: Emerald always, FireRed only with the opt-in, Ruby never.
+    assert(LOTUSGBA::GbaSystem(makeJapaneseHeaderRom("BPEJ", 0))
+               .hasPokemonRfuProfile());
+    LOTUSGBA::GbaSystem fireRed(makeJapaneseHeaderRom("BPRJ", 1));
+    assert(!fireRed.hasPokemonRfuProfile());
+    fireRed.setAllowUnverifiedCartridges(true);
+    assert(fireRed.hasPokemonRfuProfile());
+    LOTUSGBA::GbaSystem ruby(makeJapaneseHeaderRom("AXVJ", 0));
+    ruby.setAllowUnverifiedCartridges(true);
+    assert(!ruby.hasPokemonRfuProfile());
+    LOTUSGBA::GbaSystem badFireRed(badHeader);
+    badFireRed.setAllowUnverifiedCartridges(true);
+    assert(!badFireRed.hasPokemonRfuProfile());
+
+    constexpr uint32_t flashSave = 131072;
+    // Switch off: Japanese Cable and FireRed RFU blocked with guidance,
+    // Japanese Emerald RFU still allowed (no regression).
+    runJapaneseStartupCase(makeJapaneseHeaderRom("AXVJ", 0), "Link Cable",
+                           "Disabled", SAPPHIRE_JP, flashSave, 24);
+    assert(logContains("enable 'Allow unverified cartridges'"));
+    assert(!logContains("buffered Pokemon cable"));
+    runJapaneseStartupCase(makeJapaneseHeaderRom("BPRJ", 0),
+                           "Wireless Adapter", "Disabled", LEAFGREEN_JP,
+                           flashSave, 0);
+    assert(logContains("enable 'Allow unverified cartridges'"));
+    assert(!logContains("RFU link"));
+    runJapaneseStartupCase(makeJapaneseHeaderRom("BPEJ", 0),
+                           "Wireless Adapter", "Disabled", EMERALD_JP,
+                           flashSave, 24);
+    assert(logContains("independent-clock Emerald RFU link"));
+
+    // Switch on: Japanese Cable and FireRed/LeafGreen RFU allowed and
+    // logged as unverified.
+    runJapaneseStartupCase(makeJapaneseHeaderRom("AXVJ", 0), "Link Cable",
+                           "Enabled", SAPPHIRE_JP, flashSave, 24);
+    assert(logContains("unverified Japanese pairing: Japanese Ruby (AXVJ) "
+                       "<-> Japanese Sapphire (AXPJ)"));
+    assert(logContains("buffered Pokemon cable (unverified Japanese profile)"));
+    assert(!logContains("discovery probe progress enabled"));
+    // Probe progress: Japanese Emerald host with the opt-in gets it;
+    // other Japanese Gen 3 hosts do not (unmeasured, separate work).
+    runJapaneseStartupCase(makeJapaneseHeaderRom("BPEJ", 0), "Link Cable",
+                           "Enabled", EMERALD_JP, flashSave, 24);
+    assert(logContains("Japanese Emerald cable host (unverified opt-in): "
+                       "discovery probe progress enabled (6 frames)"));
+    assert(logContains("buffered Pokemon cable (unverified Japanese profile)"));
+    for (const char *code : {"AXPJ", "BPRJ", "BPGJ"}) {
+        runJapaneseStartupCase(makeJapaneseHeaderRom(code, 0), "Link Cable",
+                               "Enabled", EMERALD_JP, flashSave, 24);
+        assert(logContains("buffered Pokemon cable (unverified Japanese profile)"));
+        assert(!logContains("discovery probe progress enabled"));
+    }
+    runJapaneseStartupCase(makeJapaneseHeaderRom("BPRJ", 1),
+                           "Wireless Adapter", "Enabled", LEAFGREEN_JP,
+                           flashSave, 0);
+    assert(logContains("unverified Japanese cartridge profile: "
+                       "Japanese FireRed (BPRJ) revision 1"));
+    assert(logContains("FireRed/LeafGreen RFU link"));
+
+    // Switch on still blocks Ruby wireless, Japanese<->English and unknown.
+    runJapaneseStartupCase(makeJapaneseHeaderRom("AXVJ", 0),
+                           "Wireless Adapter", "Enabled", EMERALD_JP,
+                           flashSave, 24);
+    assert(logContains("no Wireless Adapter support in the original games"));
+    assert(!logContains("RFU link"));
+    runJapaneseStartupCase(makeJapaneseHeaderRom("AXVJ", 0), "Link Cable",
+                           "Enabled", 0xf2380811e03f0662ull, flashSave, 24);
+    assert(logContains("requires identical ROMs or a supported cartridge pair"));
+    assert(!logContains("buffered Pokemon cable"));
+    runJapaneseStartupCase(makeJapaneseHeaderRom("XXXX", 0), "Link Cable",
+                           "Enabled", RUBY_JP, flashSave, 24);
+    assert(logContains("requires identical ROMs or a supported cartridge pair"));
+    assert(!logContains("buffered Pokemon cable"));
+
+    // RTC / peer save-size mismatches log and continue, never block.
+    runJapaneseStartupCase(makeJapaneseHeaderRom("BPRJ", 0), "Link Cable",
+                           "Enabled", EMERALD_JP, 65536, 24);
+    assert(logContains("peer save size differs"));
+    assert(logContains("peer RTC sizes differ"));
+    assert(logContains("buffered Pokemon cable (unverified Japanese profile)"));
+    runJapaneseStartupCase(makeJapaneseHeaderRom("BPRJ", 0), "Link Cable",
+                           "Enabled", EMERALD_JP, flashSave, 0);
+    assert(logContains("peer RTC size 0 is anomalous for Japanese Emerald"));
+    assert(logContains("buffered Pokemon cable (unverified Japanese profile)"));
+    runJapaneseStartupCase(makeJapaneseHeaderRom("BPEJ", 0, false),
+                           "Link Cable", "Enabled", RUBY_JP, flashSave, 24);
+    assert(logContains("local RTC size 0 is anomalous for Japanese Emerald"));
+    assert(logContains("buffered Pokemon cable (unverified Japanese profile)"));
+
+    linkDeviceOption = "Wireless Adapter";
+    unverifiedOption = "Disabled";
+    biosStartupMode = "Automatic";
+}
+
 void runRemoteRfuNetpacketCheck(char region, const char *kanto = nullptr) {
     assert(netpacket);
     auto rom = makeJapaneseEmeraldProfileProbeRom();
@@ -3214,6 +3402,7 @@ int main() {
     runNetplayCompletedVideoCheck();
     runPokemonCableSelectionCheck();
     runFrlgRev1CableCheck();
+    runJapaneseUnverifiedCheck();
     runRemoteRfuNetpacketCheck('J');
     runRemoteRfuNetpacketCheck('E');
     runRemoteRfuNetpacketCheck('E', "BPRE");

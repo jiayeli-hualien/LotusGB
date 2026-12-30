@@ -116,24 +116,33 @@ uint64_t romFingerprint(const std::vector<uint8_t>& rom) {
     return hash;
 }
 
-// English FireRed/LeafGreen Rev 1 uses a canonical header identity.
-// Other cartridges, including Rev 0, use the whole-ROM fingerprint.
+// English FireRed/LeafGreen Rev 1 and Japanese Gen 3 cartridges use a
+// canonical header identity (16 MiB, valid header complement, game code).
+// Other cartridges, including English Rev 0, use the whole-ROM fingerprint.
+// A canonical identity only selects a link profile; whether that profile
+// may link is decided by the caller (verified list or unverified opt-in).
 uint64_t cartridgeIdentity(const std::vector<uint8_t>& rom) {
     constexpr size_t GAME_CODE_OFFSET = 0xAC;
     constexpr size_t VERSION_OFFSET = 0xBC;
     constexpr size_t COMPLEMENT_OFFSET = 0xBD;
-    if (rom.size() == 16u * 1024u * 1024u &&
-        rom[VERSION_OFFSET] == 1) {
+    if (rom.size() == 16u * 1024u * 1024u) {
         uint8_t complement = 0x19;
         for (size_t i = 0xA0; i <= VERSION_OFFSET; ++i)
             complement = static_cast<uint8_t>(complement + rom[i]);
         if (static_cast<uint8_t>(-complement) == rom[COMPLEMENT_OFFSET]) {
-            if (std::equal(rom.begin() + GAME_CODE_OFFSET,
-                           rom.begin() + GAME_CODE_OFFSET + 4, "BPRE"))
+            const auto code = [&rom](const char *expected) {
+                return std::equal(rom.begin() + GAME_CODE_OFFSET,
+                                  rom.begin() + GAME_CODE_OFFSET + 4, expected);
+            };
+            if (rom[VERSION_OFFSET] == 1 && code("BPRE"))
                 return FIRERED_US_REV1;
-            if (std::equal(rom.begin() + GAME_CODE_OFFSET,
-                           rom.begin() + GAME_CODE_OFFSET + 4, "BPGE"))
+            if (rom[VERSION_OFFSET] == 1 && code("BPGE"))
                 return LEAFGREEN_US_REV1;
+            if (code("AXVJ")) return RUBY_JP;
+            if (code("AXPJ")) return SAPPHIRE_JP;
+            if (code("BPEJ")) return EMERALD_JP;
+            if (code("BPRJ")) return FIRERED_JP;
+            if (code("BPGJ")) return LEAFGREEN_JP;
         }
     }
     return romFingerprint(rom);
@@ -152,10 +161,11 @@ GbaSystem::GbaSystem(
     if (rom_.size() < 0xC4)
         throw std::invalid_argument("GBA ROM must contain a cartridge entry point");
     // Cache once: the serial bus checks the profile on every RFU transfer.
-    if (rom_.size() == 16u * 1024u * 1024u &&
-        (std::equal(rom_.begin() + 0xAC, rom_.begin() + 0xB0, "BPRE") ||
-         std::equal(rom_.begin() + 0xAC, rom_.begin() + 0xB0, "BPGE")))
-        kantoRfu_ = PokemonLink::isKantoRom(PokemonLink::cartridgeIdentity(rom_));
+    if (rom_.size() == 16u * 1024u * 1024u) {
+        const uint64_t identity = PokemonLink::cartridgeIdentity(rom_);
+        kantoRfu_ = PokemonLink::isKantoRom(identity);
+        japaneseRfu_ = PokemonLink::isJapaneseRfuRom(identity);
+    }
     if (!bios_.empty() && bios_.size() != 0x4000)
         throw std::invalid_argument("GBA BIOS must contain exactly 16 KiB");
     size_t expectedSize = 0;
