@@ -118,16 +118,14 @@ National Pokédex.
 The automated tests used two local processes. They do not establish LAN
 or relay reliability. Mixed pairs have no confirmed relay results.
 
-Japanese Gen 3 games are **Unverified**: they are not in the table above
-and no Japanese pairing is a Verified combination yet. An experimental
-core option, **Allow unverified cartridges** (default **Disabled**), lets
-recognized Japanese Ruby, Sapphire, Emerald, FireRed and LeafGreen
-cartridges attempt link play with each other — Link Cable for all of
-them, Wireless Adapter only for Emerald, FireRed and LeafGreen (the
-original Ruby and Sapphire have no wireless support). Both players must
-enable the option and reload the game before connecting. Japanese games
-cannot link with English games. This is not a support claim: back up
-your save first and use it at your own risk.
+Japanese Emerald players can connect to each other over Link Cable or
+Wireless Adapter with **Allow unverified cartridges** left **Disabled**.
+All Japanese Gen 3 pairings remain **Unverified**. Back up both saves first.
+
+For other Japanese pairings, both players must enable **Allow unverified
+cartridges** and reload the game. Link Cable covers Japanese Ruby, Sapphire,
+Emerald, FireRed and LeafGreen. Wireless Adapter covers Emerald, FireRed
+and LeafGreen only. Japanese games cannot link with English games.
 
 When reporting issues, include core and RetroArch versions, device, LAN or
 relay, the step that failed and both logs. Do not attach ROMs or saves.

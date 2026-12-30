@@ -155,7 +155,7 @@ void registerCoreOptions() {
              {{"Link Cable", nullptr}, {"Wireless Adapter", "Wireless Adapter Only"}}, "Link Cable"},
             {ALLOW_UNVERIFIED_OPTION,
              "Allow unverified cartridges (restart content to apply)",
-             "Experimental: lets recognized but unverified cartridges (currently Japanese Gen 3) attempt link play. Both players must enable it. Unverified pairings are not supported; back up your save and use at your own risk.",
+             "Experimental: both players must enable this for Japanese Gen 3 pairings except Japanese Emerald with Japanese Emerald. Back up your save before playing.",
              {{"Disabled", nullptr}, {"Enabled", nullptr}}, "Disabled"},
             {},
         };
@@ -927,11 +927,9 @@ constexpr bool isJapaneseRubySapphireProfile(const CartridgeProfile *profile) {
 
 // Discovery probe progress is a per-cartridge measured behavior, not a
 // family trait: only Emerald hosts with a measured 0xB9A0 probe qualify.
-// Japanese Emerald additionally requires the unverified opt-in. Other
-// Gen 3 hosts stay off until measured (separate generalization work).
-constexpr bool emeraldProbeProgressHost(uint64_t id, bool allowUnverified) {
-    return id == POKEMON_EMERALD_US_ROM_FINGERPRINT ||
-        (allowUnverified && id == EMERALD_JP);
+// Other Gen 3 hosts stay off until measured (separate generalization work).
+constexpr bool emeraldProbeProgressHost(uint64_t id) {
+    return id == POKEMON_EMERALD_US_ROM_FINGERPRINT || id == EMERALD_JP;
 }
 
 constexpr bool compatibleCartridges(LinkDevice device, uint64_t local, uint64_t peer,
@@ -1131,7 +1129,9 @@ static_assert(!compatibleCartridges(LinkDevice::WirelessAdapter, RUBY_EN_REV2, S
 
 static_assert(compatibleCartridges(LinkDevice::WirelessAdapter, LEAFGREEN_US_REV1, POKEMON_EMERALD_US_ROM_FINGERPRINT));
 
-// Japanese profiles require the unverified opt-in and stay Japanese-only.
+// Mixed Japanese profiles require the opt-in. Emerald peers can use
+// their shared profile by default on either device.
+static_assert(compatibleCartridges(LinkDevice::LinkCable, EMERALD_JP, EMERALD_JP));
 static_assert(!compatibleCartridges(LinkDevice::LinkCable, RUBY_JP, SAPPHIRE_JP));
 static_assert(compatibleCartridges(LinkDevice::LinkCable, RUBY_JP, SAPPHIRE_JP, true));
 static_assert(compatibleCartridges(LinkDevice::LinkCable, FIRERED_JP, EMERALD_JP, true));
@@ -1158,15 +1158,12 @@ static_assert(expectedRtcSize(EMERALD_JP) ==
               std::optional<size_t>{LOTUSGBA::GbaCartridgeRtc::STORAGE_SIZE});
 static_assert(expectedRtcSize(0) == std::nullopt);
 
-// Probe progress: US Emerald always, Japanese Emerald only with the
-// unverified opt-in, other Japanese Gen 3 hosts never (unmeasured).
-static_assert(emeraldProbeProgressHost(POKEMON_EMERALD_US_ROM_FINGERPRINT, false));
-static_assert(!emeraldProbeProgressHost(EMERALD_JP, false));
-static_assert(emeraldProbeProgressHost(EMERALD_JP, true));
-static_assert(!emeraldProbeProgressHost(RUBY_JP, true));
-static_assert(!emeraldProbeProgressHost(SAPPHIRE_JP, true));
-static_assert(!emeraldProbeProgressHost(FIRERED_JP, true));
-static_assert(!emeraldProbeProgressHost(LEAFGREEN_JP, true));
+static_assert(emeraldProbeProgressHost(POKEMON_EMERALD_US_ROM_FINGERPRINT));
+static_assert(emeraldProbeProgressHost(EMERALD_JP));
+static_assert(!emeraldProbeProgressHost(RUBY_JP));
+static_assert(!emeraldProbeProgressHost(SAPPHIRE_JP));
+static_assert(!emeraldProbeProgressHost(FIRERED_JP));
+static_assert(!emeraldProbeProgressHost(LEAFGREEN_JP));
 
 void receiveStartup(const uint8_t *data, size_t size) {
     if (size != 22 || net.receivedStartup)
@@ -1194,7 +1191,7 @@ void receiveStartup(const uint8_t *data, size_t size) {
     if (!compatibleCartridges(loadedLinkDevice, local, peer, loadedAllowUnverified))
         throw std::runtime_error(cartridgeCompatibilityError(
             loadedLinkDevice, local, peer, loadedAllowUnverified));
-    if (loadedAllowUnverified &&
+    if ((loadedLinkDevice == LinkDevice::LinkCable || loadedAllowUnverified) &&
         (isJapaneseProfile(cartridgeProfile(local)) ||
          isJapaneseProfile(cartridgeProfile(peer)))) {
         char message[224];
@@ -1444,7 +1441,7 @@ void startRemoteEmulation() {
     const auto id = cartridgeIdentity();
     const auto *profile = cartridgeProfile(id);
     const bool japanese = isJapaneseProfile(profile);
-    const bool cableAllowed = englishEmerald ||
+    const bool cableAllowed = englishEmerald || id == EMERALD_JP ||
         (profile && profile->language == CartridgeLanguage::English) ||
         (loadedAllowUnverified && japanese);
     if ((cable && !cableAllowed) || (!cable && !hasPokemonRfuProfile())) {
@@ -1466,7 +1463,7 @@ void startRemoteEmulation() {
                                "Pokemon RFU profile");
         return;
     }
-    if (japanese && loadedAllowUnverified) {
+    if (japanese && (cable || loadedAllowUnverified)) {
         char message[224];
         std::snprintf(message, sizeof(message),
                       "GBA Netplay unverified Japanese cartridge profile: %s revision %u via %s; not a Verified combination",
@@ -1492,10 +1489,10 @@ void startRemoteEmulation() {
             sendRemoteFrameProgress, {}, sendRemoteDataBlock);
         gbaSystem->setRemoteMultiplayerBufferedProtocol(true);
         gbaSystem->setRemoteMultiplayerEventPump(pollActiveLink);
-        if (net.host() && emeraldProbeProgressHost(id, loadedAllowUnverified)) {
+        if (net.host() && emeraldProbeProgressHost(id)) {
             gbaSystem->setEmeraldProbeProgress(true);
             logMessage(RETRO_LOG_INFO, id == EMERALD_JP
-                ? "Japanese Emerald cable host (unverified opt-in): discovery probe progress enabled (6 frames)"
+                ? "Japanese Emerald cable host (unverified): discovery probe progress enabled (6 frames)"
                 : "Emerald cable host: discovery probe progress enabled (6 frames)");
         }
         if (id == POKEMON_EMERALD_US_ROM_FINGERPRINT) {

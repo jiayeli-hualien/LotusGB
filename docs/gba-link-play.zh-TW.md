@@ -79,7 +79,9 @@ Mac 本機雙程序測試使用 core-v0.1.12 原始碼編譯的核心。火紅�
 
 自動測試在同一台電腦上以兩個獨立程序執行，無法據此判斷 LAN 或中繼連線的穩定性。跨遊戲配對尚未確認中繼連線結果。
 
-日文版第三世代遊戲屬於 **Unverified（未驗證）**：不在上表中，目前沒有任何日文版配對是已驗證組合。實驗性核心選項 **Allow unverified cartridges**（預設 **Disabled**）可讓已辨識的日文版紅寶石、藍寶石、綠寶石、火紅、葉綠彼此嘗試連線——全部可用 Link Cable，Wireless Adapter 僅限綠寶石、火紅、葉綠（原作紅寶石、藍寶石不支援無線）。雙方都必須啟用此選項並重新載入遊戲後再連線。日文版不能與英文版連線。這不是支援宣稱：請先備份存檔，風險自負。
+兩位玩家都使用日文版綠寶石時，**Allow unverified cartridges** 可維持預設的 **Disabled**，直接使用 Link Cable 或 Wireless Adapter 連線。所有日文版第三世代配對仍屬 **Unverified（未驗證）**，請先備份雙方存檔。
+
+其他日文版配對需要雙方啟用 **Allow unverified cartridges** 並重新載入遊戲。Link Cable 可用於日文版紅寶石、藍寶石、綠寶石、火紅和葉綠。Wireless Adapter 僅限綠寶石、火紅和葉綠。日文版不能與英文版連線。
 
 回報問題時請附核心與 RetroArch 版本、裝置、LAN 或中繼、卡住的步驟及雙端日誌。請勿附上 ROM 或存檔。
 

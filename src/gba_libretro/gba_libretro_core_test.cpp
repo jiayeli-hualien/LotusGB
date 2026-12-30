@@ -2486,7 +2486,7 @@ void runJapaneseUnverifiedCheck() {
     assert(!badFireRed.hasPokemonRfuProfile());
 
     constexpr uint32_t flashSave = 131072;
-    // Switch off: Japanese Cable and FireRed RFU blocked with guidance,
+    // Switch off: Japanese Ruby Cable and FireRed RFU blocked with guidance,
     // Japanese Emerald RFU still allowed (no regression).
     runJapaneseStartupCase(makeJapaneseHeaderRom("AXVJ", 0), "Link Cable",
                            "Disabled", SAPPHIRE_JP, flashSave, 24);
@@ -2546,13 +2546,18 @@ void runJapaneseUnverifiedCheck() {
                        "<-> Japanese Sapphire (AXPJ)"));
     assert(logContains("buffered Pokemon cable (unverified Japanese profile)"));
     assert(!logContains("discovery probe progress enabled"));
-    // Probe progress: Japanese Emerald host with the opt-in gets it;
-    // other Japanese Gen 3 hosts do not (unmeasured, separate work).
-    runJapaneseStartupCase(makeJapaneseHeaderRom("BPEJ", 0), "Link Cable",
-                           "Enabled", EMERALD_JP, flashSave, 24);
-    assert(logContains("Japanese Emerald cable host (unverified opt-in): "
-                       "discovery probe progress enabled (6 frames)"));
-    assert(logContains("buffered Pokemon cable (unverified Japanese profile)"));
+    // Japanese Emerald peers get the same Cable behavior with either setting.
+    for (const char *option : {"Disabled", "Enabled"}) {
+        runJapaneseStartupCase(makeJapaneseHeaderRom("BPEJ", 0), "Link Cable",
+                               option, EMERALD_JP, flashSave, 24);
+        assert(logContains("buffered Pokemon cable (unverified Japanese profile)"));
+        assert(logContains("unverified Japanese pairing: Japanese Emerald"));
+        assert(logContains("discovery probe progress enabled (6 frames)"));
+    }
+    runJapaneseStartupCase(emeraldVariant, "Link Cable", "Disabled",
+                           FIRERED_JP, flashSave, 0);
+    assert(logContains("enable 'Allow unverified cartridges'"));
+    assert(!logContains("buffered Pokemon cable"));
     for (const char *code : {"AXPJ", "BPRJ", "BPGJ"}) {
         runJapaneseStartupCase(makeJapaneseHeaderRom(code, 0), "Link Cable",
                                "Enabled", EMERALD_JP, flashSave, 24);
