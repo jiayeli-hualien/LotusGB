@@ -2421,7 +2421,8 @@ bool logContains(const char *needle) {
 // peer startup packet with the given identity/storage sizes.
 void runJapaneseStartupCase(const std::vector<uint8_t> &rom, const char *device,
                             const char *allowUnverified, uint64_t peerIdentity,
-                            uint32_t peerSaveSize, uint8_t peerRtcSize) {
+                            uint32_t peerSaveSize, uint8_t peerRtcSize,
+                            int peerDevice = -1) {
     linkDeviceOption = device;
     unverifiedOption = allowUnverified;
     biosStartupMode = "Skip BIOS";
@@ -2442,6 +2443,8 @@ void runJapaneseStartupCase(const std::vector<uint8_t> &rom, const char *device,
     for (unsigned i = 0; i < 4; ++i)
         startup[21 + i] = static_cast<uint8_t>(peerSaveSize >> (8 * i));
     startup[25] = peerRtcSize;
+    if (peerDevice >= 0)
+        startup.back() = static_cast<uint8_t>(peerDevice);
     netpacket->receive(startup.data(), startup.size(), 1);
     retro_run();
     netpacket->stop();
@@ -2588,6 +2591,41 @@ void runJapaneseUnverifiedCheck() {
                                option, 0xf2380811e03f0662ull, flashSave, 24);
         assert(logContains("Japanese and English cartridges cannot link "
                            "with each other."));
+        assert(!logContains("enable 'Allow unverified cartridges'"));
+        assert(!logContains("buffered Pokemon cable"));
+    }
+    // Cross-language outranks Wireless guidance: Japanese Ruby/Sapphire
+    // against English over Wireless must not suggest Link Cable, which
+    // still cannot cross language. Local side is English FireRed Rev 1.
+    for (const char *option : {"Disabled", "Enabled"}) {
+        for (uint64_t peer : {RUBY_JP, SAPPHIRE_JP}) {
+            runJapaneseStartupCase(makeJapaneseHeaderRom("BPRE", 1),
+                                   "Wireless Adapter", option, peer,
+                                   flashSave, 24);
+            assert(logContains("Japanese and English cartridges cannot "
+                               "link with each other."));
+            assert(!logContains("Use Link Cable"));
+            assert(!logContains("enable 'Allow unverified cartridges'"));
+            assert(!logContains("RFU link"));
+        }
+    }
+    // Device mismatch outranks cartridge/opt-in guidance: the startup
+    // packet carries the peer device (0 Wireless, 1 Link Cable).
+    for (const char *option : {"Disabled", "Enabled"}) {
+        runJapaneseStartupCase(makeJapaneseHeaderRom("BPEJ", 0),
+                               "Wireless Adapter", option, FIRERED_JP,
+                               flashSave, 0, 1);
+        assert(logContains("link device mismatch (local Wireless Adapter, "
+                           "peer Link Cable)"));
+        assert(logContains("both players must select the same link device"));
+        assert(!logContains("enable 'Allow unverified cartridges'"));
+        assert(!logContains("RFU link"));
+        runJapaneseStartupCase(makeJapaneseHeaderRom("BPEJ", 0),
+                               "Link Cable", option, FIRERED_JP,
+                               flashSave, 0, 0);
+        assert(logContains("link device mismatch (local Link Cable, "
+                           "peer Wireless Adapter)"));
+        assert(logContains("both players must select the same link device"));
         assert(!logContains("enable 'Allow unverified cartridges'"));
         assert(!logContains("buffered Pokemon cable"));
     }

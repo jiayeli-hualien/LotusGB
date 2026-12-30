@@ -891,15 +891,17 @@ constexpr const char *cartridgeCompatibilityError(LinkDevice device,
                                                   uint64_t local,
                                                   uint64_t peer,
                                                   bool allowUnverified) {
-    if (device == LinkDevice::WirelessAdapter &&
-        (isJapaneseRubySapphire(local) || isJapaneseRubySapphire(peer)))
-        return "Japanese Ruby/Sapphire do not support the Wireless "
-               "Adapter. Use Link Cable.";
+    // Cross-language first: suggesting Link Cable for Japanese
+    // Ruby/Sapphire Wireless would still not link against English.
     const bool japaneseEnglish =
         (isJapaneseGen3Rom(local) && isGen3CableRom(peer)) ||
         (isGen3CableRom(local) && isJapaneseGen3Rom(peer));
     if (japaneseEnglish)
         return "Japanese and English cartridges cannot link with each other.";
+    if (device == LinkDevice::WirelessAdapter &&
+        (isJapaneseRubySapphire(local) || isJapaneseRubySapphire(peer)))
+        return "Japanese Ruby/Sapphire do not support the Wireless "
+               "Adapter. Use Link Cable.";
     if (!allowUnverified && isJapaneseGen3Rom(local) &&
         isJapaneseGen3Rom(peer) &&
         compatibleCartridges(device, local, peer, true))
@@ -1042,6 +1044,24 @@ void receiveStartup(const uint8_t *data, size_t size) {
         throw std::runtime_error("Invalid GBA Netplay startup");
     const auto local = cartridgeIdentity();
     const auto peer = readInteger(data, 8);
+    // Device agreement first: cartridge guidance (including the opt-in)
+    // is misleading when the peers selected different link devices.
+    if (data[21] != static_cast<uint8_t>(loadedLinkDevice)) {
+        const auto deviceName = [](uint8_t device) {
+            return device == static_cast<uint8_t>(LinkDevice::LinkCable)
+                ? "Link Cable"
+                : device == static_cast<uint8_t>(LinkDevice::WirelessAdapter)
+                      ? "Wireless Adapter" : "an unknown link device";
+        };
+        char message[224];
+        std::snprintf(message, sizeof(message),
+                      "GBA Netplay link device mismatch (local %s, peer %s); "
+                      "both players must select the same link device in "
+                      "Core Options and reload the game",
+                      deviceName(static_cast<uint8_t>(loadedLinkDevice)),
+                      deviceName(data[21]));
+        throw std::runtime_error(message);
+    }
     if (!compatibleCartridges(loadedLinkDevice, local, peer, loadedAllowUnverified))
         throw std::runtime_error(cartridgeCompatibilityError(
             loadedLinkDevice, local, peer, loadedAllowUnverified));
@@ -1055,8 +1075,6 @@ void receiveStartup(const uint8_t *data, size_t size) {
                           ? "Link Cable" : "Wireless Adapter");
         logMessage(RETRO_LOG_WARN, message);
     }
-    if (data[21] != static_cast<uint8_t>(loadedLinkDevice))
-        throw std::runtime_error("GBA Netplay link device mismatch; select the same device on both peers");
     const uint64_t epoch = readInteger(data + 8, 8);
     // Restrict the shared startup timestamp to the cartridge's supported era.
     if (epoch < 946684800 || epoch >= 4102444800 ||
