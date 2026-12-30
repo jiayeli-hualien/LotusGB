@@ -18,6 +18,17 @@ def fmt(value):
 
 def main():
     data = json.loads((HERE / "data.json").read_text(encoding="utf-8"))
+    # Both templates describe only passing examples. Reject stale claims
+    # before writing either language, including duplicate or unknown rows.
+    expected = {"gen1": "GB/GBC", "gen2": "GB/GBC", "gba": "GBA"}
+    verified = data["verified"]
+    platforms = {row["id"]: row["platform"] for row in verified}
+    if len(verified) != len(expected) or platforms != expected:
+        raise SystemExit("verified must list gen1, gen2 and gba once on their expected platforms")
+    for row in verified:
+        if row.get("status") != "pass":
+            raise SystemExit(f"cannot publish {row['id']} as verified: expected status 'pass'")
+
     metrics = {m["id"]: m for m in data["metrics"]}
     values = {
         "version": data["version"],
