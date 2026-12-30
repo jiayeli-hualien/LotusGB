@@ -822,31 +822,96 @@ void sendStartup() {
     net.sentStartup = true;
 }
 
-// Allow mixed cartridges only for supported English Link Cable pairs.
-// Mixed wireless sessions use a narrower set of cartridges.
+// Cartridge classification is one profile table keyed by cartridge
+// identity. Compatibility and error-message logic judge profile fields
+// only; adding a game or language is a table row, not new predicates.
+// Unknown cartridges have no profile (nullptr) and cannot link except
+// against an identical identity, as before.
+enum class CartridgeLanguage { English, Japanese };
+enum class CartridgeFamily { Hoenn, Kanto };
+
+struct CartridgeProfile {
+    uint64_t identity;
+    CartridgeLanguage language;
+    CartridgeFamily family;
+    bool wireless;   // original game supports the Wireless Adapter
+    bool needsOptIn; // unverified; requires Allow unverified cartridges
+};
+
+// English Ruby/Sapphire identities are whole-ROM fingerprints, one per
+// revision. English FireRed/LeafGreen Rev 1 and the Japanese profiles
+// use canonical header identities from gba_system.hpp (game code in the
+// row comment); their numeric values are part of the startup protocol
+// and must not change.
 constexpr uint64_t RUBY_US_REV0 = 0xcff61b38c824bd22ull;
 constexpr uint64_t SAPPHIRE_US_REV0 = 0xfc62ecce9a06f5d8ull;
-
 constexpr uint64_t RUBY_EN_REV1 = 0x6253154425543409ull;
 constexpr uint64_t RUBY_EN_REV2 = 0x519b296bb6175813ull;
 constexpr uint64_t SAPPHIRE_EN_REV1 = 0x9a9b1d57395d72d0ull;
 constexpr uint64_t SAPPHIRE_EN_REV2 = 0xadcf097637292a76ull;
 
-constexpr bool isEnglishRubySapphire(uint64_t id) {
-    return id == RUBY_US_REV0 || id == RUBY_EN_REV1 || id == RUBY_EN_REV2 ||
-        id == SAPPHIRE_US_REV0 || id == SAPPHIRE_EN_REV1 || id == SAPPHIRE_EN_REV2;
+constexpr uint32_t fourcc(const char (&code)[5]) {
+    return (static_cast<uint32_t>(static_cast<uint8_t>(code[0])) << 24) |
+        (static_cast<uint32_t>(static_cast<uint8_t>(code[1])) << 16) |
+        (static_cast<uint32_t>(static_cast<uint8_t>(code[2])) << 8) |
+        static_cast<uint32_t>(static_cast<uint8_t>(code[3]));
 }
 
-constexpr bool isHoennCableRom(uint64_t id) {
-    return isEnglishRubySapphire(id) || id == POKEMON_EMERALD_US_ROM_FINGERPRINT;
+// Japanese canonical identities are synthetic values, not fourcc-packed,
+// so map the game code to the existing constant instead of deriving a
+// new numeric identity from the code.
+constexpr uint64_t japaneseProfileIdentity(const char (&code)[5]) {
+    return fourcc(code) == fourcc("AXVJ") ? RUBY_JP
+        : fourcc(code) == fourcc("AXPJ") ? SAPPHIRE_JP
+        : fourcc(code) == fourcc("BPEJ") ? EMERALD_JP
+        : fourcc(code) == fourcc("BPRJ") ? FIRERED_JP
+        : fourcc(code) == fourcc("BPGJ") ? LEAFGREEN_JP
+                                          : 0;
 }
 
-constexpr bool isGen3CableRom(uint64_t id) {
-    return isHoennCableRom(id) || isKantoRom(id);
+constexpr CartridgeProfile CARTRIDGE_PROFILES[] = {
+    // English Hoenn: Ruby/Sapphire have no Wireless Adapter support.
+    {RUBY_US_REV0, CartridgeLanguage::English, CartridgeFamily::Hoenn, false, false},
+    {RUBY_EN_REV1, CartridgeLanguage::English, CartridgeFamily::Hoenn, false, false},
+    {RUBY_EN_REV2, CartridgeLanguage::English, CartridgeFamily::Hoenn, false, false},
+    {SAPPHIRE_US_REV0, CartridgeLanguage::English, CartridgeFamily::Hoenn, false, false},
+    {SAPPHIRE_EN_REV1, CartridgeLanguage::English, CartridgeFamily::Hoenn, false, false},
+    {SAPPHIRE_EN_REV2, CartridgeLanguage::English, CartridgeFamily::Hoenn, false, false},
+    {POKEMON_EMERALD_US_ROM_FINGERPRINT, CartridgeLanguage::English,
+     CartridgeFamily::Hoenn, true, false},
+    // English Kanto.
+    {FIRERED_US_REV0, CartridgeLanguage::English, CartridgeFamily::Kanto, true, false},
+    {FIRERED_US_REV1, CartridgeLanguage::English, CartridgeFamily::Kanto, true, false}, // BPRE rev 1
+    {LEAFGREEN_US_REV0, CartridgeLanguage::English, CartridgeFamily::Kanto, true, false},
+    {LEAFGREEN_US_REV1, CartridgeLanguage::English, CartridgeFamily::Kanto, true, false}, // BPGE rev 1
+    // Japanese Gen 3: unverified, opt-in required for mixed pairings.
+    {japaneseProfileIdentity("AXVJ"), CartridgeLanguage::Japanese,
+     CartridgeFamily::Hoenn, false, true},
+    {japaneseProfileIdentity("AXPJ"), CartridgeLanguage::Japanese,
+     CartridgeFamily::Hoenn, false, true},
+    {japaneseProfileIdentity("BPEJ"), CartridgeLanguage::Japanese,
+     CartridgeFamily::Hoenn, true, true},
+    {japaneseProfileIdentity("BPRJ"), CartridgeLanguage::Japanese,
+     CartridgeFamily::Kanto, true, true},
+    {japaneseProfileIdentity("BPGJ"), CartridgeLanguage::Japanese,
+     CartridgeFamily::Kanto, true, true},
+};
+
+constexpr const CartridgeProfile *cartridgeProfile(uint64_t id) {
+    for (const auto &profile : CARTRIDGE_PROFILES)
+        if (profile.identity == id) return &profile;
+    return nullptr;
 }
 
-constexpr bool isEnglishRfuRom(uint64_t id) {
-    return isKantoRom(id) || id == POKEMON_EMERALD_US_ROM_FINGERPRINT;
+constexpr bool isJapaneseProfile(const CartridgeProfile *profile) {
+    return profile && profile->language == CartridgeLanguage::Japanese;
+}
+
+// Japanese Ruby/Sapphire: the only Japanese Hoenn profiles without
+// Wireless Adapter support in the original games.
+constexpr bool isJapaneseRubySapphireProfile(const CartridgeProfile *profile) {
+    return isJapaneseProfile(profile) &&
+        profile->family == CartridgeFamily::Hoenn && !profile->wireless;
 }
 
 // Discovery probe progress is a per-cartridge measured behavior, not a
@@ -858,30 +923,31 @@ constexpr bool emeraldProbeProgressHost(uint64_t id, bool allowUnverified) {
         (allowUnverified && id == EMERALD_JP);
 }
 
-constexpr bool isJapaneseRubySapphire(uint64_t id) {
-    return id == RUBY_JP || id == SAPPHIRE_JP;
-}
-
 constexpr bool compatibleCartridges(LinkDevice device, uint64_t local, uint64_t peer,
                                     bool allowUnverified = false) {
+    const auto *localProfile = cartridgeProfile(local);
+    const auto *peerProfile = cartridgeProfile(peer);
     // Permanent incompatibility first: Japanese Ruby/Sapphire have no
     // Wireless Adapter support, even against an identical cartridge.
     if (device == LinkDevice::WirelessAdapter &&
-        (isJapaneseRubySapphire(local) || isJapaneseRubySapphire(peer)))
+        (isJapaneseRubySapphireProfile(localProfile) ||
+         isJapaneseRubySapphireProfile(peerProfile)))
         return false;
     if (local == peer) return true;
-    if (device == LinkDevice::WirelessAdapter) {
-        if (isEnglishRfuRom(local) && isEnglishRfuRom(peer)) return true;
-        // Unverified opt-in: Japanese Emerald/FireRed/LeafGreen only.
-        // Japanese Ruby/Sapphire have no wireless in the original games,
-        // and Japanese<->English pairings stay blocked.
-        return allowUnverified && isJapaneseRfuRom(local) &&
-            isJapaneseRfuRom(peer);
-    }
-    if (device != LinkDevice::LinkCable) return false;
-    if (isGen3CableRom(local) && isGen3CableRom(peer)) return true;
-    return allowUnverified && isJapaneseGen3Rom(local) &&
-        isJapaneseGen3Rom(peer);
+    if (!localProfile || !peerProfile) return false;
+    // Mixed pairings stay within one language. Verified (English)
+    // profiles link freely; unverified (Japanese) profiles require the
+    // opt-in. Wireless additionally requires both original games to
+    // support the Wireless Adapter.
+    if (localProfile->language != peerProfile->language) return false;
+    if (device == LinkDevice::WirelessAdapter &&
+        !(localProfile->wireless && peerProfile->wireless))
+        return false;
+    if (device != LinkDevice::WirelessAdapter &&
+        device != LinkDevice::LinkCable)
+        return false;
+    return (!localProfile->needsOptIn && !peerProfile->needsOptIn) ||
+        allowUnverified;
 }
 
 // Actionable rejection reason for an incompatible pair. Permanent
@@ -891,19 +957,25 @@ constexpr const char *cartridgeCompatibilityError(LinkDevice device,
                                                   uint64_t local,
                                                   uint64_t peer,
                                                   bool allowUnverified) {
+    const auto *localProfile = cartridgeProfile(local);
+    const auto *peerProfile = cartridgeProfile(peer);
     // Cross-language first: suggesting Link Cable for Japanese
     // Ruby/Sapphire Wireless would still not link against English.
     const bool japaneseEnglish =
-        (isJapaneseGen3Rom(local) && isGen3CableRom(peer)) ||
-        (isGen3CableRom(local) && isJapaneseGen3Rom(peer));
+        (isJapaneseProfile(localProfile) && peerProfile &&
+         peerProfile->language == CartridgeLanguage::English) ||
+        (localProfile &&
+         localProfile->language == CartridgeLanguage::English &&
+         isJapaneseProfile(peerProfile));
     if (japaneseEnglish)
         return "Japanese and English cartridges cannot link with each other.";
     if (device == LinkDevice::WirelessAdapter &&
-        (isJapaneseRubySapphire(local) || isJapaneseRubySapphire(peer)))
+        (isJapaneseRubySapphireProfile(localProfile) ||
+         isJapaneseRubySapphireProfile(peerProfile)))
         return "Japanese Ruby/Sapphire do not support the Wireless "
                "Adapter. Use Link Cable.";
-    if (!allowUnverified && isJapaneseGen3Rom(local) &&
-        isJapaneseGen3Rom(peer) &&
+    if (!allowUnverified && isJapaneseProfile(localProfile) &&
+        isJapaneseProfile(peerProfile) &&
         compatibleCartridges(device, local, peer, true))
         return "GBA Netplay Japanese cartridge pairing is unverified; enable "
                "'Allow unverified cartridges' in Core Options on both peers "
@@ -916,11 +988,11 @@ constexpr const char *cartridgeCompatibilityError(LinkDevice device,
 // RTC presence is an auxiliary identification check only: mismatches are
 // logged, never blocking (see logStorageDiagnostics).
 constexpr std::optional<size_t> expectedRtcSize(uint64_t id) {
-    if (isKantoRom(id) || isJapaneseKantoRom(id)) return 0;
-    if (isEnglishRubySapphire(id) || isJapaneseHoennRom(id) ||
-        id == POKEMON_EMERALD_US_ROM_FINGERPRINT)
-        return LOTUSGBA::GbaCartridgeRtc::STORAGE_SIZE;
-    return std::nullopt;
+    const auto *profile = cartridgeProfile(id);
+    if (!profile) return std::nullopt;
+    return profile->family == CartridgeFamily::Kanto
+        ? std::optional<size_t>{0}
+        : std::optional<size_t>{LOTUSGBA::GbaCartridgeRtc::STORAGE_SIZE};
 }
 
 const char *cartridgeProfileName(uint64_t id) {
@@ -929,10 +1001,12 @@ const char *cartridgeProfileName(uint64_t id) {
     if (id == EMERALD_JP) return "Japanese Emerald (BPEJ)";
     if (id == FIRERED_JP) return "Japanese FireRed (BPRJ)";
     if (id == LEAFGREEN_JP) return "Japanese LeafGreen (BPGJ)";
-    if (isKantoRom(id)) return "English FireRed/LeafGreen";
-    if (isEnglishRubySapphire(id)) return "English Ruby/Sapphire";
-    if (id == POKEMON_EMERALD_US_ROM_FINGERPRINT) return "English Emerald";
-    return "unknown cartridge";
+    const auto *profile = cartridgeProfile(id);
+    if (!profile || profile->language != CartridgeLanguage::English)
+        return "unknown cartridge";
+    if (profile->family == CartridgeFamily::Kanto)
+        return "English FireRed/LeafGreen";
+    return profile->wireless ? "English Emerald" : "English Ruby/Sapphire";
 }
 
 // RTC and peer save-size differences are diagnostics, not gates: each peer
@@ -972,6 +1046,54 @@ void logStorageDiagnostics(uint64_t local, uint64_t peer, size_t localSaveSize,
         logMessage(RETRO_LOG_INFO, message);
     }
 }
+
+// Profile table coverage: every known identity resolves with the
+// expected fields, unknown identities have no profile, and no identity
+// appears twice (a duplicate row would shadow the later one).
+constexpr bool cartridgeProfilesAreUnique() {
+    for (const auto &a : CARTRIDGE_PROFILES)
+        for (const auto &b : CARTRIDGE_PROFILES)
+            if (&a != &b && a.identity == b.identity) return false;
+    return true;
+}
+static_assert(cartridgeProfilesAreUnique());
+static_assert(cartridgeProfile(0) == nullptr);
+static_assert(cartridgeProfile(0xdeadbeefdeadbeefull) == nullptr);
+static_assert(cartridgeProfile(RUBY_US_REV0) &&
+              !cartridgeProfile(RUBY_US_REV0)->wireless &&
+              !cartridgeProfile(RUBY_US_REV0)->needsOptIn);
+static_assert(cartridgeProfile(SAPPHIRE_EN_REV2) &&
+              cartridgeProfile(SAPPHIRE_EN_REV2)->family ==
+                  CartridgeFamily::Hoenn);
+static_assert(cartridgeProfile(POKEMON_EMERALD_US_ROM_FINGERPRINT) &&
+              cartridgeProfile(POKEMON_EMERALD_US_ROM_FINGERPRINT)->wireless);
+static_assert(cartridgeProfile(FIRERED_US_REV0) &&
+              cartridgeProfile(FIRERED_US_REV0)->family ==
+                  CartridgeFamily::Kanto);
+static_assert(cartridgeProfile(LEAFGREEN_US_REV1) &&
+              cartridgeProfile(LEAFGREEN_US_REV1)->wireless &&
+              !cartridgeProfile(LEAFGREEN_US_REV1)->needsOptIn);
+static_assert(cartridgeProfile(RUBY_JP) &&
+              cartridgeProfile(RUBY_JP)->needsOptIn &&
+              !cartridgeProfile(RUBY_JP)->wireless);
+static_assert(cartridgeProfile(SAPPHIRE_JP) &&
+              isJapaneseRubySapphireProfile(cartridgeProfile(SAPPHIRE_JP)));
+static_assert(cartridgeProfile(EMERALD_JP) &&
+              cartridgeProfile(EMERALD_JP)->wireless &&
+              cartridgeProfile(EMERALD_JP)->needsOptIn);
+static_assert(cartridgeProfile(FIRERED_JP) &&
+              cartridgeProfile(FIRERED_JP)->family ==
+                  CartridgeFamily::Kanto);
+static_assert(cartridgeProfile(LEAFGREEN_JP) &&
+              cartridgeProfile(LEAFGREEN_JP)->language ==
+                  CartridgeLanguage::Japanese);
+// Game-code mapping must reproduce the existing canonical identities.
+static_assert(japaneseProfileIdentity("AXVJ") == RUBY_JP);
+static_assert(japaneseProfileIdentity("AXPJ") == SAPPHIRE_JP);
+static_assert(japaneseProfileIdentity("BPEJ") == EMERALD_JP);
+static_assert(japaneseProfileIdentity("BPRJ") == FIRERED_JP);
+static_assert(japaneseProfileIdentity("BPGJ") == LEAFGREEN_JP);
+static_assert(japaneseProfileIdentity("XXXX") == 0);
 
 static_assert(!compatibleCartridges(LinkDevice::WirelessAdapter, RUBY_US_REV0, LEAFGREEN_US_REV0));
 static_assert(compatibleCartridges(LinkDevice::LinkCable, FIRERED_US_REV0, LEAFGREEN_US_REV0));
@@ -1066,7 +1188,8 @@ void receiveStartup(const uint8_t *data, size_t size) {
         throw std::runtime_error(cartridgeCompatibilityError(
             loadedLinkDevice, local, peer, loadedAllowUnverified));
     if (loadedAllowUnverified &&
-        (isJapaneseGen3Rom(local) || isJapaneseGen3Rom(peer))) {
+        (isJapaneseProfile(cartridgeProfile(local)) ||
+         isJapaneseProfile(cartridgeProfile(peer)))) {
         char message[224];
         std::snprintf(message, sizeof(message),
                       "GBA Netplay unverified Japanese pairing: %s <-> %s via %s; not a Verified combination, save risk is the player's",
@@ -1312,13 +1435,15 @@ void startRemoteEmulation() {
     const bool englishEmerald = loadedRom.size() > 0xAF &&
         std::equal(loadedRom.begin() + 0xAC, loadedRom.begin() + 0xB0, "BPEE");
     const auto id = cartridgeIdentity();
-    const bool japanese = isJapaneseGen3Rom(id);
-    const bool cableAllowed = englishEmerald || isEnglishRubySapphire(id) ||
-        isKantoRom(id) || (loadedAllowUnverified && japanese);
+    const auto *profile = cartridgeProfile(id);
+    const bool japanese = isJapaneseProfile(profile);
+    const bool cableAllowed = englishEmerald ||
+        (profile && profile->language == CartridgeLanguage::English) ||
+        (loadedAllowUnverified && japanese);
     if ((cable && !cableAllowed) || (!cable && !hasPokemonRfuProfile())) {
         // Permanent incompatibility first: the opt-in cannot give
         // Japanese Ruby/Sapphire Wireless Adapter support.
-        if (!cable && isJapaneseRubySapphire(id))
+        if (!cable && isJapaneseRubySapphireProfile(profile))
             failNetplay("Japanese Ruby/Sapphire do not support the "
                         "Wireless Adapter. Use Link Cable.");
         else if (japanese && !loadedAllowUnverified)
@@ -1409,12 +1534,12 @@ void startRemoteEmulation() {
             ? "GBA Netplay started buffered Pokemon cable (English Emerald)"
             : japanese
                 ? "GBA Netplay started buffered Pokemon cable (unverified Japanese profile)"
-                : isKantoRom(id)
+                : profile && profile->family == CartridgeFamily::Kanto
                     ? "GBA Netplay started buffered Pokemon cable (English FireRed/LeafGreen)"
                     : "GBA Netplay started buffered Pokemon cable (English Ruby/Sapphire)");
         return;
     }
-    const bool kanto = isKantoRom(id) || isJapaneseKantoRom(id);
+    const bool kanto = profile && profile->family == CartridgeFamily::Kanto;
     const auto rfuId = [](uint16_t clientId) {
         return clientId == 0xFFFF ? uint16_t{1}
                                   : static_cast<uint16_t>(clientId + 1);
