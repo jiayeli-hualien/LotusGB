@@ -256,7 +256,7 @@ static inline void _RES(uint8_t *value, const uint8_t &opcode) {
     // reset means clear bit
     const int pos = getLHS_Idx(opcode);
     const int MASK = ~(1<<pos);
-    *value &= MASK;
+    *value = static_cast<uint8_t>(*value & MASK);
 }
 
 SUB_FUNC_IMPL(RES) {
@@ -274,7 +274,7 @@ SUB_FUNC_IMPL(RES_MEMVAL_MemWriteIndirectHL) {
 static inline void _SET(uint8_t *value, const uint8_t &opcode) {
     const int pos = getLHS_Idx(opcode);
     const int MASK = (1<<pos);
-    *value |= MASK;
+    *value = static_cast<uint8_t>(*value | MASK);
 }
 
 SUB_FUNC_IMPL(SET) {

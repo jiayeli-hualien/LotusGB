@@ -10,3 +10,39 @@ __pycache__/
 
 # Removed tooling and its locally generated game-derived data; do not re-add.
 /tools/emerald_agent/
+
+# Local game files, saves, captures and secrets: keep out of the repository.
+# Licensed test ROMs under tests/roms/ are the exception (see each README).
+*.gb
+*.gbc
+*.gba
+*.sgb
+!/tests/roms/**/*.gb
+!/tests/roms/**/*.gbc
+!/tests/roms/**/*.gba
+*.sav
+*.srm
+*.rtc
+*.state
+*.state.auto
+*.state[0-9]*
+*.savestate
+*.ss[0-9]
+*.sgm
+/*.png
+/*.jpg
+/*.jpeg
+/*.bmp
+/*.webp
+/screenshots/
+private-validation/
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.keystore
+id_rsa*
+id_ed25519*

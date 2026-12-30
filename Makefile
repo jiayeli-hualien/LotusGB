@@ -68,6 +68,11 @@ RETROARCH_INFO_DIR ?= $(HOME)/Library/Application Support/RetroArch/info
 
 all: build
 
+.PHONY: lint
+lint:
+	ruff check --no-cache tools tests
+	actionlint
+
 $(build_dir):
 	mkdir -p "$@"
 
@@ -143,6 +148,9 @@ test-gb: $(build_dir)
 	python3 tools/test_homebrew_check.py
 	python3 tools/test_serial_link_timing.py
 	python3 tools/test_run_headless_link.py
+	python3 tools/test_rom_runner_snapshot.py \
+		--runner "$(build_dir)/libretro_rom_runner$(test_exe_suffix)" \
+		--core "$(build_dir)/lotusgb_libretro.$(test_core_suffix)"
 	$(MAKE) -C $(src_dir)/lib ppu-frame-runner build_dir=$(build_dir)
 	python3 tools/test_ppu_frame_runner.py --runner "$(build_dir)/ppu_frame_runner$(test_exe_suffix)"
 

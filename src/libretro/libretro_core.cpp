@@ -4,7 +4,7 @@
 // version when a
 // build bypasses the Makefiles or has no release version.
 #ifndef LOTUS_CORE_VERSION
-#define LOTUS_CORE_VERSION "0.3.0"
+#define LOTUS_CORE_VERSION "0.3.1"
 #endif
 
 #include <algorithm>
@@ -35,11 +35,22 @@
 
 namespace {
 
+// Frame-based peer-byte timeout: deterministic in headless runs and
+// independent of frontend pacing. 300 frames is about five seconds at
+// the DMG frame rate, matching the previous wall-clock timeout. A
+// wall-clock floor also applies before idle completion (below), so a
+// fast-forwarding frontend cannot outrun a peer byte that is still
+// in flight over a high-latency link.
 #ifdef LOTUSGB_LIBRETRO_TEST_TIMEOUT_MS
-constexpr auto kNetpacketByteTimeout =
+// Keep the test frame budget small: sanitizer builds run each frame
+// slowly, and the timeout test sleeps between frames, so a large
+// budget can exceed its wall-clock deadline before timing out.
+constexpr uint64_t kNetpacketByteTimeoutFrames = 60;
+constexpr auto kNetpacketIdleWallFloor =
     std::chrono::milliseconds(LOTUSGB_LIBRETRO_TEST_TIMEOUT_MS);
 #else
-constexpr auto kNetpacketByteTimeout = std::chrono::seconds(5);
+constexpr uint64_t kNetpacketByteTimeoutFrames = 300;
+constexpr auto kNetpacketIdleWallFloor = std::chrono::seconds(1);
 #endif
 
 using LOTUSGB::GameBoySystem;
@@ -238,15 +249,31 @@ std::unique_ptr<GameBoySystem> emulatorSystem;
 void publishWorkRamMap() {
     if (!environmentCallback)
         return;
-    retro_memory_descriptor descriptor{};
+    // Libretro descriptors are static address-to-pointer entries, so the
+    // CGB banked window (0xD000) is republished whenever SVBK changes the
+    // visible bank. DMG work RAM is one flat 8 KiB descriptor.
+    std::array<retro_memory_descriptor, 2> descriptors{};
+    unsigned count = 0;
     if (emulatorSystem) {
-        descriptor.flags = RETRO_MEMDESC_CONST | RETRO_MEMDESC_SYSTEM_RAM;
-        descriptor.ptr = emulatorSystem->getFixedWorkRamData();
-        descriptor.start = 0xC000;
-        descriptor.len = emulatorSystem->getFixedWorkRamSize();
+        auto &fixed = descriptors[count++];
+        fixed.flags = RETRO_MEMDESC_SYSTEM_RAM;
+        fixed.ptr = emulatorSystem->getFixedWorkRamData();
+        fixed.start = 0xC000;
+        fixed.len = emulatorSystem->getFixedWorkRamSize();
+        if (uint8_t *banked = emulatorSystem->getBankedWorkRamData()) {
+            auto &window = descriptors[count++];
+            window.flags = RETRO_MEMDESC_SYSTEM_RAM;
+            window.ptr = banked;
+            window.start = 0xD000;
+            window.len = 0x1000;
+        }
     }
-    retro_memory_map map{&descriptor, emulatorSystem ? 1u : 0u};
+    retro_memory_map map{descriptors.data(), count};
     environmentCallback(RETRO_ENVIRONMENT_SET_MEMORY_MAPS, &map);
+}
+
+void bindWorkRamMapRepublish(GameBoySystem &system) {
+    system.setBankedWorkRamChangedCallback([] { publishWorkRamMap(); });
 }
 std::unique_ptr<GameBoySystem> linkPeer;
 std::vector<uint8_t> peerRom;
@@ -271,18 +298,27 @@ struct ExternalClockOffer {
     uint8_t value;
 };
 std::optional<ExternalClockOffer> netpacketExternalOffer;
+// Elapsed T-cycles when the guest last armed external clock. Pairing a
+// queued peer request is paced from this point (see
+// pairAvailableNetworkByte), never done inside the arm itself.
+std::optional<uint64_t> netpacketExternalArmCycle;
 std::optional<uint8_t> netpacketLocalTransferOffer;
 bool netpacketLocalTransferActive = false;
 bool netpacketLocalInternalClock = false;
+bool netpacketLocalFastClock = false;
+uint32_t netpacketLocalReplyTo = 0;
 bool netpacketLocalByteSent = false;
 bool netpacketPeerByteTimedOut = false;
 std::chrono::steady_clock::time_point netpacketTransferStarted{};
+uint64_t netpacketFrameCount = 0;
+uint64_t netpacketTransferStartedFrame = 0;
 struct PeerSerialByte {
     uint32_t sequence = 0;
     uint8_t value = 0xFF;
     bool internalClock = false;
     std::optional<uint8_t> externalOffer;
     uint16_t offer = 0;
+    uint32_t replyTo = 0;
 };
 std::deque<PeerSerialByte> netpacketPeerByteQueue;
 uint32_t netpacketLastReceivedPeerSequence = 0;
@@ -389,7 +425,10 @@ uint64_t netpacketSessionElapsedUs() {
 enum class LinkPacketType : uint8_t {
     ClockRequest = 4,
     ClockReply = 5,
-    PartyHello = 9
+    PartyHello = 9,
+    // Sender completed a pre-exchange probe with idle-line bits and
+    // withdraws its queued clock request (sequence = withdrawn byte).
+    ProbeWithdraw = 10
 };
 
 struct LinkBytePacket {
@@ -398,9 +437,13 @@ struct LinkBytePacket {
     uint8_t value;
     std::optional<uint8_t> externalOffer;
     uint16_t offer = 0;
+    // ClockReply only: sequence of the peer clock request this reply
+    // answers, so a delayed reply to a withdrawn probe can be told
+    // apart from a reply to the current transfer.
+    uint32_t replyTo = 0;
 };
 
-std::array<uint8_t, 15> encodeLinkPacket(const LinkBytePacket &packet) {
+std::array<uint8_t, 19> encodeLinkPacket(const LinkBytePacket &packet) {
     return {'L', 'G', 'B', 'L', static_cast<uint8_t>(packet.type),
             0,
             static_cast<uint8_t>(packet.sequence >> 24),
@@ -409,11 +452,15 @@ std::array<uint8_t, 15> encodeLinkPacket(const LinkBytePacket &packet) {
             static_cast<uint8_t>(packet.sequence), packet.value,
             static_cast<uint8_t>(packet.externalOffer.has_value()),
             packet.externalOffer.value_or(0), static_cast<uint8_t>(packet.offer >> 8),
-            static_cast<uint8_t>(packet.offer)};
+            static_cast<uint8_t>(packet.offer),
+            static_cast<uint8_t>(packet.replyTo >> 24),
+            static_cast<uint8_t>(packet.replyTo >> 16),
+            static_cast<uint8_t>(packet.replyTo >> 8),
+            static_cast<uint8_t>(packet.replyTo)};
 }
 
 std::optional<LinkBytePacket> decodeLinkPacket(const void *data, size_t size) {
-    if (!data || size != 15)
+    if (!data || size != 19)
         return std::nullopt;
     const auto *bytes = static_cast<const uint8_t *>(data);
     if (bytes[0] != 'L' || bytes[1] != 'G' || bytes[2] != 'B' ||
@@ -423,16 +470,23 @@ std::optional<LinkBytePacket> decodeLinkPacket(const void *data, size_t size) {
     const auto type = static_cast<LinkPacketType>(bytes[4]);
     if (type != LinkPacketType::ClockRequest &&
         type != LinkPacketType::ClockReply &&
-        type != LinkPacketType::PartyHello)
+        type != LinkPacketType::PartyHello &&
+        type != LinkPacketType::ProbeWithdraw)
         return std::nullopt;
     if (type == LinkPacketType::ClockReply && bytes[11])
         return std::nullopt;
     const uint32_t sequence = (static_cast<uint32_t>(bytes[6]) << 24) |
                               (static_cast<uint32_t>(bytes[7]) << 16) |
                               (static_cast<uint32_t>(bytes[8]) << 8) | bytes[9];
+    const uint32_t replyTo = (static_cast<uint32_t>(bytes[15]) << 24) |
+                             (static_cast<uint32_t>(bytes[16]) << 16) |
+                             (static_cast<uint32_t>(bytes[17]) << 8) | bytes[18];
+    if (type != LinkPacketType::ClockReply && replyTo != 0)
+        return std::nullopt;
     return LinkBytePacket{type, sequence, bytes[10],
                           bytes[11] ? std::optional<uint8_t>{bytes[12]} : std::nullopt,
-                          static_cast<uint16_t>((bytes[13] << 8) | bytes[14])};
+                          static_cast<uint16_t>((bytes[13] << 8) | bytes[14]),
+                          replyTo};
 }
 
 void sendLinkPacket(const LinkBytePacket &packet) {
@@ -525,18 +579,7 @@ void createPartyClone() {
         return;
     try {
         auto clone = std::make_unique<PartyClone>();
-        const auto copyStorage =
-            [](const std::shared_ptr<std::vector<uint8_t>> &storage) {
-                return storage
-                           ? std::make_shared<std::vector<uint8_t>>(*storage)
-                           : nullptr;
-            };
-        clone->system = std::make_unique<GameBoySystem>(
-            loadedRom, loadedHardwareModel,
-            copyStorage(emulatorSystem->getSaveRamStorage()),
-            copyStorage(emulatorSystem->getRtcStorage()), loadedBootRom);
-        const auto snapshot = emulatorSystem->saveState();
-        clone->system->loadState(snapshot.data(), snapshot.size());
+        clone->system = emulatorSystem->createSnapshotClone();
         PartyClone *raw = clone.get();
         if (partyGeneration == 1) {
             // The Gen 1 snapshot follows the first paired preamble.
@@ -827,6 +870,15 @@ void beginLocalNetworkTransfer(bool internalClock) {
     if (!netpacketLocalTransferActive) {
         netpacketLocalTransferActive = true;
         netpacketLocalInternalClock = internalClock;
+        // SC bit 1 is the CGB fast-clock select, but DmgSerial::read
+        // forces unused SC bits high on DMG (and in DMG-compatibility
+        // mode), so the bit alone would misclassify every DMG
+        // normal-clock transfer as fast. Require native CGB mode.
+        netpacketLocalFastClock =
+            emulatorSystem->getHardwareModel() ==
+                LOTUSGB::HardwareModel::CgbE &&
+            !emulatorSystem->isDmgCompatibilityMode() &&
+            (emulatorSystem->getSerialControl() & 0x02) != 0;
         netpacketLocalTransferSequence = ++netpacketSequence;
         netpacketLocalOutgoingByte = emulatorSystem->getSerialData();
         netpacketLocalTransferOffer.reset();
@@ -841,6 +893,7 @@ void beginLocalNetworkTransfer(bool internalClock) {
         netpacketLocalByteSent = false;
         netpacketPeerByteTimedOut = false;
         netpacketTransferStarted = std::chrono::steady_clock::now();
+        netpacketTransferStartedFrame = netpacketFrameCount;
         netpacketDiagnostics.pendingSequence = netpacketLocalTransferSequence;
         logSerialDiagnosticState("transfer-start",
                                  netpacketLocalTransferSequence,
@@ -867,6 +920,59 @@ void markPendingNetworkByteTimedOut() {
                              netpacketLocalTransferSequence,
                              RETRO_LOG_WARN, true);
     logNetpacketDiagnostics("serial byte timeout");
+}
+
+// Fast clock is latched at transfer start only for native CGB. The cancel
+// callback runs after SC has been cleared, so it cannot use the live SC bits.
+bool isPendingIdleProbe() {
+    return netpacketLocalTransferActive && netpacketLocalInternalClock &&
+           netpacketLocalFastClock && netpacketDiagnostics.bytesPaired == 0;
+}
+
+// Some games probe the serial port with an internal-clock transfer
+// before any link exchange has happened (observed at boot in the
+// Japanese Crystal cartridge; the English release does not probe).
+// On real hardware an idle peer leaves the serial input high, so the
+// transfer completes with 0xFF. The connected byte-pairing path used
+// to wait forever for a peer byte that a non-probing peer never
+// sends, hanging the game at a white screen. After the frame timeout,
+// complete such a pre-exchange probe with idle-line bits. This is
+// deliberately restricted to fast-clock transfers before the first
+// paired byte of the session: the boot probe uses the fast clock,
+// while the Cable Club readiness check uses the normal clock and
+// must keep waiting for a peer that is still walking through its
+// dialogue. A stall in the middle of an exchange must stay visible
+// (timeout log, late byte can still resume) instead of being silently
+// completed with fabricated data.
+bool completeIdleProbeTransfer() {
+    if (!isPendingIdleProbe() || !emulatorSystem ||
+        !netpacketPeerByteQueue.empty() ||
+        emulatorSystem->getSerialBitsTransferred() != 0 ||
+        // Re-check current SC: game may cancel fast transfer and
+        // restart normal; stale fast flag must not qualify it.
+        (emulatorSystem->getSerialControl() & 0x83) != 0x83 ||
+        emulatorSystem->getHardwareModel() != LOTUSGB::HardwareModel::CgbE ||
+        emulatorSystem->isDmgCompatibilityMode())
+        return false;
+    if (!emulatorSystem->completeSerialNetworkByte(0xFF))
+        return false;
+    // Do not advance the expected peer sequence: the peer's sequence
+    // stream is independent, and its first real byte must still pair
+    // with a later local transfer.
+    // Tell the peer to drop our queued probe request; otherwise a
+    // game that probes repeatedly fills the peer's byte queue until
+    // its safety limit kills the session.
+    sendLinkPacket({LinkPacketType::ProbeWithdraw,
+                    netpacketLocalTransferSequence, 0xFF, std::nullopt, 0});
+    // The idle-line byte is not peer traffic, so the party detector
+    // does not observe it.
+    logMessage(RETRO_LOG_WARN,
+               "Completed pre-exchange serial probe with idle-line bits (0xFF); peer sent no byte");
+    logSerialDiagnosticState("idle-probe-complete",
+                             netpacketLocalTransferSequence,
+                             RETRO_LOG_WARN, true);
+    finishLocalNetworkTransfer();
+    return true;
 }
 
 void publishLocalNetworkByte() {
@@ -918,7 +1024,8 @@ void publishLocalNetworkByte() {
     sendLinkPacket({netpacketLocalInternalClock ? LinkPacketType::ClockRequest
                                               : LinkPacketType::ClockReply,
                     netpacketLocalTransferSequence,
-                    netpacketLocalOutgoingByte, netpacketLocalTransferOffer, partyOffer});
+                    netpacketLocalOutgoingByte, netpacketLocalTransferOffer, partyOffer,
+                    netpacketLocalInternalClock ? 0 : netpacketLocalReplyTo});
 }
 
 bool completeLocalNetworkTransferFromQueue() {
@@ -1066,13 +1173,28 @@ bool completeLocalNetworkTransferFromQueue() {
 
 bool pairAvailableNetworkByte() {
     // An armed external port can update SB while waiting. Sample it only
-    // when the peer actually supplies a clock request.
-    if (!netpacketLocalTransferActive && emulatorSystem &&
+    // when the peer actually supplies a clock request, and pace the
+    // pairing like a real internal-clock peer (one byte per 4096
+    // T-cycles at 8192 Hz): the game's completion ISR re-arms external
+    // clock with the 0xFE no-data sentinel in SB, and the main loop
+    // queues the real next byte into SB afterwards. Pairing a queued
+    // request the instant the port arms samples the sentinel instead
+    // of that byte; during party-block audit the sentinel also fails
+    // the outgoing-byte check and kills the session. This mirrors the
+    // pacing the party clone already applies to its external port.
+    constexpr uint64_t kExternalBytePeriodTCycles = 4096;
+    const uint64_t elapsed = emulatorSystem
+        ? emulatorSystem->getElapsedTCycles() : 0;
+    const bool armPaced =
+        !netpacketExternalArmCycle || elapsed < *netpacketExternalArmCycle ||
+        elapsed - *netpacketExternalArmCycle >= kExternalBytePeriodTCycles;
+    if (!netpacketLocalTransferActive && emulatorSystem && armPaced &&
         (emulatorSystem->getSerialControl() & 0x81) == 0x80 &&
         !netpacketPeerByteQueue.empty() &&
         netpacketPeerByteQueue.front().internalClock &&
         netpacketPeerByteQueue.front().sequence ==
             netpacketExpectedPeerSequence) {
+        netpacketLocalReplyTo = netpacketPeerByteQueue.front().sequence;
         beginLocalNetworkTransfer(false);
         publishLocalNetworkByte();
     }
@@ -1090,9 +1212,13 @@ void serviceNetworkSerialTransfer() {
     pairAvailableNetworkByte();
 
     if (netpacketLocalTransferActive && !netpacketPeerByteTimedOut &&
-        std::chrono::steady_clock::now() - netpacketTransferStarted >=
-            kNetpacketByteTimeout)
+        netpacketFrameCount - netpacketTransferStartedFrame >=
+            kNetpacketByteTimeoutFrames)
         markPendingNetworkByteTimedOut();
+    if (netpacketLocalTransferActive && netpacketPeerByteTimedOut &&
+        std::chrono::steady_clock::now() - netpacketTransferStarted >=
+            kNetpacketIdleWallFloor)
+        completeIdleProbeTransfer();
 }
 
 std::optional<bool> exchangeNetworkBit(bool outgoing) {
@@ -1109,14 +1235,32 @@ std::optional<bool> exchangeNetworkBit(bool outgoing) {
 
 void bindNetworkSerial(GameBoySystem &system) {
     netpacketExternalOffer.reset();
+    netpacketExternalArmCycle.reset();
     system.setSerialClockCallback(exchangeNetworkBit);
     // Capture the external-clock offer on every model, including DMG and
     // DMG-compatibility cartridges: Gen 1 link establishment arms external
     // clock with role byte 02 and immediately switches to internal clock
     // with 01 on both ends, so arbitration needs the DMG side's offer too.
+    // This callback runs synchronously inside the guest's SC write, so
+    // it must not pair a queued peer byte here: completing the transfer
+    // inside the write samples SB before the main loop can replace the
+    // ISR's 0xFE sentinel with the real next byte. Record the arm time
+    // and let pairAvailableNetworkByte pace the pairing from the poll,
+    // receive and frame-boundary paths.
     system.setSerialExternalArmCallback([&system] {
+        netpacketExternalArmCycle = system.getElapsedTCycles();
         if (netpacketConnected && !netpacketFailed)
             netpacketExternalOffer = {system.getElapsedTCycles(), system.getSerialData()};
+    });
+    system.setSerialTransferCancelCallback([] {
+        // Gold/Silver retry the same byte by clearing and re-arming SC.
+        // Keep its sequence alive so an in-flight reply still matches.
+        if (!isPendingIdleProbe())
+            return;
+        if (netpacketConnected && !netpacketFailed && netpacketSend)
+            sendLinkPacket({LinkPacketType::ProbeWithdraw,
+                            netpacketLocalTransferSequence, 0xFF, std::nullopt, 0});
+        finishLocalNetworkTransfer();
     });
 }
 
@@ -1138,12 +1282,14 @@ void netpacketStart(uint16_t clientId, retro_netpacket_send_t send,
     netpacketLocalTransferSequence = 0;
     netpacketLocalOutgoingByte = 0xFF;
     netpacketExternalOffer.reset();
+    netpacketExternalArmCycle.reset();
     netpacketLocalTransferOffer.reset();
     netpacketLocalTransferActive = false;
     netpacketLocalByteSent = false;
     netpacketPeerByteTimedOut = false;
     netpacketTransferStarted = {};
     netpacketPeerByteQueue.clear();
+    netpacketLocalReplyTo = 0;
     netpacketLastReceivedPeerSequence = 0;
     netpacketHasReceivedPeerSequence = false;
     netpacketExpectedPeerSequence = 1;
@@ -1293,6 +1439,18 @@ void netpacketReceive(const void *data, size_t size, uint16_t clientId) {
         return;
     }
 
+    if (packet->type == LinkPacketType::ProbeWithdraw) {
+        // The peer completed this probe locally with idle-line bits.
+        // Drop its queued request so it is not paired with a later
+        // local transfer, and advance past its sequence.
+        while (!netpacketPeerByteQueue.empty() &&
+               netpacketPeerByteQueue.front().sequence <= packet->sequence)
+            netpacketPeerByteQueue.pop_front();
+        if (netpacketExpectedPeerSequence <= packet->sequence)
+            netpacketExpectedPeerSequence = packet->sequence + 1;
+        return;
+    }
+
     try {
         ++netpacketDiagnostics.peerBytesReceived;
         if (netpacketHasReceivedPeerSequence &&
@@ -1321,6 +1479,18 @@ void netpacketReceive(const void *data, size_t size, uint16_t clientId) {
         netpacketHasReceivedPeerSequence = true;
         netpacketLastReceivedPeerSequence = packet->sequence;
         if (packet->type == LinkPacketType::ClockReply &&
+            packet->replyTo != netpacketLocalTransferSequence) {
+            // Delayed reply to a withdrawn probe (or to some other
+            // request): ProbeWithdraw cannot retract a reply already
+            // sent, so correlation is what keeps it from completing
+            // the current transfer with stale data.
+            ++netpacketDiagnostics.sequenceErrors;
+            if (packet->sequence == netpacketExpectedPeerSequence)
+                ++netpacketExpectedPeerSequence;
+            logMessage(RETRO_LOG_WARN, "Ignoring a serial clock reply to a withdrawn or non-current request");
+            return;
+        }
+        if (packet->type == LinkPacketType::ClockReply &&
             (!netpacketLocalTransferActive || !netpacketLocalInternalClock)) {
             ++netpacketDiagnostics.sequenceErrors;
             if (packet->sequence == netpacketExpectedPeerSequence)
@@ -1336,7 +1506,8 @@ void netpacketReceive(const void *data, size_t size, uint16_t clientId) {
         }
         netpacketPeerByteQueue.push_back(
             {packet->sequence, packet->value,
-             packet->type == LinkPacketType::ClockRequest, packet->externalOffer, packet->offer});
+             packet->type == LinkPacketType::ClockRequest, packet->externalOffer, packet->offer,
+             packet->replyTo});
 
         const bool paired = pairAvailableNetworkByte();
         if (!paired && netpacketLocalTransferActive &&
@@ -1697,9 +1868,9 @@ void renderScreen(const GameBoySystem &system, unsigned slot, unsigned width) {
         const uint8_t gray = static_cast<uint8_t>(255 - shade * 85);
         const uint16_t rgb = colors[i];
         const auto expand = [](unsigned x) { return (x << 3) | (x >> 2); };
-        const uint8_t red = color ? expand(rgb & 31) : gray;
-        const uint8_t green = color ? expand((rgb >> 5) & 31) : gray;
-        const uint8_t blue = color ? expand((rgb >> 10) & 31) : gray;
+        const uint8_t red = color ? static_cast<uint8_t>(expand(rgb & 31)) : gray;
+        const uint8_t green = color ? static_cast<uint8_t>(expand((rgb >> 5) & 31)) : gray;
+        const uint8_t blue = color ? static_cast<uint8_t>(expand((rgb >> 10) & 31)) : gray;
         const size_t pixel = (i / VIDEO_WIDTH) * width + slot * VIDEO_WIDTH + i % VIDEO_WIDTH;
         if (useXrgb8888) {
             xrgb8888Frame[pixel] = (static_cast<uint32_t>(red) << 16) |
@@ -1924,6 +2095,7 @@ void retro_reset(void) {
         if (!linkPeer)
             bindNetworkSerial(*newSystem);
         bindCartridgeRumble(*newSystem);
+        bindWorkRamMapRepublish(*newSystem);
         if (linkPeer) {
             auto newPeer = std::make_unique<GameBoySystem>(peerRom, linkPeer->getHardwareModel(),
                 linkPeer->getSaveRamStorage(), linkPeer->getRtcStorage(), peerBootRom);
@@ -1948,6 +2120,7 @@ void retro_reset(void) {
 void retro_run(void) {
     if (!emulatorSystem)
         return;
+    ++netpacketFrameCount;
 
     const bool measureNetpacketRun = netpacketConnected;
     const auto runStarted = measureNetpacketRun
@@ -1999,6 +2172,15 @@ void retro_run(void) {
             } else {
                 frameProblemReported = false;
             }
+            // A peer clock request queued before the guest armed its
+            // external port (the peer reached its readiness check
+            // first) pairs at this frame boundary even if the
+            // frontend's netpacket poll cadence stalls; the pacing
+            // gate in pairAvailableNetworkByte keeps it from sampling
+            // SB before the main loop queues the real byte.
+            if (netpacketStarted && netpacketConnected &&
+                !netpacketFailed && netpacketSend)
+                pairAvailableNetworkByte();
             stepPartyClone();
             fastForwardPartyDigestion();
             renderFrame();
@@ -2119,6 +2301,7 @@ static bool loadContent(const retro_game_info *game, const retro_game_info *seco
         } else
             bindNetworkSerial(*newSystem);
         bindCartridgeRumble(*newSystem);
+        bindWorkRamMapRepublish(*newSystem);
         const bool hasMbc7Sensor = rom[0x0147] == 0x22;
         disableCartridgeSensor();
         const bool sensorEnabled = hasMbc7Sensor && enableCartridgeSensor();

@@ -3,10 +3,12 @@
 
 #include <algorithm>
 #include <cassert>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <limits>
 #include <stdexcept>
+#include <thread>
 #include <utility>
 
 namespace LOTUSGBA {
@@ -40,8 +42,21 @@ constexpr uint32_t CPU_CLOCK = 16'777'216;
 // This is not a model of a cable synchronizing console frame clocks; it preserves
 // actual SIO words and completion behavior while limiting guest-visible drift.
 constexpr uint64_t REMOTE_LINK_MAX_FRAME_LEAD = 2;
+// Roughly 100 ms of guest time covers several LAN polling intervals.
+// This is a per-probe limit, independent of the child's frame watermark.
+constexpr uint64_t EMERALD_PROBE_MAX_FRAMES = 6;
 constexpr uint64_t REMOTE_LINK_HOT_WINDOW_FRAMES = 8;
 constexpr size_t REMOTE_LINK_MAX_QUEUED_STARTS = 64;
+// Raw-discovery reply wait (Issue #105): when local wire time has elapsed
+// but the peer word has not arrived, poll the network briefly inside this
+// frontend frame instead of stall-returning immediately. Returning at once
+// quantizes every discovery round to a whole frontend frame (~16.7 ms)
+// even on LAN, which is the counter-dialogue stutter. All raw transfers
+// in one runFrame share the wait budget. On expiry the guest
+// stalls exactly as before. No word is fabricated and no guest-visible
+// timing changes when the reply lands inside the budget.
+constexpr auto REMOTE_WORD_WAIT_BUDGET = std::chrono::milliseconds(2);
+constexpr auto REMOTE_WORD_WAIT_POLL_INTERVAL = std::chrono::microseconds(100);
 constexpr size_t REMOTE_LINK_MAX_QUEUED_WORDS = 64;
 constexpr uint32_t EMERALD_LINK_TIMER3_CYCLES = 197 * 64;
 constexpr uint32_t CYCLES_PER_SCANLINE = 1232;
@@ -101,24 +116,33 @@ uint64_t romFingerprint(const std::vector<uint8_t>& rom) {
     return hash;
 }
 
-// English FireRed/LeafGreen Rev 1 uses a canonical header identity.
-// Other cartridges, including Rev 0, use the whole-ROM fingerprint.
+// English FireRed/LeafGreen Rev 1 and Japanese Gen 3 cartridges use a
+// canonical header identity (16 MiB, valid header complement, game code).
+// Other cartridges, including English Rev 0, use the whole-ROM fingerprint.
+// A canonical identity only selects a link profile; whether that profile
+// may link is decided by the caller (verified list or unverified opt-in).
 uint64_t cartridgeIdentity(const std::vector<uint8_t>& rom) {
     constexpr size_t GAME_CODE_OFFSET = 0xAC;
     constexpr size_t VERSION_OFFSET = 0xBC;
     constexpr size_t COMPLEMENT_OFFSET = 0xBD;
-    if (rom.size() == 16u * 1024u * 1024u &&
-        rom[VERSION_OFFSET] == 1) {
+    if (rom.size() == 16u * 1024u * 1024u) {
         uint8_t complement = 0x19;
         for (size_t i = 0xA0; i <= VERSION_OFFSET; ++i)
             complement = static_cast<uint8_t>(complement + rom[i]);
         if (static_cast<uint8_t>(-complement) == rom[COMPLEMENT_OFFSET]) {
-            if (std::equal(rom.begin() + GAME_CODE_OFFSET,
-                           rom.begin() + GAME_CODE_OFFSET + 4, "BPRE"))
+            const auto code = [&rom](const char *expected) {
+                return std::equal(rom.begin() + GAME_CODE_OFFSET,
+                                  rom.begin() + GAME_CODE_OFFSET + 4, expected);
+            };
+            if (rom[VERSION_OFFSET] == 1 && code("BPRE"))
                 return FIRERED_US_REV1;
-            if (std::equal(rom.begin() + GAME_CODE_OFFSET,
-                           rom.begin() + GAME_CODE_OFFSET + 4, "BPGE"))
+            if (rom[VERSION_OFFSET] == 1 && code("BPGE"))
                 return LEAFGREEN_US_REV1;
+            if (code("AXVJ")) return RUBY_JP;
+            if (code("AXPJ")) return SAPPHIRE_JP;
+            if (code("BPEJ")) return EMERALD_JP;
+            if (code("BPRJ")) return FIRERED_JP;
+            if (code("BPGJ")) return LEAFGREEN_JP;
         }
     }
     return romFingerprint(rom);
@@ -137,10 +161,11 @@ GbaSystem::GbaSystem(
     if (rom_.size() < 0xC4)
         throw std::invalid_argument("GBA ROM must contain a cartridge entry point");
     // Cache once: the serial bus checks the profile on every RFU transfer.
-    if (rom_.size() == 16u * 1024u * 1024u &&
-        (std::equal(rom_.begin() + 0xAC, rom_.begin() + 0xB0, "BPRE") ||
-         std::equal(rom_.begin() + 0xAC, rom_.begin() + 0xB0, "BPGE")))
-        kantoRfu_ = PokemonLink::isKantoRom(PokemonLink::cartridgeIdentity(rom_));
+    if (rom_.size() == 16u * 1024u * 1024u) {
+        const uint64_t identity = PokemonLink::cartridgeIdentity(rom_);
+        kantoRfu_ = PokemonLink::isKantoRom(identity);
+        japaneseRfu_ = PokemonLink::isJapaneseRfuRom(identity);
+    }
     if (!bios_.empty() && bios_.size() != 0x4000)
         throw std::invalid_argument("GBA BIOS must contain exactly 16 KiB");
     size_t expectedSize = 0;
@@ -350,20 +375,12 @@ void GbaSystem::reset() {
     rfuPendingTxClockChange_ = false;
     rfuParentAttemptPending_ = false;
     rfuParentReplyReady_ = false;
-    rfuDataAckPayloadPending_ = false;
     rfuPendingConsumedSequence_.reset();
     rfuLoginActive_ = false;
     rfuCommandSessionActive_ = false;
-    rfuMasterSwitchPending_ = false;
-    rfuAdapterClockMaster_ = false;
-    rfuAdapterAwaitingAck_ = false;
-    rfuAdapterEventCommand_ = 0;
-    rfuDisconnectEventPending_ = false;
-    rfuDisconnectPayloadPending_ = false;
-    rfuDisconnectEventSlotMask_ = 0;
-    rfuDisconnectEventReason_ = 0;
+    rfuAdapter_ = {};
+    rfuLink_.clearDisconnect();
     rfuBroadcastData_.fill(0);
-    rfuSystemConfig_ = 0;
     rfuSearchingChildren_ = false;
     rfuSearchingParents_ = false;
     externalWorkRam_.fill(0);
@@ -1104,6 +1121,7 @@ void GbaSystem::configureRemoteMultiplayerLink(
     sendRemoteFrame_ = std::move(sendFrame);
     predictRemoteWord_ = std::move(predictWord);
     sendRemoteDataBlock_ = std::move(sendDataBlock);
+    emeraldProbeProgress_ = false;
     remoteBufferedProtocolRequested_ = false;
     remotePredictedWords_.clear();
     remotePendingWords_.clear();
@@ -1385,6 +1403,9 @@ void GbaSystem::beginRemoteBufferedChildTransfer() {
     if (multiplayerBusy_ || remoteChildAwaitingSend_ || !remoteLinkConnected_ ||
         !inMultiplayerMode() || emulatedCycles_ < remoteNextChildPulseCycle_)
         return;
+    // A locally scheduled pulse starts outside a guest IO write. Charge
+    // idle cycles before arming SIO and sampling the VBlank offset.
+    flushPendingTick();
     ++remoteTransferSequence_;
     // The matched Emerald guest can reject the real handshake when its last
     // discovery count differs. Repeat the already observed parent handshake
@@ -1580,22 +1601,16 @@ void GbaSystem::configureRemoteRfuLink(
     rfuPendingConnectionSequence_ = 0;
     rfuNextDataSequence_ = 1;
     rfuPeerAdvertisementKnown_ = false;
-    rfuConnectionPending_ = false;
-    rfuConnected_ = false;
-    rfuAdapterEventCommand_ = 0;
-    rfuDisconnectEventPending_ = false;
-    rfuDisconnectPayloadPending_ = false;
-    rfuDisconnectEventSlotMask_ = 0;
-    rfuDisconnectEventReason_ = 0;
-    rfuAdapterClockMaster_ = false;
-    rfuAdapterAwaitingAck_ = false;
+    rfuClosing_.reset();
+    rfuLink_ = {};
+    if (rfuAdapter_.ownsClock())
+        rfuAdapter_ = {};
     rfuDataChannel_.reset(true);
     rfuRetainedTxData_.reset();
     rfuPendingTxData_.reset();
     rfuPendingTxClockChange_ = false;
     rfuParentAttemptPending_ = false;
     rfuParentReplyReady_ = false;
-    rfuDataAckPayloadPending_ = false;
     rfuPendingRadioEvents_ = 0;
     sendRfuAdvertisement_ = std::move(sendAdvertisement);
     sendRfuConnection_ = std::move(sendConnection);
@@ -1663,9 +1678,9 @@ void GbaSystem::rememberRfuGuestContext(const char *event, uint8_t command) {
         unsigned(pressedButtons_), unsigned(remoteInputLatch_),
         unsigned(read16Impl(REG_KEYINPUT)), loadIo16(REG_SIOCNT),
         loadIo16(REG_IE), loadIo16(REG_IF), loadIo16(REG_IME),
-        unsigned(rfuConnected_), rfuIsParent_ ? "parent" : "child",
-        rfuAdapterClockMaster_ ? "adapter" : "guest",
-        unsigned(rfuAdapterAwaitingAck_), unsigned(rfuAdapterEventCommand_),
+        unsigned(rfuLink_.connected()), rfuLink_.parent() ? "parent" : "child",
+        rfuAdapter_.ownsClock() ? "adapter" : "guest",
+        unsigned(rfuAdapter_.inFlight()), unsigned(rfuAdapter_.command()),
         rfuDataChannel_.queuedMessages(), rfuDataChannel_.expectedSequence(),
         rfuNextDataSequence_);
     if (rfuRecentGuestContexts_.size() == RECENT_CONTEXTS)
@@ -1703,9 +1718,9 @@ void GbaSystem::logRfuGuestContext(const char *event, uint8_t command,
         unsigned(pressedButtons_), unsigned(remoteInputLatch_),
         unsigned(read16Impl(REG_KEYINPUT)), loadIo16(REG_SIOCNT),
         loadIo16(REG_IE), loadIo16(REG_IF), loadIo16(REG_IME),
-        unsigned(rfuConnected_), rfuIsParent_ ? "parent" : "child",
-        rfuAdapterClockMaster_ ? "adapter" : "guest",
-        unsigned(rfuAdapterAwaitingAck_), unsigned(rfuAdapterEventCommand_),
+        unsigned(rfuLink_.connected()), rfuLink_.parent() ? "parent" : "child",
+        rfuAdapter_.ownsClock() ? "adapter" : "guest",
+        unsigned(rfuAdapter_.inFlight()), unsigned(rfuAdapter_.command()),
         rfuDataChannel_.queuedMessages(), rfuDataChannel_.expectedSequence(),
         rfuNextDataSequence_);
     logRfuDiagnostic(trace, essential);
@@ -1746,13 +1761,13 @@ bool GbaSystem::dispatchRfuAsync(uint32_t sequence, uint8_t payloadBytes,
     // No NI ACK, application block, or readiness payload is synthesized,
     // and there is no per-round reply pairing.
     // See docs/gba-rfu-implementation-reference.en.md: Asynchronous adapter.
-    if (rfuIsParent_ && clockChange) rfuParentReplyReady_ = true;
-    logRfuDataDiagnostic("tx_dispatch", sequence, payloadBytes, words, rfuIsParent_);
+    if (rfuLink_.parent() && clockChange) rfuParentReplyReady_ = true;
+    logRfuDataDiagnostic("tx_dispatch", sequence, payloadBytes, words, rfuLink_.parent());
     return true;
 }
 
 bool GbaSystem::rfuParentPollReady() const {
-    return rfuIsParent_ && rfuParentAttemptPending_ && rfuParentReplyReady_;
+    return rfuLink_.parent() && rfuParentAttemptPending_ && rfuParentReplyReady_;
 }
 
 void GbaSystem::logRfuFrameDiagnostic() {
@@ -1772,7 +1787,7 @@ void GbaSystem::logRfuFrameDiagnostic() {
         "pixels=%zu fb_hash=%08X siocnt=%04X ie=%04X if=%04X ime=%04X "
         "queued=%zu next_rx=%u next_tx=%u reply_ready=%u",
         static_cast<unsigned long long>(rfuGuestFrameCount_),
-        static_cast<unsigned long long>(emulatedCycles_), rfuIsParent_ ? "parent" : "child",
+        static_cast<unsigned long long>(emulatedCycles_), rfuLink_.parent() ? "parent" : "child",
         cpu_.programCounter(), cpu_.registerValue(14), cpu_.registerValue(13),
         cpu_.currentMode(), unsigned(cpu_.thumbState()), unsigned(cpu_.halted()),
         unsigned(pressedButtons_), unsigned(remoteInputLatch_),
@@ -1798,14 +1813,14 @@ void GbaSystem::logRfuDisconnectDiagnostic(uint8_t command) {
                   "next_tx=%u pending_events=%u clock=%s awaiting_ack=%u "
                   "serial_busy=%u siocnt=%04X rcnt=%04X",
                   command, cpu_.registerValue(15), cpu_.registerValue(14),
-                  unsigned(rfuConnected_), unsigned(rfuConnectionPending_),
+                  unsigned(rfuLink_.connected()), unsigned(rfuLink_.connecting()),
                   rfuDataChannel_.queuedMessages(),
-                  rfuIsParent_ ? "parent" : "child",
+                  rfuLink_.parent() ? "parent" : "child",
                   unsigned(rfuConnectedSlot_),
                   rfuDataChannel_.expectedSequence(),
                   rfuNextDataSequence_, rfuPendingRadioEvents_,
-                  rfuAdapterClockMaster_ ? "adapter" : "guest",
-                  unsigned(rfuAdapterAwaitingAck_),
+                  rfuAdapter_.ownsClock() ? "adapter" : "guest",
+                  unsigned(rfuAdapter_.inFlight()),
                   unsigned(normalSerialBusy_), read16Impl(REG_SIOCNT),
                   read16Impl(REG_RCNT));
     rfuDiagnosticLogger_(trace);
@@ -1830,7 +1845,7 @@ bool GbaSystem::receiveRemoteRfuConnectionRequest(
         sourceId != rfuPeerId_ ? "source_id" :
         targetId != rfuLocalId_ ? "target_id" :
         !rfuSearchingChildren_ ? "not_listening" :
-        rfuConnected_ ? "already_connected" : "accepted";
+        rfuLink_.connected() ? "already_connected" : "accepted";
     char trace[384];
     std::snprintf(trace, sizeof(trace),
         "RFU connection request: seq=%u expected=%u source=%u target=%u "
@@ -1838,18 +1853,17 @@ bool GbaSystem::receiveRemoteRfuConnectionRequest(
         "connected=%u pending=%u reason=%s",
         sequence, rfuExpectedIncomingConnectionSequence_, sourceId, targetId,
         rfuLocalId_, rfuPeerId_, unsigned(rfuSearchingChildren_),
-        unsigned(rfuSearchingParents_), unsigned(rfuConnected_),
-        unsigned(rfuConnectionPending_), reason);
+        unsigned(rfuSearchingParents_), unsigned(rfuLink_.connected()),
+        unsigned(rfuLink_.connecting()), reason);
     logRfuDiagnostic(trace, true);
     if (!remoteRfuEnabled_ ||
         sequence != rfuExpectedIncomingConnectionSequence_ ||
         sourceId != rfuPeerId_ || targetId != rfuLocalId_)
         return false;
     ++rfuExpectedIncomingConnectionSequence_;
-    if (!rfuSearchingChildren_ || rfuConnected_)
+    if (!rfuSearchingChildren_ || rfuLink_.connected())
         return false;
-    rfuConnected_ = true;
-    rfuIsParent_ = true;
+    rfuLink_.acceptIncoming();
     rfuDataChannel_.setConnection(true, true);
     rfuConnectedId_ = sourceId;
     rfuConnectedSlot_ = 0;
@@ -1864,17 +1878,15 @@ bool GbaSystem::receiveRemoteRfuConnectionResult(
         "slot=%u accepted=%u enabled=%u pending=%u connected=%u",
         sequence, rfuPendingConnectionSequence_, targetId, rfuLocalId_,
         unsigned(slot), unsigned(accepted), unsigned(remoteRfuEnabled_),
-        unsigned(rfuConnectionPending_), unsigned(rfuConnected_));
+        unsigned(rfuLink_.connecting()), unsigned(rfuLink_.connected()));
     logRfuDiagnostic(trace, true);
-    if (!remoteRfuEnabled_ || !rfuConnectionPending_ ||
+    if (!remoteRfuEnabled_ || !rfuLink_.connecting() ||
         sequence != rfuPendingConnectionSequence_ || targetId != rfuLocalId_ ||
         slot > 3) {
         return false;
     }
-    rfuConnectionPending_ = false;
+    rfuLink_.finishRequest(accepted);
     if (accepted) {
-        rfuConnected_ = true;
-        rfuIsParent_ = false;
         rfuDataChannel_.setConnection(true, false);
         rfuConnectedId_ = rfuPeerId_;
         rfuConnectedSlot_ = slot;
@@ -1887,49 +1899,70 @@ GbaSystem::RfuDataReceiveResult GbaSystem::receiveRemoteRfuData(
     const std::vector<uint32_t> &frameWords) {
     EventCounters::guard(EventCounters::EdgeLinkToSerial, true,
                          EventCounters::NodeSerial);
+    // Later packets must wait for the disconnected path (sequence + credit).
+    if (rfuClosing_ && !rfuClosing_->deferred)
+        return RfuDataReceiveResult::QueueFull;
     // A child retains an immutable pending uplink. It cannot admit new RX
     // over unfinished TX or lose an event by admitting another packet during
     // its A8/0x26 cycle.
-    if (remoteRfuEnabled_ && rfuConnected_ && !rfuIsParent_ &&
+    if (remoteRfuEnabled_ && rfuLink_.connected() && !rfuLink_.parent() &&
         (rfuPendingTxData_ || rfuPendingRadioEvents_ ||
-         rfuAdapterAwaitingAck_ || rfuPendingConsumedSequence_ ||
+         rfuAdapter_.inFlight() || rfuPendingConsumedSequence_ ||
          rfuDataChannel_.hasReceived()))
         return RfuDataReceiveResult::QueueFull;
     const auto result = rfuDataChannel_.receive(sequence, payloadBytes, frameWords);
     if (result != RfuDataReceiveResult::Accepted)
         return result;
-    logRfuDataDiagnostic("rx_admit", sequence, payloadBytes, frameWords, !rfuIsParent_);
+    if (rfuClosing_)
+        --rfuClosing_->deferred;
+    logRfuDataDiagnostic("rx_admit", sequence, payloadBytes, frameWords, !rfuLink_.parent());
     // Independent ordered streams: a client write is not the reply to a
     // particular parent packet. Local TX completion never creates RX.
-    if (rfuIsParent_) rfuDataChannel_.advanceParentRadioCycle();
+    if (rfuLink_.parent()) rfuDataChannel_.advanceParentRadioCycle();
     else ++rfuPendingRadioEvents_;
     // Admission credit is independent of guest reads and NI acknowledgements.
     if (sendRfuDataAccepted_) sendRfuDataAccepted_(sequence);
+    // An empty child uplink advances sequence without queuing a guest read.
+    finishOrderedRfuDisconnect();
     return result;
 }
 
-void GbaSystem::receiveRemoteRfuDisconnect() {
-    const bool canClockDisconnectEvent = remoteRfuEnabled_ && rfuConnected_ &&
-        rfuAdapterClockMaster_ && !rfuAdapterAwaitingAck_;
-    if (canClockDisconnectEvent) {
-        rfuDisconnectEventPending_ = true;
-        rfuDisconnectPayloadPending_ = false;
-        rfuDisconnectEventSlotMask_ = static_cast<uint8_t>(
-            1u << rfuConnectedSlot_);
-        rfuDisconnectEventReason_ = 0; // REASON_DISCONNECTED.
-        rfuPendingRadioEvents_ = 1;
-        logRfuDiagnostic(
-            "RFU peer disconnected; scheduling 0x29 adapter event");
-    } else {
-        rfuDisconnectEventPending_ = false;
-        rfuDisconnectPayloadPending_ = false;
-        rfuPendingRadioEvents_ = 0;
-        if (!rfuAdapterAwaitingAck_)
-            rfuAdapterClockMaster_ = false;
+void GbaSystem::queueRemoteRfuDisconnect(size_t deferred) {
+    // Only an ordered transport reset has a known prefix of earlier data.
+    // Physical loss still uses the immediate path. A duplicate cannot move
+    // the boundary or renew the watchdog.
+    if (rfuClosing_)
+        return;
+    if (!rfuLink_.connected()) {
+        receiveRemoteRfuDisconnect();
+        return;
     }
-    rfuConnected_ = false;
-    rfuIsParent_ = false;
-    rfuConnectionPending_ = false;
+    rfuClosing_ = OrderedDisconnect{deferred};
+    rfuPendingTxData_.reset();
+    rfuPendingTxClockChange_ = false;
+    finishOrderedRfuDisconnect();
+}
+
+void GbaSystem::finishOrderedRfuDisconnect() {
+    if (rfuClosing_ && !rfuClosing_->deferred && !rfuDataChannel_.hasReceived() &&
+        !rfuPendingConsumedSequence_)
+        receiveRemoteRfuDisconnect();
+}
+
+void GbaSystem::receiveRemoteRfuDisconnect() {
+    rfuClosing_.reset();
+    // A repeated peer reset must not cancel a queued or in-flight 0x29.
+    if (!rfuLink_.active())
+        return;
+    // A child always owes the guest one disconnect event (#83). The SIO
+    // state machine finishes any in-flight 0x28/A8 before starting 0x29.
+    // A parent only reports loss when it can start the event immediately.
+    rfuLink_.losePeer(rfuAdapter_.ready());
+    if (rfuLink_.owesDisconnect())
+        logRfuDiagnostic("RFU peer disconnected; scheduling 0x29 adapter event");
+    else if (!rfuAdapter_.inFlight())
+        rfuAdapter_ = {};
+    rfuPendingRadioEvents_ = 0;
     rfuConnectedId_ = 0;
     rfuPeerAdvertisementKnown_ = false;
     rfuDataChannel_.disconnect();
@@ -1938,16 +1971,13 @@ void GbaSystem::receiveRemoteRfuDisconnect() {
     rfuPendingTxClockChange_ = false;
     rfuParentAttemptPending_ = false;
     rfuParentReplyReady_ = false;
-    if (!rfuAdapterAwaitingAck_)
-        rfuDataAckPayloadPending_ = false;
-    rfuMasterSwitchPending_ = false;
 }
 
 void GbaSystem::disconnectRemoteRfuLink() {
     rfuNetworkPump_ = {};
     remoteRfuEnabled_ = false;
-    rfuConnected_ = false;
-    rfuConnectionPending_ = false;
+    rfuClosing_.reset();
+    rfuLink_ = {};
     rfuPeerAdvertisementKnown_ = false;
     rfuDataChannel_.reset();
     rfuRetainedTxData_.reset();
@@ -1955,15 +1985,9 @@ void GbaSystem::disconnectRemoteRfuLink() {
     rfuPendingTxClockChange_ = false;
     rfuParentAttemptPending_ = false;
     rfuParentReplyReady_ = false;
-    rfuDataAckPayloadPending_ = false;
     rfuPendingRadioEvents_ = 0;
-    rfuAdapterClockMaster_ = false;
-    rfuAdapterAwaitingAck_ = false;
-    rfuAdapterEventCommand_ = 0;
-    rfuDisconnectEventPending_ = false;
-    rfuDisconnectPayloadPending_ = false;
-    rfuDisconnectEventSlotMask_ = 0;
-    rfuDisconnectEventReason_ = 0;
+    if (rfuAdapter_.ownsClock())
+        rfuAdapter_ = {};
     sendRfuAdvertisement_ = {};
     sendRfuConnection_ = {};
     sendRfuData_ = {};
@@ -2126,6 +2150,7 @@ void GbaSystem::disconnectRemoteMultiplayerLink() {
     abortMultiplayerTransfer();
     remoteLinkEnabled_ = false;
     remoteLinkChild_ = false;
+    emeraldProbeProgress_ = false;
     remoteBufferedProtocolRequested_ = false;
     remoteBufferedProtocolActive_ = false;
     remoteBufferedSwitchAfterTransfer_ = false;
@@ -2189,20 +2214,15 @@ void GbaSystem::writeSerialControl(uint32_t address, uint16_t value) {
         rfuPendingConsumedSequence_.reset();
         rfuLoginActive_ = true;
         rfuCommandSessionActive_ = false;
-        rfuMasterSwitchPending_ = false;
-        rfuAdapterClockMaster_ = false;
-        rfuAdapterAwaitingAck_ = false;
-        rfuAdapterEventCommand_ = 0;
+        rfuAdapter_ = {};
         rfuParentAttemptPending_ = false;
         rfuParentReplyReady_ = false;
-        rfuDataAckPayloadPending_ = false;
-        rfuDisconnectEventPending_ = false;
-        rfuDisconnectPayloadPending_ = false;
+        rfuLink_.clearDisconnect();
         rfuSiLineHigh_ = false;
     } else if (address == REG_SIOCNT && rfuCommandSessionActive_ &&
                hasPokemonRfuProfile()) {
         // RFU ready handshakes invert with the clock direction. Use the
-        // guest's selected direction (bit 0), not rfuAdapterClockMaster_:
+        // guest's selected direction (bit 0), not rfuAdapter_.ownsClock():
         // the A5/A7 word still finishes a guest-clocked handshake, and the
         // A8 word still finishes an adapter-clocked one after role restoration.
         const bool guestClock = (value & 1) != 0;
@@ -2240,7 +2260,7 @@ void GbaSystem::writeSerialControl(uint32_t address, uint16_t value) {
                 const bool rfu32BitTransfer =
                     hasPokemonRfuProfile() &&
                     (control & 0x1000) &&
-                    (rfuLoginActive_ || rfuAdapterClockMaster_);
+                    (rfuLoginActive_ || rfuAdapter_.ownsClock());
                 if (rfu32BitTransfer) {
                     // Emerald's adapter-ID probe and RFU clock-role changes
                     // use the four 32-bit SIO baud selectors. In this mode
@@ -2257,7 +2277,7 @@ void GbaSystem::writeSerialControl(uint32_t address, uint16_t value) {
                 // With no emulated Normal-mode peripheral, the SI line is
                 // pulled high and the receiver shifts in one bits.
                 if (!(control & 1) && !rfu32BitTransfer) {
-                    if (rfuAdapterClockMaster_ && (control & 0x1000)) {
+                    if (rfuAdapter_.ownsClock() && (control & 0x1000)) {
                         const uint32_t baud = RFU_NORMAL_BAUD[control & 3];
                         normalSerialCycles_ =
                             (32 * CPU_CLOCK + baud - 1) / baud;
@@ -2313,6 +2333,7 @@ void GbaSystem::writeSerialControl(uint32_t address, uint16_t value) {
             throw std::runtime_error("GBA remote link has no start sender");
         ++remoteTransferSequence_;
         remoteActiveSequence_ = ++remoteRawTransferSequence_;
+        remoteProbeStartCycle_ = emulatedCycles_;
         sendRemoteStart_(remoteActiveSequence_, multiplayerWords_[0],
                          static_cast<uint8_t>(value & 3),
                          remoteElapsedCycles());
@@ -2435,31 +2456,38 @@ void GbaSystem::answerEmeraldRfuRequest(
         if (notifyPeer && remoteRfuEnabled_ && sendRfuDisconnect_)
             sendRfuDisconnect_();
         rfuDataChannel_.disconnect();
+        rfuPendingRadioEvents_ = 0;
+        rfuRetainedTxData_.reset();
         rfuPendingTxData_.reset();
         rfuPendingTxClockChange_ = false;
         rfuParentAttemptPending_ = false;
         rfuParentReplyReady_ = false;
-        rfuDataAckPayloadPending_ = false;
-        rfuConnected_ = false;
-        rfuIsParent_ = false;
-        rfuConnectionPending_ = false;
+        rfuClosing_.reset();
+        rfuLink_ = {};
         rfuConnectedId_ = 0;
-        rfuMasterSwitchPending_ = false;
-        rfuAdapterClockMaster_ = false;
-        rfuAdapterAwaitingAck_ = false;
-        rfuAdapterEventCommand_ = 0;
-        rfuDisconnectEventPending_ = false;
-        rfuDisconnectPayloadPending_ = false;
+        rfuAdapter_ = {};
     };
+
+    const bool changesClock = request.command == 0x25 || request.command == 0x27 ||
+                              request.command == 0x37;
+    // Reject premature master requests before 0x25 can transmit or queue data.
+    // The adapter still owes the current body or awaits its matching ACK.
+    if (changesClock && rfuAdapter_.inFlight()) {
+        logRfuDiagnostic("RFU clock change rejected during adapter event", true);
+        rfuCommandSession_.respond(false, {}, 1);
+        return;
+    }
 
     switch (request.command) {
     case 0x10: // RESET_REQ; full state-reset semantics still need review.
         accepted = noParameters();
+        if (accepted)
+            rfuLink_.clearDisconnect();
         break;
     case 0x11: // Signal levels are reported per connected client slot.
         accepted = noParameters();
         if (accepted) {
-            const uint32_t level = rfuConnected_ ? 0xFFu : 0u;
+            const uint32_t level = rfuLink_.connected() ? 0xFFu : 0u;
             response.push_back(level << (rfuConnectedSlot_ * 8));
         }
         break;
@@ -2474,15 +2502,15 @@ void GbaSystem::answerEmeraldRfuRequest(
             uint32_t state = 0;
             if (rfuSearchingChildren_)
                 state = 2; // Serving an open room.
-            else if (rfuConnectionPending_)
+            else if (rfuLink_.connecting())
                 state = 4;
-            else if (rfuConnected_)
+            else if (rfuLink_.connected())
                 state = rfuSearchingParents_ ? 5 : 1;
             else if (rfuSearchingParents_)
                 state = 3;
             const uint32_t id = state == 0 ? 0u : rfuLocalId_;
             const uint32_t clientSlots =
-                rfuConnected_ && !rfuSearchingChildren_
+                rfuLink_.connected() && !rfuSearchingChildren_
                     ? (1u << rfuConnectedSlot_) : 0u;
             response.push_back(id | (clientSlots << 16) | (state << 24));
         }
@@ -2496,20 +2524,20 @@ void GbaSystem::answerEmeraldRfuRequest(
         }
         break;
     case 0x17: // RFU system configuration.
+        // The link model does not use the timing or slot settings.
         accepted = request.payload.size() == 1;
-        if (accepted)
-            rfuSystemConfig_ = request.payload.front();
         break;
     case 0x19: // Start child search.
         accepted = noParameters();
         if (accepted) {
+            rfuLink_.clearDisconnect();
             rfuSearchingChildren_ = true;
             advertise();
         }
         break;
     case 0x1A: // Poll child search.
         accepted = noParameters();
-        if (accepted && rfuSearchingChildren_ && rfuConnected_) {
+        if (accepted && rfuSearchingChildren_ && rfuLink_.connected()) {
             response.push_back(static_cast<uint32_t>(rfuConnectedId_) |
                 (static_cast<uint32_t>(rfuConnectedSlot_) << 16));
         }
@@ -2533,6 +2561,7 @@ void GbaSystem::answerEmeraldRfuRequest(
     case 0x1C: // Start parent search.
         accepted = noParameters();
         if (accepted) {
+            rfuLink_.clearDisconnect();
             rfuSearchingParents_ = true;
             advertise();
         }
@@ -2546,9 +2575,9 @@ void GbaSystem::answerEmeraldRfuRequest(
         accepted = request.payload.size() == 1 && remoteRfuEnabled_ &&
             rfuPeerAdvertisementKnown_ &&
             static_cast<uint16_t>(request.payload.front()) == rfuPeerId_ &&
-            !rfuConnected_ && !rfuConnectionPending_;
+            !rfuLink_.active();
         if (accepted) {
-            rfuConnectionPending_ = true;
+            rfuLink_.beginRequest();
             rfuPendingConnectionSequence_ = rfuNextConnectionSequence_++;
             sendRfuConnection_(rfuPendingConnectionSequence_, rfuLocalId_,
                                rfuPeerId_);
@@ -2557,7 +2586,7 @@ void GbaSystem::answerEmeraldRfuRequest(
     case 0x20: // Connection completion poll.
         accepted = noParameters();
         if (accepted) {
-            const uint32_t result = rfuConnected_
+            const uint32_t result = rfuLink_.connected()
                 ? static_cast<uint32_t>(rfuLocalId_) |
                     (static_cast<uint32_t>(rfuConnectedSlot_) << 16)
                 : 0x01000000;
@@ -2567,24 +2596,27 @@ void GbaSystem::answerEmeraldRfuRequest(
     case 0x21: // Finalize selected connection.
         accepted = noParameters();
         if (accepted)
-            response.push_back(rfuConnected_
+            response.push_back(rfuLink_.connected()
                 ? static_cast<uint32_t>(rfuLocalId_) |
                     (static_cast<uint32_t>(rfuConnectedSlot_) << 16)
                 : 0u);
         break;
     case 0x24: // Send link-layer data.
-    case 0x25: // Send data and switch clock role.
-        accepted = remoteRfuEnabled_ && rfuConnected_ && sendRfuData_ &&
-            !rfuPendingTxData_ &&
-            !request.payload.empty() &&
-            request.payload.size() <= GbaRfuRequestDecoder::MAX_PAYLOAD_WORDS &&
-            !(rfuIsParent_ && request.command == 0x25 &&
-              (rfuParentReplyReady_ || rfuParentAttemptPending_));
+    case 0x25: { // Send data and switch clock role.
+        if (request.payload.empty() ||
+            request.payload.size() > GbaRfuRequestDecoder::MAX_PAYLOAD_WORDS)
+            break;
+        const bool handoffOnly = request.command == 0x25 &&
+            (rfuLink_.owesDisconnect() || rfuClosing_) && !rfuAdapter_.ownsClock();
+        accepted = handoffOnly || (remoteRfuEnabled_ && rfuLink_.connected() &&
+            sendRfuData_ && !rfuPendingTxData_ && !rfuClosing_ &&
+            !(rfuLink_.parent() && request.command == 0x25 &&
+              (rfuParentReplyReady_ || rfuParentAttemptPending_)));
         if (accepted) {
             const uint32_t txSequence = rfuNextDataSequence_;
             const auto admit = [this, &request](uint8_t bytes,
                                                 const std::vector<uint32_t> &words) {
-                logRfuDataDiagnostic("tx_write", rfuNextDataSequence_, bytes, words, rfuIsParent_);
+                logRfuDataDiagnostic("tx_write", rfuNextDataSequence_, bytes, words, rfuLink_.parent());
                 if (dispatchRfuAsync(rfuNextDataSequence_, bytes, words, request.command == 0x25)) {
                     ++rfuNextDataSequence_;
                 } else {
@@ -2596,14 +2628,22 @@ void GbaSystem::answerEmeraldRfuRequest(
             // Parent TX stores the byte count directly. Child TX encodes
             // per-slot byte counts in bits 8..12; slot zero is this remote
             // parent's receive stream.
-            const size_t frameBytes = rfuIsParent_
+            const size_t frameBytes = rfuLink_.parent()
                 ? request.payload.front()
                 : ((request.payload.front() >> 8) & 0x1Fu);
             const size_t paddedFrameBytes =
                 (request.payload.size() - 1) * sizeof(uint32_t);
-            const bool ghostSend = rfuIsParent_ &&
+            const bool ghostSend = rfuLink_.parent() &&
                 request.payload.size() == 1 && request.payload.front() == 1;
-            if (ghostSend) {
+            const bool validFrame = frameBytes <= paddedFrameBytes &&
+                frameBytes <= 127 && (rfuLink_.parent() || frameBytes <= 31) &&
+                1 + (frameBytes + 3) / 4 <= GbaRfuRequestDecoder::MAX_PAYLOAD_WORDS;
+            if (handoffOnly) {
+                // Finish local polling without sending into the next session.
+                accepted = ghostSend || validFrame;
+                if (accepted && rfuLink_.parent())
+                    rfuParentReplyReady_ = rfuDataChannel_.hasReceived();
+            } else if (ghostSend) {
                 // A length-only parent send reuses the requested prefix of
                 // the adapter's retained TX buffer. It is not an empty radio
                 // packet. Emerald uses a one-byte ghost send to clock the
@@ -2622,14 +2662,10 @@ void GbaSystem::answerEmeraldRfuRequest(
                     rfuRetainedTxData_ = RemoteRfuData{
                         txSequence, 1, {prefix}};
                 }
-            } else if (frameBytes <= paddedFrameBytes &&
-                       frameBytes <= 127 &&
-                       (rfuIsParent_ || frameBytes <= 31) &&
-                       1 + (frameBytes + 3) / 4 <=
-                           GbaRfuRequestDecoder::MAX_PAYLOAD_WORDS) {
+            } else if (validFrame) {
                 if (frameBytes == 0) {
                     accepted = admit(0, {});
-                    if (!rfuIsParent_)
+                    if (!rfuLink_.parent())
                         rfuRetainedTxData_.reset();
                 } else {
                     const size_t wordCount = (frameBytes + 3) / 4;
@@ -2643,16 +2679,16 @@ void GbaSystem::answerEmeraldRfuRequest(
                             txSequence,
                             static_cast<uint8_t>(frameBytes), frameWords};
                         const uint8_t firstFrameHeaderBytes =
-                            rfuIsParent_ ? 3 : 2;
+                            rfuLink_.parent() ? 3 : 2;
                         const uint8_t firstFramePayloadBytes =
                             static_cast<uint8_t>(frameWords.front() &
-                                (rfuIsParent_ ? 0x7Fu : 0x1Fu));
+                                (rfuLink_.parent() ? 0x7Fu : 0x1Fu));
                         char trace[192];
                         std::snprintf(trace, sizeof(trace),
                             "RFU data TX: seq=%u role=%s bytes=%zu meta=%08X "
                             "first=%08X llsf_header=%u first_len=%u",
                             txSequence,
-                            rfuIsParent_ ? "parent" : "child", frameBytes,
+                            rfuLink_.parent() ? "parent" : "child", frameBytes,
                             request.payload.front(), frameWords.front(),
                             unsigned(firstFrameHeaderBytes),
                             unsigned(firstFramePayloadBytes));
@@ -2662,13 +2698,9 @@ void GbaSystem::answerEmeraldRfuRequest(
             } else {
                 accepted = false;
             }
-            if (request.command == 0x25) {
-                rfuMasterSwitchPending_ = accepted;
-                if (accepted && rfuIsParent_)
-                    rfuParentAttemptPending_ = true;
-            }
         }
         break;
+    }
     case 0x26: // Receive queued link-layer data; empty polls keep later data.
         accepted = noParameters();
         if (accepted && rfuDataChannel_.hasReceived()) {
@@ -2680,7 +2712,7 @@ void GbaSystem::answerEmeraldRfuRequest(
                 throw std::logic_error("RFU receive queue changed unexpectedly");
             const uint32_t sequence = message->sequence;
             logRfuDataDiagnostic("rx_read", sequence, message->payloadBytes,
-                                 message->frameWords, !rfuIsParent_);
+                                 message->frameWords, !rfuLink_.parent());
             // DATA_RX_REQ returns an RfuPacket body, not a bare LLSF frame.
             // Emerald's parser reads the receive byte budget from data[0]
             // (packet offset 4) and starts LLSF data at packet offset 8. The
@@ -2689,7 +2721,7 @@ void GbaSystem::answerEmeraldRfuRequest(
             // child per-slot count in bits 8..12; child receives the parent's
             // byte count in bits 0..6. This adapter uses peer slot zero.
             response.reserve(1 + message->frameWords.size());
-            response.push_back(rfuIsParent_
+            response.push_back(rfuLink_.parent()
                 ? static_cast<uint32_t>(message->payloadBytes) << 8
                 : message->payloadBytes);
             const uint32_t receiveMetadata = response.front();
@@ -2698,18 +2730,18 @@ void GbaSystem::answerEmeraldRfuRequest(
                 std::snprintf(trace, sizeof(trace),
                     "RFU data RX: seq=%u role=%s idle_slot=1 meta=%08X "
                     "queued=%zu", sequence,
-                    rfuIsParent_ ? "parent" : "child", receiveMetadata,
+                    rfuLink_.parent() ? "parent" : "child", receiveMetadata,
                     rfuDataChannel_.queuedMessages());
             } else {
                 const uint8_t firstFrameHeaderBytes =
-                    rfuIsParent_ ? 2 : 3;
+                    rfuLink_.parent() ? 2 : 3;
                 const uint8_t firstFramePayloadBytes =
                         static_cast<uint8_t>(message->frameWords.front() &
-                        (rfuIsParent_ ? 0x1Fu : 0x7Fu));
+                        (rfuLink_.parent() ? 0x1Fu : 0x7Fu));
                 std::snprintf(trace, sizeof(trace),
                     "RFU data RX: seq=%u role=%s bytes=%u meta=%08X "
                     "first=%08X llsf_header=%u first_len=%u queued=%zu",
-                    sequence, rfuIsParent_ ? "parent" : "child",
+                    sequence, rfuLink_.parent() ? "parent" : "child",
                     unsigned(message->payloadBytes), receiveMetadata,
                     message->frameWords.front(),
                     unsigned(firstFrameHeaderBytes),
@@ -2724,24 +2756,17 @@ void GbaSystem::answerEmeraldRfuRequest(
         break;
     case 0x27: // MS_CHANGE_REQ switches the RFU port into adapter-clocked mode.
         accepted = noParameters();
-        if (accepted)
-            rfuMasterSwitchPending_ = true;
         break;
     case 0x37: // Resume an outstanding parent exchange, without resending it.
-        accepted = noParameters() && remoteRfuEnabled_ && rfuConnected_ &&
-            rfuIsParent_ &&
+        accepted = noParameters() && remoteRfuEnabled_ && rfuLink_.parent() &&
             (rfuParentReplyReady_ ||
              (rfuPendingTxData_ && rfuPendingTxClockChange_));
-        if (accepted) {
-            rfuParentAttemptPending_ = true;
-            rfuMasterSwitchPending_ = true;
-        }
         break;
     case 0x30: // Disconnect.
         accepted = request.payload.size() == 1;
         if (accepted) {
             logRfuDisconnectDiagnostic(request.command);
-            disconnect(rfuConnected_ || rfuConnectionPending_);
+            disconnect(rfuLink_.active());
         }
         break;
     case 0x3D: // STOP_MODE_REQ; Emerald also issues this during InitRFU.
@@ -2752,7 +2777,7 @@ void GbaSystem::answerEmeraldRfuRequest(
         // the guest's current adapter activity; it does not end the netplay
         // peer session.
         if (accepted) {
-            if (rfuConnected_) {
+            if (rfuLink_.connected()) {
                 flushRfuGuestContexts("connected-stop-mode-request");
                 if (!rfuRecentDiagnostics_.empty()) {
                     logRfuDiagnostic(
@@ -2764,12 +2789,19 @@ void GbaSystem::answerEmeraldRfuRequest(
                 logRfuGuestContext("connected_stop_mode_request", request.command,
                                    true);
             }
+            rfuLink_.clearDisconnect();
             rfuSearchingChildren_ = false;
             rfuSearchingParents_ = false;
         }
         break;
     default:
         break;
+    }
+    // Clock ownership changes only when the guest reads A5, A7 or B7.
+    if (accepted && changesClock) {
+        rfuAdapter_.phase = RfuPhase::Handoff;
+        if (request.command != 0x27 && rfuLink_.parent())
+            rfuParentAttemptPending_ = true;
     }
     char trace[256];
     std::snprintf(trace, sizeof(trace),
@@ -2779,7 +2811,7 @@ void GbaSystem::answerEmeraldRfuRequest(
                   accepted ? "accepted" : "rejected", response.size(),
                   response.empty() ? 0u : response.front(),
                   unsigned(rfuSearchingChildren_), unsigned(rfuSearchingParents_),
-                  unsigned(rfuConnected_), unsigned(rfuConnectionPending_));
+                  unsigned(rfuLink_.connected()), unsigned(rfuLink_.connecting()));
     const bool essential = request.command == 0x3D ||
         (request.command != 0x1D && request.command != 0x1A &&
          request.command != 0x11 && request.command != 0x13);
@@ -2788,7 +2820,7 @@ void GbaSystem::answerEmeraldRfuRequest(
 }
 
 void GbaSystem::servicePendingEmeraldRfuTransmit() {
-    if (!rfuPendingTxData_ || !remoteRfuEnabled_ || !rfuConnected_)
+    if (!rfuPendingTxData_ || !remoteRfuEnabled_ || !rfuLink_.connected())
         return;
     const auto packet = *rfuPendingTxData_;
     if (!dispatchRfuAsync(packet.sequence, packet.payloadBytes, packet.frameWords,
@@ -2797,11 +2829,71 @@ void GbaSystem::servicePendingEmeraldRfuTransmit() {
     rfuPendingTxData_.reset(); rfuPendingTxClockChange_ = false;
 }
 
+void GbaSystem::finishRfuEvent(bool simultaneous) {
+    const uint8_t command = rfuAdapter_.command();
+    rfuAdapter_ = {};
+    rfuPendingRadioEvents_ = 0;
+    rememberRfuGuestContext(simultaneous ? "adapter_event_ack_header" : "adapter_event_ack", command);
+    logRfuDiagnostic(simultaneous
+        ? "RFU adapter event ACK received in the header transfer"
+        : "RFU adapter event ACK received; guest SIO master role restored", true);
+}
+
+uint32_t GbaSystem::clockRfuAdapter(uint32_t guestWord) {
+    switch (rfuAdapter_.phase) {
+    case RfuPhase::Ready: {
+        if (rfuPendingRadioEvents_ > 0)
+            --rfuPendingRadioEvents_;
+        if (rfuLink_.clearDisconnect()) {
+            // The slot remains valid until a new connection cancels the
+            // notification. Snapshot it now with REASON_DISCONNECTED (0).
+            rfuAdapter_ = {RfuPhase::DisconnectBody, 1u << rfuConnectedSlot_};
+            logRfuDiagnostic("RFU adapter clocked DISCONNECTED_AND_CHANGE_REQ (0x29)");
+            return makeGbaRfuCommandHeader(0x29, 1);
+        }
+
+        // An empty 0x28 implies success in Emerald. An explicit zero mask
+        // selects 0x37 retry. Late replies belong to the next poll.
+        const bool localPoll = rfuLink_.parent() && rfuParentAttemptPending_;
+        if (localPoll) {
+            rfuAdapter_ = {RfuPhase::DataBody, rfuParentReplyReady_ ? 1u << rfuConnectedSlot_ : 0u};
+            rfuParentAttemptPending_ = false;
+            rfuParentReplyReady_ = false;
+        } else {
+            rfuAdapter_.phase = RfuPhase::DataAck;
+        }
+        logRfuDiagnostic("RFU adapter clocked DATA_READY_AND_CHANGE_REQ (0x28)", true);
+        // Preserve simultaneous full-duplex A8 only for a bodyless header.
+        if (!localPoll && guestWord == makeGbaRfuResponseHeader(0x28, 0))
+            finishRfuEvent(true);
+        return makeGbaRfuCommandHeader(0x28, localPoll ? 1 : 0);
+    }
+    case RfuPhase::DataBody:
+        rfuAdapter_.phase = RfuPhase::DataAck;
+        return rfuAdapter_.body;
+    case RfuPhase::DisconnectBody:
+        rfuAdapter_.phase = RfuPhase::DisconnectAck;
+        return rfuAdapter_.body;
+    case RfuPhase::DataAck:
+    case RfuPhase::DisconnectAck:
+        if (guestWord != makeGbaRfuResponseHeader(rfuAdapter_.command(), 0)) {
+            logRfuDiagnostic("RFU adapter event received an invalid command ACK", true);
+            return 0xFFFFFFFF;
+        }
+        finishRfuEvent(false);
+        return 0x80000000;
+    case RfuPhase::Guest:
+    case RfuPhase::Handoff:
+        throw std::logic_error("RFU adapter does not own the clock");
+    }
+    throw std::logic_error("Invalid RFU adapter phase");
+}
+
 void GbaSystem::tickNormalSerial(uint32_t cycles) {
     if (!normalSerialBusy_ || normalSerialCycles_ == 0)
         return;
-    if (rfuAdapterClockMaster_ && !rfuAdapterAwaitingAck_ &&
-        remoteRfuEnabled_ && rfuConnected_ &&
+    if (rfuAdapter_.ready() &&
+        remoteRfuEnabled_ && rfuLink_.connected() &&
         (loadIo16(REG_SIOCNT) & 1) == 0 &&
         rfuPendingRadioEvents_ == 0 &&
         !rfuParentPollReady()) {
@@ -2818,7 +2910,7 @@ void GbaSystem::tickNormalSerial(uint32_t cycles) {
     const uint16_t control = read16Impl(REG_SIOCNT);
     storeIo16(REG_SIOCNT, control & ~SIO_START);
     if ((control & 0x1000) && (control & 1) == 0 &&
-        rfuAdapterClockMaster_ && hasPokemonRfuProfile()) {
+        rfuAdapter_.ownsClock() && hasPokemonRfuProfile()) {
         // RFU adapter events use the clock-slave SIO path. A completed parent
         // radio cycle emits 0x28; a peer loss while the adapter owns the clock
         // emits 0x29 and its packed slot/reason word. ACK completion returns
@@ -2827,89 +2919,12 @@ void GbaSystem::tickNormalSerial(uint32_t cycles) {
         const uint32_t guestWord = static_cast<uint32_t>(
             read16Impl(REG_SIOMULTI0)) |
             (static_cast<uint32_t>(read16Impl(REG_SIOMULTI0 + 2)) << 16);
-        uint32_t adapterWord = 0x80000000;
-        const bool startingEvent = !rfuAdapterAwaitingAck_;
-        if (startingEvent) {
-            if (rfuPendingRadioEvents_ > 0)
-                --rfuPendingRadioEvents_;
-            if (rfuDisconnectEventPending_) {
-                rfuAdapterEventCommand_ = 0x29;
-                rfuDisconnectEventPending_ = false;
-                rfuDisconnectPayloadPending_ = true;
-                adapterWord = makeGbaRfuCommandHeader(0x29, 1);
-                logRfuDiagnostic(
-                    "RFU adapter clocked DISCONNECTED_AND_CHANGE_REQ (0x29)");
-            } else {
-                rfuAdapterEventCommand_ = 0x28;
-                // Compatibility: finish a local attempt without inventing a
-                // peer ACK. Emerald's empty 0x28 implies all slots succeeded;
-                // an explicit mask of zero instead selects its 0x37 retry
-                // path and releases the main loop while WAN delivery waits.
-                // See docs/gba-rfu-implementation-reference.en.md:
-                // Local parent completion.
-                const bool localPoll = rfuIsParent_ &&
-                    rfuParentAttemptPending_;
-                rfuDataAckPayloadPending_ = localPoll;
-                rfuDataAckMask_ = rfuParentReplyReady_
-                    ? static_cast<uint8_t>(1u << rfuConnectedSlot_) : 0;
-                if (localPoll) {
-                    rfuParentAttemptPending_ = false;
-                    rfuParentReplyReady_ = false;
-                }
-                adapterWord = makeGbaRfuCommandHeader(0x28, localPoll ? 1 : 0);
-                logRfuDiagnostic(
-                    "RFU adapter clocked DATA_READY_AND_CHANGE_REQ (0x28)", true);
-            }
-            rfuAdapterAwaitingAck_ = true;
-        } else if (rfuDisconnectPayloadPending_) {
-            // 0x29 has one request word: slot bitmask followed by reason.
-            // Emerald sends 0xA9 after this word on the next adapter clock.
-            adapterWord = static_cast<uint32_t>(rfuDisconnectEventSlotMask_) |
-                (static_cast<uint32_t>(rfuDisconnectEventReason_) << 8);
-            rfuDisconnectPayloadPending_ = false;
-        } else if (rfuDataAckPayloadPending_) {
-            // Snapshot at the event header: a reply arriving between header
-            // and body belongs to the next poll, not this half-sent event.
-            adapterWord = rfuDataAckMask_;
-            rfuDataAckPayloadPending_ = false;
-        } else {
-            const uint32_t expectedAck = makeGbaRfuResponseHeader(
-                rfuAdapterEventCommand_, 0);
-            // SIO is full duplex. Preserve the observed next-word ACK path;
-            // the simultaneous 0x28/0xA8 case remains a compatibility path.
-            if (guestWord == expectedAck) {
-                const uint8_t completedCommand = rfuAdapterEventCommand_;
-                rfuAdapterClockMaster_ = false;
-                rfuAdapterAwaitingAck_ = false;
-                rfuAdapterEventCommand_ = 0;
-                rfuPendingRadioEvents_ = 0;
-                rememberRfuGuestContext("adapter_event_ack", completedCommand);
-                logRfuDiagnostic(
-                    "RFU adapter event ACK received; guest SIO master role restored", true);
-            } else {
-                adapterWord = 0xFFFFFFFF;
-                logRfuDiagnostic(
-                    "RFU adapter event received an invalid command ACK", true);
-            }
-        }
-        if (startingEvent && rfuAdapterEventCommand_ == 0x28 &&
-            !rfuDataAckPayloadPending_ && guestWord == makeGbaRfuResponseHeader(0x28, 0)) {
-            // Retained as a compatibility allowance for the simultaneous
-            // full-duplex word shape; normal decompiled flow ACKs next.
-            const uint8_t completedCommand = rfuAdapterEventCommand_;
-            rfuAdapterClockMaster_ = false;
-            rfuAdapterAwaitingAck_ = false;
-            rfuAdapterEventCommand_ = 0;
-            rfuPendingRadioEvents_ = 0;
-            rememberRfuGuestContext("adapter_event_ack_header", completedCommand);
-            logRfuDiagnostic(
-                "RFU adapter event ACK received in the header transfer", true);
-        }
+        const uint32_t adapterWord = clockRfuAdapter(guestWord);
         char trace[192];
         std::snprintf(trace, sizeof(trace),
                       "RFU adapter word guest=%08X adapter=%08X clock=%s",
                       guestWord, adapterWord,
-                      rfuAdapterClockMaster_ ? "adapter" : "guest");
+                      rfuAdapter_.ownsClock() ? "adapter" : "guest");
         logRfuDiagnostic(trace, true);
         // The slave IRQ first waits for SI low, then raises SO and waits
         // for SI high. This final external handshake also applies to A8.
@@ -2973,14 +2988,16 @@ void GbaSystem::tickNormalSerial(uint32_t cycles) {
                           "RFU data consumed: seq=%u response_complete=1",
                           sequence);
             logRfuDiagnostic(trace);
+            if (rfuClosing_) {
+                rfuClosing_->idleFrames = 0;
+                finishOrderedRfuDisconnect();
+            }
         }
-        if (rfuMasterSwitchPending_ &&
+        if (rfuAdapter_.phase == RfuPhase::Handoff &&
             (exchange.adapterWord == makeGbaRfuResponseHeader(0x27, 0) ||
              exchange.adapterWord == makeGbaRfuResponseHeader(0x25, 0) ||
              exchange.adapterWord == makeGbaRfuResponseHeader(0x37, 0))) {
-            rfuMasterSwitchPending_ = false;
-            rfuAdapterClockMaster_ = true;
-            rfuAdapterAwaitingAck_ = false;
+            rfuAdapter_.phase = RfuPhase::Ready;
             logRfuDiagnostic(
                 "RFU change-request ACK complete; adapter now clocks SIO", true);
         }
@@ -4377,12 +4394,20 @@ Arm7Tdmi::StepResult GbaSystem::stepCpu() {
         emulatedCycles_ += result.cycles;
         static const bool schedulerDisabled =
             std::getenv("LOTUSGBA_DISABLE_EVENT_SCHEDULER") != nullptr;
-        if (schedulerDisabled || linkPeer_ || remoteLinkEnabled_ ||
-            remoteRfuEnabled_) {
-            // Link checkpoints keep the exact per-instruction cadence.
+        // Only defer idle peripheral time. An RFU slave clock can wait on
+        // radio state, and a cable completion can call the transport.
+        const bool serialActive = multiplayerBusy_ || normalSerialBusy_;
+        const bool strictCable = remoteLinkEnabled_ &&
+            (!remoteBufferedProtocolRequested_ ||
+             (remoteLinkChild_ && !remoteBufferedProtocolActive_) ||
+             remotePendingLocalDataBlock_ || !remotePendingStarts_.empty());
+        if (schedulerDisabled || linkPeer_ || strictCable ||
+            ((remoteLinkEnabled_ || remoteRfuEnabled_) && serialActive)) {
             flushPendingTick();
             tick(result.cycles);
-            recomputeDeadlines(0);
+            // This path never consults deadlines. Rebuild them on the first
+            // batched instruction after disconnect, before testing its span.
+            schedulerDirty_ = true;
         } else {
             pendingTickCycles_ += result.cycles;
             if (schedulerDirty_)
@@ -4399,15 +4424,33 @@ Arm7Tdmi::StepResult GbaSystem::stepCpu() {
 }
 
 GbaSystem::FrameResult GbaSystem::runFrame() {
+    static const RemoteWaitClock clock{
+        std::chrono::steady_clock::now,
+        [](std::chrono::steady_clock::duration delay) {
+            std::this_thread::sleep_for(delay);
+        }};
+    return runFrameWithRemoteWaitClock(clock);
+}
+
+GbaSystem::FrameResult GbaSystem::runFrameWithRemoteWaitClock(
+    const RemoteWaitClock &clock) {
+    using Duration = RemoteWaitClock::Clock::duration;
+    Duration remainingWait = REMOTE_WORD_WAIT_BUDGET;
+    // Bound a stalled guest to about one second without a completed read.
+    if (rfuClosing_ && ++rfuClosing_->idleFrames >= 60) {
+        logRfuDiagnostic("RFU peer reset: guest stopped draining RX", true);
+        receiveRemoteRfuDisconnect();
+    }
     servicePendingEmeraldRfuTransmit();
     initializeScanlineOam();
     uint32_t elapsed = 0;
     uint32_t nextNetworkPoll = 0;
     while (remoteFrameCycles_ < CYCLES_PER_FRAME) {
-        const bool rfuPump = remoteRfuEnabled_ && rfuConnected_ && rfuNetworkPump_;
+        const bool rfuPump = remoteRfuEnabled_ && rfuLink_.connected() && rfuNetworkPump_;
         const bool cablePump = remoteLinkEnabled_ && remoteLinkConnected_ &&
             remoteBufferedProtocolRequested_ && remoteEventPump_;
         if ((rfuPump || cablePump) && remoteFrameCycles_ >= nextNetworkPoll) {
+            flushPendingTick(); // Commit local time before external state changes.
             nextNetworkPoll += CYCLES_PER_FRAME / 8;
             // A receive callback can disconnect and clear the installed pump.
             // Keep this invocation alive and re-check state after it returns.
@@ -4417,6 +4460,7 @@ GbaSystem::FrameResult GbaSystem::runFrame() {
         }
         if (remoteLinkEnabled_ && remoteBufferedProtocolRequested_ &&
             !servicePendingRemoteDataBlock()) {
+            flushPendingTick();
             remoteFrameStalled_ = true;
             return {true, elapsed};
         }
@@ -4432,16 +4476,47 @@ GbaSystem::FrameResult GbaSystem::runFrame() {
             applyPendingRemoteWord();
         }
 
+        // English Emerald repeats discovery probes while displaying the
+        // player count. Allow bounded guest time with SIO busy so text and
+        // audio continue. Only the real reply can complete this transfer.
+        // Keep the initial zero and final 0x8FFF exchanges synchronous.
+        const bool allowProbeProgress = multiplayerBusy_ && emeraldProbeProgress_ &&
+            remoteBufferedProtocolRequested_ && !remoteBufferedProtocolActive_ &&
+            !remoteLinkChild_ && multiplayerWords_[0] == 0xB9A0 &&
+            emulatedCycles_ - remoteProbeStartCycle_ <
+                EMERALD_PROBE_MAX_FRAMES * CYCLES_PER_FRAME;
+
         // Do not let guest code run past a completed local SIO clock while
         // the remote word is still in transit unless the frame-credit window
         // allows bounded guest progress. Keep SIOCNT busy and never fabricate
         // a receive word or completion IRQ.
-        if (remoteLinkEnabled_ && multiplayerBusy_ &&
-            multiplayerCycles_ == 0 && !remotePeerWordReady_) {
-            if (remoteEventPump_)
-                remoteEventPump_();
+        if (remoteLinkEnabled_ && multiplayerBusy_ && !allowProbeProgress &&
+            multiplayerCycles_ == 0 && !remotePeerWordReady_ &&
+            remoteEventPump_) {
+            // Always allow the original immediate poll. Charge only time
+            // spent here, including callbacks and scheduler oversleep.
+            const bool retry = !remoteBufferedProtocolActive_ &&
+                remainingWait > Duration::zero();
+            const auto start = retry ? clock.now() : RemoteWaitClock::Clock::time_point{};
+            const auto deadline = start + remainingWait;
+            do {
+                // A receive callback can disconnect and clear the pump.
+                const auto pump = remoteEventPump_;
+                pump();
+                if (!retry || remotePeerWordReady_ || !remoteLinkEnabled_ ||
+                    !multiplayerBusy_ || multiplayerCycles_ != 0 ||
+                    remoteBufferedProtocolActive_ || !remoteEventPump_)
+                    break;
+                const auto left = deadline - clock.now();
+                if (left <= Duration::zero())
+                    break;
+                clock.sleepFor(std::min<Duration>(
+                    left, REMOTE_WORD_WAIT_POLL_INTERVAL));
+            } while (clock.now() < deadline);
+            if (retry)
+                remainingWait = std::max(Duration::zero(), deadline - clock.now());
         }
-        if (remoteLinkEnabled_ && multiplayerBusy_ &&
+        if (remoteLinkEnabled_ && multiplayerBusy_ && !allowProbeProgress &&
             multiplayerCycles_ == 0 && !remotePeerWordReady_) {
             if (predictRemoteWord_) {
                 const auto predicted = predictRemoteWord_(
@@ -4464,29 +4539,34 @@ GbaSystem::FrameResult GbaSystem::runFrame() {
                 }
             }
         }
-        if (remoteLinkEnabled_ && multiplayerBusy_ &&
+        if (remoteLinkEnabled_ && multiplayerBusy_ && !allowProbeProgress &&
             multiplayerCycles_ == 0 && !remotePeerWordReady_) {
             if (remoteEventPump_) {
                 // Do not run guest code or VBlank timers past a transfer that
                 // is waiting for its real peer word. The frontend can present
                 // the current frame again while polling the network on its
                 // next run; the guest resumes as soon as the word arrives.
+                flushPendingTick();
                 remoteFrameStalled_ = true;
                 return {true, elapsed};
             }
             if (shouldPaceRemoteFrame()) {
+                flushPendingTick();
                 remoteFrameStalled_ = true;
                 return {true, elapsed};
             }
         }
         if (remoteChecksActive && shouldPaceRemoteFrame()) {
+            flushPendingTick();
             remoteFrameStalled_ = true;
             return {true, elapsed};
         }
         remoteFrameStalled_ = false;
         const auto result = stepCpu();
-        if (!result.success)
+        if (!result.success) {
+            flushPendingTick();
             return {false, elapsed};
+        }
         remoteFrameCycles_ += result.cycles;
         elapsed += result.cycles;
     }

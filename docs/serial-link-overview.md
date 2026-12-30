@@ -152,8 +152,22 @@ retroarch --config /path/to/client.cfg -L /path/to/lotusgb_libretro.so \
 ```
 
 Replace `127.0.0.1` with the host's address for LAN play and use the same
-Netplay port. Both peers require `LotusGB-serial-stream-v5`; this is distinct
-from the LotusGBA RFU protocol. Protocol v5 negotiates each party prefetch
+Netplay port. Both peers require `LotusGB-serial-stream-v6`; this is distinct
+from the LotusGBA RFU protocol. Protocol v6 negotiates each party prefetch
 block using the paired byte packets described in `gb-party-block-acceleration.md`. Each process reads its own local controller
 and retains its own save. Session logs and game-derived artifacts remain
 private.
+
+Protocol v6 can withdraw a native CGB fast-clock probe before the
+first paired byte. A game that issues such a probe (observed
+at boot in the Japanese Crystal cartridge) completes that transfer
+with idle-line bits (`0xFF`) after a frame-based timeout, matching an
+idle peer on real hardware, and tells the peer to drop the queued
+probe request. A stall after pairing has begun is not completed this
+way; it keeps waiting and a late peer byte can still resume it.
+
+Clearing SC cancels a pending probe and withdraws its request. After
+the first pair, Gold/Silver can clear SC and re-arm the same byte while
+its reply is in flight. The core keeps that request's sequence across
+the retry so the original `ClockReply` still matches. Replies to
+withdrawn probes remain subject to the v6 `replyTo` check.

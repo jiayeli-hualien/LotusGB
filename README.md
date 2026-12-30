@@ -10,6 +10,13 @@ and Wireless Adapter sessions let you trade and
 battle across supported versions in Generations 1–3 without sharing save
 files, running both players' games on one computer, or using rollback.
 
+LotusGB is an unofficial, independent project. It is not affiliated with,
+endorsed by, or sponsored by Nintendo, Game Freak, Creatures Inc., or
+The Pokémon Company. Pokémon, Game Boy, and Game Boy Advance are trademarks
+of their respective owners; game titles are referenced only to describe
+compatibility. No commercial game files are included; use your own legally obtained
+games.
+
 ## Quick start
 
 1. **Download** the LotusGB / LotusGBA zip for your platform from
@@ -17,7 +24,15 @@ files, running both players' games on one computer, or using rollback.
    Both players should use the same core version.
 2. **Install** it in RetroArch with `Load Core > Install or Restore a Core`
    and select the zip. Back up your save, then save in-game before
-   connecting; Netplay restarts both games.
+   connecting; Netplay restarts both games. Also set
+   **Settings → Saving → SaveRAM Autosave Interval** to **10 seconds** on
+   both sides before trading. RetroArch pauses SRAM autosave while Netplay
+   is connected, so after a trade, save in-game, disconnect normally, and
+   close the content cleanly before closing the app; killing the app during
+   or right after a trade can lose the traded Pokémon, because the updated
+   save is only in memory until RetroArch writes the `.srm` file. The
+   10-second interval does not protect saves during an active Netplay
+   session; it only helps when autosave is enabled.
 3. **Connect** through RetroArch Netplay — LAN, a VPN-based virtual LAN
    such as Tailscale, or the RetroArch relay. For RetroArch hosting and joining
    steps, see the [official Netplay getting-started guide](https://docs.libretro.com/guides/netplay-getting-started/). **For LotusGB/LotusGBA, both players should first load their own ROM and save in-game, then host or join Netplay.** The game restarts when the connection is established. Starting Netplay before loading a ROM has not been verified for these cores. After connecting, enter the
@@ -218,6 +233,4 @@ alignment for 16 KiB-page devices.
 
 This project is licensed under the [MIT License](LICENSE). ROMs and other
 third-party test assets retain their own terms; see each asset's README
-and license. LotusGB is an unofficial, independently developed project;
-game titles are referenced only to describe compatibility. No commercial
-game files are included.
+and license.

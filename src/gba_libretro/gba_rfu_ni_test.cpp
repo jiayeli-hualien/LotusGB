@@ -385,21 +385,21 @@ public:
             " sender_state=" + std::to_string(sender.state()) + " rejected=" + std::to_string(rejected));
     }
 };
+uint32_t adapterTransfer(GbaSystem &system, uint32_t word) {
+    system.write16(CONTROL, 0x500A); system.write16(CONTROL, 0x5002);
+    system.write32(DATA, word); system.write16(CONTROL, 0x5082); step(system);
+    require((system.read16(CONTROL) & 0x80) == 0, "adapter body/ACK did not finish");
+    return system.read32(DATA);
+}
 // Original guest-side model of the leader's completion/retry contract. This
 // counts main-loop opportunities separately from real peer acknowledgements.
 uint32_t finishParentEvent(GbaSystem &system, const std::function<void()> &afterHeader = {}) {
     require((system.read16(CONTROL) & 0x80) == 0, "parent event still pending");
     const uint32_t header = system.read32(DATA);
     require(header == 0x99660128 || header == 0x99660028, "invalid parent event header");
-    const auto clock = [&](uint32_t word) {
-        system.write16(CONTROL, 0x500A); system.write16(CONTROL, 0x5002);
-        system.write32(DATA, word); system.write16(CONTROL, 0x5082); step(system);
-        require((system.read16(CONTROL) & 0x80) == 0, "adapter body/ACK did not finish");
-        return system.read32(DATA);
-    };
     if (afterHeader) afterHeader();
-    const uint32_t mask = header == 0x99660128 ? clock(0x80000000) : 1;
-    require(clock(0x996600A8) == 0x80000000, "parent A8 did not restore clock");
+    const uint32_t mask = header == 0x99660128 ? adapterTransfer(system, 0x80000000) : 1;
+    require(adapterTransfer(system, 0x996600A8) == 0x80000000, "parent A8 did not restore clock");
     system.write16(CONTROL, 0x500A); system.write16(CONTROL, 0x5003);
     return mask;
 }
@@ -519,6 +519,363 @@ void asyncReadinessBarrier() {
     pair.parent->receiveRemoteRfuDisconnect();
     require(receive(*pair.parent, true).empty(), "barrier data leaked after disconnect");
 }
+void finishChildDisconnect(GbaSystem &child) {
+    arm(child);
+    step(child);
+    require(child.read32(DATA) == 0x99660129, "missing disconnect header");
+    require(adapterTransfer(child, 0x80000000) == 1, "wrong disconnect slot or reason");
+    require(adapterTransfer(child, 0x996600A9) == 0x80000000, "disconnect ACK failed");
+    child.write16(CONTROL, 0x500A);
+    child.write16(CONTROL, 0x5003);
+    require(command(child, 0x25, {4u << 8, 1}).ack == 0x996601EE,
+            "disconnect allowed another handoff");
+}
+void parentDisconnectBeforeHandoff() {
+    Pair pair({});
+    auto &parent = *pair.parent;
+    require(transfer(parent, 0x99660125) == 0x80000000 &&
+            transfer(parent, 1) == 0x80000000, "parent TX failed");
+    parent.receiveRemoteRfuDisconnect();
+    require(transfer(parent, 0x80000000) == 0x996600A5, "parent A5 lost");
+    arm(parent); step(parent);
+    require(parent.read16(CONTROL) & 0x80, "A5 unexpectedly gave the adapter the clock");
+    parent.write16(CONTROL, 0x5003);
+    require(command(parent, 0x25, {1}).ack == 0x996601EE, "parent gained child handoff");
+    require(command(parent, 0x27).ack == 0x996600A7, "clock change failed");
+    arm(parent); step(parent);
+    require(parent.read32(DATA) == 0x99660028, "unexpected parent disconnect");
+}
+void parentDisconnectDuringPoll() {
+    for (bool beforeBody : {true, false}) {
+        Pair pair({});
+        auto &parent = *pair.parent;
+        require(command(parent, 0x25, {1}).ack == 0x996600A5, "parent send failed");
+        arm(parent); step(parent);
+        require(parent.read32(DATA) == 0x99660128, "missing parent poll header");
+        if (beforeBody) parent.receiveRemoteRfuDisconnect();
+        require(adapterTransfer(parent, 0x80000000) == 1, "poll mask changed after header");
+        if (!beforeBody) parent.receiveRemoteRfuDisconnect();
+        require(adapterTransfer(parent, 0x996600A9) == 0xFFFFFFFF, "wrong A8 accepted");
+        require(adapterTransfer(parent, 0x996600A8) == 0x80000000, "poll ACK lost");
+        parent.write16(CONTROL, 0x500A); parent.write16(CONTROL, 0x5003);
+        require(command(parent, 0x25, {1}).ack == 0x996601EE, "unexpected parent handoff");
+        require(command(parent, 0x27).ack == 0x996600A7, "clock change failed");
+        arm(parent); step(parent);
+        require(parent.read32(DATA) == 0x99660028, "parent gained a deferred disconnect");
+    }
+}
+void prematureClockTakeover(bool disconnect) {
+    Pair pair({});
+    pair.down.window = 2;
+    auto &endpoint = disconnect ? *pair.child : *pair.parent;
+    if (disconnect) {
+        require(command(endpoint, 0x27).ack == 0x996600A7, "clock change failed");
+        endpoint.receiveRemoteRfuDisconnect();
+    } else {
+        require(command(endpoint, 0x25, {1}).ack == 0x996600A5, "parent send failed");
+    }
+    arm(endpoint);
+    step(endpoint);
+    require(endpoint.read32(DATA) == (disconnect ? 0x99660129u : 0x99660128u),
+            "missing event header");
+    const auto rejectTakeover = [&] {
+        endpoint.write16(CONTROL, 0x5003);
+        const auto sent = pair.down.packets.size();
+        require(command(endpoint, 0x27).ack == 0x996601EE, "premature clock change accepted");
+        require(command(endpoint, 0x25, {disconnect ? 4u << 8 : 4u, 1}).ack == 0x996601EE,
+                "premature send accepted");
+        require(pair.down.packets.size() == sent, "rejected send emitted data");
+        require(command(endpoint, 0x37).ack == 0x996601EE, "premature retry accepted");
+    };
+    rejectTakeover();
+    require(adapterTransfer(endpoint, 0x80000000) == 1, "event body lost");
+    rejectTakeover();
+    require(adapterTransfer(endpoint, disconnect ? 0x996600A9 : 0x996600A8) == 0x80000000,
+            "event ACK lost");
+    endpoint.write16(CONTROL, 0x500A);
+    endpoint.write16(CONTROL, 0x5003);
+    if (disconnect) {
+        require(command(endpoint, 0x27).ack == 0x996600A7, "legal handoff rejected");
+        arm(endpoint);
+        step(endpoint);
+        require(event(endpoint), "disconnect repeated after handoff");
+    } else {
+        require(command(endpoint, 0x25, {4, 2}).ack == 0x996600A5, "legal send rejected");
+        require(parentPoll(endpoint) == 1, "next parent poll failed");
+        require(pair.down.packets.size() == 2, "unexpected parent send count");
+    }
+}
+
+void duplicateDuringDisconnect() {
+    for (bool isParent : {true, false}) {
+        Pair pair({});
+        auto &endpoint = isParent ? *pair.parent : *pair.child;
+        require(command(endpoint, 0x27).ack == 0x996600A7, "clock change failed");
+        endpoint.receiveRemoteRfuDisconnect();
+        arm(endpoint); step(endpoint);
+        require(endpoint.read32(DATA) == 0x99660129, "missing disconnect");
+        endpoint.receiveRemoteRfuDisconnect();
+        require(adapterTransfer(endpoint, 0x80000000) == 1, "disconnect body lost");
+        endpoint.receiveRemoteRfuDisconnect();
+        require(adapterTransfer(endpoint, 0x996600A8) == 0xFFFFFFFF, "wrong A9 accepted");
+        require(adapterTransfer(endpoint, 0x996600A9) == 0x80000000, "disconnect ACK lost");
+        endpoint.write16(CONTROL, 0x500A); endpoint.write16(CONTROL, 0x5003);
+        require(command(endpoint, 0x27).ack == 0x996600A7, "rearm failed");
+        arm(endpoint); step(endpoint);
+        require(endpoint.read32(DATA) == 0x99660028, "duplicate disconnect replayed");
+    }
+}
+void crossedConnections() {
+    for (bool accepted : {true, false}) {
+        Pair pair({});
+        auto &endpoint = *pair.parent;
+        endpoint.receiveRemoteRfuDisconnect();
+        require(command(*pair.child, 0x1C).ack == 0x9966009C, "advertise failed");
+        require(command(endpoint, 0x1F, {2}).ack == 0x9966009F, "outgoing request failed");
+        require(endpoint.receiveRemoteRfuConnectionRequest(2, 2, 1), "incoming request lost");
+        require(endpoint.receiveRemoteRfuConnectionResult(1, 1, 0, accepted), "late result lost");
+        require(command(endpoint, 0x24, {4, 1}).ack == 0x996600A4, "crossed link lost");
+        require(pair.down.packets.size() == 1 &&
+                pair.down.packets.front().count == (accepted ? 0 : 4), "wrong role after result");
+    }
+}
+void orderedChildDisconnect() {
+    Pair pair({});
+    auto &child = *pair.child;
+    require(command(child, 0x27).ack == 0x996600A7, "initial handoff failed");
+    pair.down.window = 2;
+    for (unsigned seq : {1u, 2u}) {
+        require(command(*pair.parent, 0x24, {4, seq}).ack == 0x996600A4, "TX failed");
+        pair.down.tick(child, seq);
+    }
+    require(pair.down.packets.size() == 1, "expected deferral");
+    child.queueRemoteRfuDisconnect(1);
+    child.queueRemoteRfuDisconnect(1);
+    for (unsigned seq : {1u, 2u}) {
+        arm(child);
+        step(child);
+        require(event(child), "reset overtook data-ready");
+        require(receive(child, false) == bytes({seq}, 4), "reset lost unread RX");
+        require(command(child, 0x25, {4u << 8, 3}).ack == 0x996600A5, "rearm failed");
+        require(pair.up.packets.empty(), "closing child sent an uplink");
+        if (seq == 1) {
+            pair.down.tick(child, 3);
+            require(pair.down.packets.empty(), "deferred admission stalled");
+            child.queueRemoteRfuDisconnect(1); // A duplicate cannot extend the prefix.
+        }
+    }
+    finishChildDisconnect(child);
+}
+
+void orderedResetDuringRead() {
+    Pair pair({});
+    auto &child = *pair.child;
+    using Result = GbaSystem::RfuDataReceiveResult;
+    require(command(child, 0x27).ack == 0x996600A7, "initial handoff failed");
+    require(command(*pair.parent, 0x24, {4, 7}).ack == 0x996600A4, "TX failed");
+    pair.down.tick(child, 1);
+    arm(child);
+    step(child);
+    require(event(child), "missing data-ready");
+    require(transfer(child, 0x99660026) == 0x80000000 &&
+            transfer(child, 0x80000000) == 0x996602A6, "RX header failed");
+    child.queueRemoteRfuDisconnect(0);
+    require(transfer(child, 0x80000000) == 4, "lost metadata");
+    require(child.receiveRemoteRfuData(2, 4, {8}) == Result::QueueFull,
+            "reset or later data overtook RX body");
+    require(transfer(child, 0x80000000) == 7, "lost RX body");
+    require(child.receiveRemoteRfuData(2, 4, {8}) == Result::DroppedDisconnected,
+            "late data not retired after RX completion");
+    require(command(child, 0x27).ack == 0x996600A7, "handoff failed");
+    finishChildDisconnect(child);
+}
+
+void orderedParentFullQueue() {
+    Pair pair({});
+    auto &parent = *pair.parent;
+    constexpr unsigned capacity = LOTUSGBA::GbaRfuDataChannel::MAX_QUEUED_MESSAGES;
+    pair.up.window = capacity;
+    for (unsigned seq = 1; seq <= capacity + 2; ++seq) {
+        require(command(*pair.child, 0x24, {4u << 8, seq}).ack == 0x996600A4,
+                "child send failed");
+        pair.up.tick(parent, seq);
+    }
+    require(pair.up.packets.size() == 2 && pair.up.packets.front().seq == capacity + 1,
+            "full parent queue admitted an extra packet");
+    parent.queueRemoteRfuDisconnect(pair.up.packets.size());
+    for (unsigned seq = 1; seq <= capacity + 2; ++seq) {
+        require(receive(parent, true) == bytes({seq}, 4), "parent drain lost or reordered RX");
+        pair.up.tick(parent, capacity + 2 + seq);
+    }
+    require(pair.up.packets.empty() && pair.up.active.empty(), "unretired uplink credit");
+    require(command(parent, 0x25, {1}).ack == 0x996601EE, "parent stayed connected");
+}
+
+void orderedParentDisconnect() {
+    Pair pair({});
+    auto &parent = *pair.parent;
+    require(command(*pair.child, 0x24, {4u << 8, 7}).ack == 0x996600A4, "uplink failed");
+    pair.up.tick(parent, 1);
+    parent.queueRemoteRfuDisconnect(0);
+    require(command(parent, 0x25, {1}).ack == 0x996600A5, "last parent poll failed");
+    require(parentPoll(parent) == 1 && pair.down.packets.empty(), "poll sent after reset");
+    require(receive(parent, true) == bytes({7}, 4), "last uplink lost");
+    require(command(parent, 0x25, {1}).ack == 0x996601EE, "parent stayed connected");
+}
+
+void orderedDisconnectAbort() {
+    for (bool local : {true, false}) {
+        Pair pair({});
+        auto &child = *pair.child;
+        auto &parent = *pair.parent;
+        pair.down.window = 2;
+        for (unsigned seq : {1u, 2u}) {
+            require(command(parent, 0x24, {4, seq}).ack == 0x996600A4, "send failed");
+            pair.down.tick(child, seq);
+        }
+        require(pair.down.packets.size() == 1, "expected deferred RX");
+        child.queueRemoteRfuDisconnect(1);
+        if (local) {
+            require(command(child, 0x30, {1}).ack == 0x996600B0, "local disconnect failed");
+        } else {
+            for (unsigned i = 0; i < 90; ++i) {
+                child.queueRemoteRfuDisconnect(1);
+                step(child);
+            }
+            require(command(child, 0x27).ack == 0x996600A7, "timeout handoff failed");
+            finishChildDisconnect(child);
+        }
+        require(child.receiveRemoteRfuData(2, 4, {2}) ==
+                GbaSystem::RfuDataReceiveResult::DroppedDisconnected, "stale sequence lost");
+        pair.down.accepted(2); // Frontend returns credit for a disconnected drop.
+        pair.down.packets.pop_front();
+        pair.down.tick(child, 3);
+        require(pair.down.active.empty(), "credit leak");
+        require(receive(child, false).empty(), "aborted RX survived reset");
+        parent.receiveRemoteRfuDisconnect();
+        require(command(parent, 0x19).ack == 0x99660099, "new advertisement failed");
+        require(command(child, 0x1F, {1}).ack == 0x9966009F, "reconnect failed");
+        require(receive(child, false).empty(), "old RX crossed reconnect");
+        require(command(parent, 0x24, {4, 3}).ack == 0x996600A4, "new TX failed");
+        pair.down.tick(child, 4);
+        require(receive(child, false) == bytes({3}, 4), "reconnect sequence broken");
+    }
+}
+
+void childDuplicateDisconnect() {
+    Pair pair({});
+    auto &child = *pair.child;
+    require(command(child, 0x27).ack == 0x996600A7, "child clock change failed");
+    require(command(*pair.parent, 0x24, {4, 1}).ack == 0x996600A4, "parent TX failed");
+    pair.down.tick(child, 1);
+    // The 0x28 header has not started. Peer loss supersedes queued data.
+    child.receiveRemoteRfuDisconnect();
+    child.receiveRemoteRfuDisconnect();
+    finishChildDisconnect(child);
+    require(receive(child, false).empty(), "stale data after peer loss");
+}
+
+void childDisconnectDuringEventAck() {
+    Pair pair({});
+    auto &child = *pair.child;
+    require(command(child, 0x27).ack == 0x996600A7, "child clock change failed");
+    arm(child);
+    require(command(*pair.parent, 0x24, {4, 1}).ack == 0x996600A4, "parent TX failed");
+    pair.down.tick(child, 1);
+    step(child);
+    require(child.read32(DATA) == 0x99660028, "missing data-ready header");
+    child.receiveRemoteRfuDisconnect();
+    require(event(child), "disconnect interrupted A8");
+    require(command(child, 0x25, {4u << 8, 1}).ack == 0x996600A5,
+            "disconnect during A8 wait lost the next handoff");
+    require(pair.up.packets.empty(), "disconnected child sent data");
+    finishChildDisconnect(child);
+}
+
+void childRepeatedLossAcrossHandoff() {
+    Pair pair({});
+    auto &child = *pair.child;
+    require(command(child, 0x27).ack == 0x996600A7, "child clock change failed");
+    arm(child);
+    require(command(*pair.parent, 0x24, {4, 1}).ack == 0x996600A4, "parent TX failed");
+    pair.down.tick(child, 1);
+    step(child);
+    require(child.read32(DATA) == 0x99660028, "missing data-ready header");
+
+    // The same loss spans the old event, the local handoff and the next turn.
+    child.receiveRemoteRfuDisconnect();
+    child.receiveRemoteRfuDisconnect();
+    require(event(child), "repeated loss interrupted A8");
+    require(transfer(child, 0x99660225) == 0x80000000 &&
+            transfer(child, 4u << 8) == 0x80000000 &&
+            transfer(child, 1) == 0x80000000, "handoff request failed");
+    child.receiveRemoteRfuDisconnect();
+    require(transfer(child, 0x80000000) == 0x996600A5, "duplicate reset lost A5");
+    child.receiveRemoteRfuDisconnect();
+    require(pair.up.packets.empty(), "handoff sent data after peer loss");
+    finishChildDisconnect(child);
+
+    require(command(child, 0x27).ack == 0x996600A7, "rearm failed");
+    arm(child);
+    step(child);
+    require(child.read32(DATA) == 0x99660028, "disconnect replayed after A9");
+}
+
+void childDisconnectDuringHandoff() {
+    for (bool beforeRequest : {true, false}) {
+        Pair pair({});
+        auto &child = *pair.child;
+        receive(child, false);
+        if (beforeRequest) {
+            child.receiveRemoteRfuDisconnect();
+            require(command(child, 0x24, {4u << 8, 1}).ack == 0x996601EE,
+                    "disconnected child accepted plain TX");
+            require(command(child, 0x25, {4u << 8}).ack == 0x996601EE,
+                    "truncated TX switched clocks");
+        }
+        require(transfer(child, 0x99660225) == 0x80000000 &&
+                transfer(child, 4u << 8) == 0x80000000 &&
+                transfer(child, 1) == 0x80000000, "child TX request failed");
+        if (!beforeRequest)
+            child.receiveRemoteRfuDisconnect(); // After submission, before A5.
+        require(transfer(child, 0x80000000) == 0x996600A5, "lost clock handoff");
+        require(pair.up.packets.size() == (beforeRequest ? 0u : 1u),
+                "disconnect sent or replayed an uplink");
+        finishChildDisconnect(child);
+    }
+}
+void childReconnectClearsDisconnect() {
+    Pair pair({});
+    auto &child = *pair.child;
+    child.receiveRemoteRfuDisconnect();
+    pair.parent->receiveRemoteRfuDisconnect();
+    // Reconnect without issuing another 0x1C on the child.
+    require(command(*pair.parent, 0x19).ack == 0x99660099, "new advertisement failed");
+    require(command(child, 0x1F, {1}).ack == 0x9966009F, "reconnect failed");
+    require(command(child, 0x25, {4u << 8, 1}).ack == 0x996600A5 &&
+            pair.up.packets.size() == 1, "stale disconnect swallowed new uplink");
+    arm(child);
+    step(child);
+    require(child.read16(CONTROL) & 0x80, "stale disconnect reached new session");
+}
+
+void childDisconnectLifetime() {
+    Pair pair({});
+    auto &child = *pair.child;
+    child.receiveRemoteRfuDisconnect();
+    require(command(child, 0x27).ack == 0x996600A7, "clock change rejected");
+    finishChildDisconnect(child);
+
+    for (uint8_t id : std::array<uint8_t, 4>{0x10, 0x19, 0x1C, 0x3D}) {
+        Pair fresh({});
+        auto &endpoint = *fresh.child;
+        endpoint.receiveRemoteRfuDisconnect();
+        require(command(endpoint, id).ack == (0x99660080u | id), "restart failed");
+        require(command(endpoint, 0x25, {4u << 8, 1}).ack == 0x996601EE,
+                "stale disconnect survived reset, search or stop");
+        require(fresh.up.packets.empty(), "stale uplink after restart");
+    }
+}
 void asyncPump() {
     Pair pair({});
     require(command(*pair.child, 0x24, {4u << 8, 0x12345678}).ack == 0x996600A4,
@@ -532,6 +889,29 @@ void asyncPump() {
     require(polls >= 2 && polls <= 9, "RFU receive is still polled only at frontend frame boundaries");
     pair.parent->setRemoteRfuEventPump({});
     require(receive(*pair.parent, true) == bytes({0x12345678}, 4), "in-frame packet was not published");
+}
+void pumpTimerBoundary() {
+    Pair pair({});
+    auto &system = *pair.parent;
+    const auto start = system.emulatedCycles();
+    constexpr auto period = GbaSystem::CYCLES_PER_FRAME / 8;
+    unsigned polls = 0;
+    system.setRemoteRfuEventPump([&] {
+        const auto elapsed = system.emulatedCycles() - start;
+        const auto target = polls * period;
+        require(elapsed >= target && elapsed < target + 32,
+                "pump missed the instruction crossing its checkpoint");
+        if (polls == 0) {
+            system.write16(0x04000100, 0);
+            system.write16(0x04000102, 0x80);
+        } else {
+            require(system.read16(0x04000100) == static_cast<uint16_t>(elapsed),
+                    "pump observed stale timer cycles");
+        }
+        ++polls;
+    });
+    step(system);
+    require(polls == 8, "uninterrupted RFU frame lost a pump");
 }
 void asyncPumpDisconnect() {
     Pair pair({});
@@ -577,7 +957,25 @@ int main(int argc, char **argv) {
     run("async_uplink", asyncUplink);
     run("async_local_completion", asyncCompletionAndPressure);
     run("async_readiness_barrier", asyncReadinessBarrier);
+    run("parent_disconnect_handoff", parentDisconnectBeforeHandoff);
+    run("parent_disconnect_poll", parentDisconnectDuringPoll);
+    run("takeover_data", [] { prematureClockTakeover(false); });
+    run("takeover_disconnect", [] { prematureClockTakeover(true); });
+    run("duplicate_during_disconnect", duplicateDuringDisconnect);
+    run("crossed_connections", crossedConnections);
+    run("ordered_reset_during_read", orderedResetDuringRead);
+    run("ordered_disconnect_abort", orderedDisconnectAbort);
+    run("ordered_parent_full_queue", orderedParentFullQueue);
+    run("ordered_parent_disconnect", orderedParentDisconnect);
+    run("ordered_child_disconnect", orderedChildDisconnect);
+    run("child_duplicate_disconnect", childDuplicateDisconnect);
+    run("child_disconnect_event_ack", childDisconnectDuringEventAck);
+    run("child_reconnect", childReconnectClearsDisconnect);
+    run("child_repeated_loss_across_handoff", childRepeatedLossAcrossHandoff);
+    run("child_disconnect_handoff", childDisconnectDuringHandoff);
+    run("child_disconnect_lifetime", childDisconnectLifetime);
     run("async_receive_pump", asyncPump);
+    run("pump_timer_boundary", pumpTimerBoundary);
     run("async_pump_disconnect", asyncPumpDisconnect);
     run("async_ni_identity", [] {
         const Scenario s{1, 2, 1, 0, 480, false, 8};
@@ -586,6 +984,14 @@ int main(int argc, char **argv) {
     run("async_ni_lost_ack", [] {
         const Scenario s{1, 2, 1, 0, 480, true, 8};
         Pair pair(s); pair.exchange(s, identity());
+    });
+    run("system_config_length", [] {
+        auto system = std::make_unique<GbaSystem>(probeRom());
+        boot(*system);
+        require(command(*system, 0x17).ack == 0x996601EE, "empty system config accepted");
+        require(command(*system, 0x17, {1, 2}).ack == 0x996601EE, "long system config accepted");
+        require(command(*system, 0x17, {0x12345678}).ack == 0x99660097,
+                "single-word system config rejected after invalid lengths");
     });
     run("connection_identity", [] {
         Pair pair({});

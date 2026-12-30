@@ -10,7 +10,7 @@ hardware specification.
 ### General references
 
 - [Pan Docs](https://gbdev.io/pandocs/) — community-maintained Game Boy hardware reference ([about and license](https://eldred.fr/pandocs/About.html)).
-- [Nintendo Game Boy Programming Manual v1.1](https://archive.org/details/GameBoyProgManVer1.1) — programmer-facing manual for CPU, display, sound and mapper interfaces; it does not describe all internal PPU fetch timing.
+- Nintendo, *Game Boy Programming Manual* v1.1 — programmer-facing manual for CPU, display, sound and mapper interfaces; it does not describe all internal PPU fetch timing.
 - [Game Boy: Complete Technical Reference](https://gekkio.fi/files/gb-docs/gbctr.pdf) ([source](https://github.com/Gekkio/gb-ctr)) — community hardware reference with model and revision differences; documents the nominal DMG/MGB quartz system clock, fetch/execute overlap and per-M-cycle IDU actions. The project describes itself as incomplete.
 - [The Cycle-Accurate Game Boy Docs](https://github.com/AntonioND/giibiiadvance/blob/master/docs/TCAGBD.pdf) — community hardware notes, including serial clock behavior.
 - [Game Boy sound hardware (GbdevWiki)](https://gbdev.gg8.se/wiki/articles/Gameboy_sound_hardware) — register layout, trigger behavior and observed differences.
