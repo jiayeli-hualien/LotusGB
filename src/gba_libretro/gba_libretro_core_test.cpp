@@ -2566,20 +2566,34 @@ void runJapaneseUnverifiedCheck() {
                        "Japanese FireRed (BPRJ) revision 1"));
     assert(logContains("FireRed/LeafGreen RFU link"));
 
+    // English Ruby/Sapphire have the same hardware limitation.
+    for (const char *option : {"Disabled", "Enabled"}) {
+        for (uint64_t peer : {RUBY_US_REV0, RUBY_EN_REV1, RUBY_EN_REV2,
+                              SAPPHIRE_US_REV0, SAPPHIRE_EN_REV1, SAPPHIRE_EN_REV2}) {
+            runJapaneseStartupCase(makeJapaneseHeaderRom("BPRE", 1),
+                                   "Wireless Adapter", option, peer, flashSave, 24);
+            assert(logContains("Ruby/Sapphire do not support the Wireless Adapter. Use Link Cable."));
+            assert(!logContains("Japanese Ruby/Sapphire"));
+            assert(!logContains("enable 'Allow unverified cartridges'"));
+            assert(!logContains("RFU link"));
+        }
+    }
     // Japanese Ruby/Sapphire Wireless is permanent, on or off (including
     // identical cartridges), and never recommends the opt-in.
     for (const char *option : {"Disabled", "Enabled"}) {
         runJapaneseStartupCase(makeJapaneseHeaderRom("AXVJ", 0),
                                "Wireless Adapter", option, RUBY_JP,
                                flashSave, 24);
-        assert(logContains("Japanese Ruby/Sapphire do not support the "
+        assert(!logContains("Japanese Ruby/Sapphire"));
+        assert(logContains("Ruby/Sapphire do not support the "
                            "Wireless Adapter. Use Link Cable."));
         assert(!logContains("enable 'Allow unverified cartridges'"));
         assert(!logContains("RFU link"));
         runJapaneseStartupCase(makeJapaneseHeaderRom("BPEJ", 0),
                                "Wireless Adapter", option, SAPPHIRE_JP,
                                flashSave, 24);
-        assert(logContains("Japanese Ruby/Sapphire do not support the "
+        assert(!logContains("Japanese Ruby/Sapphire"));
+        assert(logContains("Ruby/Sapphire do not support the "
                            "Wireless Adapter. Use Link Cable."));
         assert(!logContains("enable 'Allow unverified cartridges'"));
         assert(!logContains("RFU link"));
