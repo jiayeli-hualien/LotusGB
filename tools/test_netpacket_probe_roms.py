@@ -39,19 +39,23 @@ def run_link_probe(runner: Path, core: Path, rom_dir: Path, root: Path,
          "--one-way-ms", str(delay_ms), "--trace"],
         input="\n".join(commands) + "\n", capture_output=True, text=True, timeout=60,
     )
-    assert result.returncode == 0, result.stdout + result.stderr
+    if result.returncode != 0:
+        raise AssertionError(result.stdout + result.stderr)
     # 32 serial packets plus a party block hello and its ack from each side.
-    assert "frame=240 sent=36 delivered=36" in result.stdout, result.stdout
+    if "frame=240 sent=36 delivered=36" not in result.stdout:
+        raise AssertionError(result.stdout)
     for player in (0, 1):
-        assert f"player={player} READ_CORE_MEMORY C000 00 00 00 00" in result.stdout, result.stdout
-    assert "player=0 READ_CORE_MEMORY BFFF -1" in result.stdout, result.stdout
+        if f"player={player} READ_CORE_MEMORY C000 00 00 00 00" not in result.stdout:
+            raise AssertionError(result.stdout)
+    if "player=0 READ_CORE_MEMORY BFFF -1" not in result.stdout:
+        raise AssertionError(result.stdout)
     for path, first, increment in zip(save_paths, (0x3C, 0xA5), (7, 11)):
         save = path.read_bytes()
-        assert save[0x13] == 0x44, f"{path.name} did not reach the final checkpoint"
+        if save[0x13] != 0x44:
+            raise AssertionError(f"{path.name} did not reach the final checkpoint")
         expected = bytes((first + index * increment) & 0xFF for index in range(16))
-        assert save[0x20:0x30] == expected, (
-            f"{path.name} did not receive all peer bytes in order"
-        )
+        if save[0x20:0x30] != expected:
+            raise AssertionError(f"{path.name} did not receive all peer bytes in order")
     if delay_ms == 0:
         restored_paths = [root / f"restored-{player}.srm" for player in (0, 1)]
         restored = subprocess.run(
@@ -63,13 +67,14 @@ def run_link_probe(runner: Path, core: Path, rom_dir: Path, root: Path,
                                for player, path in enumerate(restored_paths)), "quit"]) + "\n",
             capture_output=True, text=True, timeout=60,
         )
-        assert restored.returncode == 0, restored.stdout + restored.stderr
+        if restored.returncode != 0:
+            raise AssertionError(restored.stdout + restored.stderr)
         for original, reloaded in zip(save_paths, restored_paths):
-            assert reloaded.read_bytes() == original.read_bytes(), (
-                f"{reloaded.name} differs from {original.name} after a fresh launch"
-            )
+            if reloaded.read_bytes() != original.read_bytes():
+                raise AssertionError(f"{reloaded.name} differs from {original.name} after a fresh launch")
     expected_delay = 3 if delay_ms == 50 else 0
-    assert f"ready delay_frames={expected_delay}" in result.stdout, result.stdout
+    if f"ready delay_frames={expected_delay}" not in result.stdout:
+        raise AssertionError(result.stdout)
     last_delivery = 0
     for player in (0, 1):
         queued = re.findall(
@@ -86,10 +91,12 @@ def run_link_probe(runner: Path, core: Path, rom_dir: Path, root: Path,
         # each side sends; the rest are the 16 serial transfers.
         del queued_frames[:2]
         del delivered_frames[:2]
-        assert len(queued_frames) == len(delivered_frames) == 16, result.stdout
-        assert delivered_frames == [
+        if not (len(queued_frames) == len(delivered_frames) == 16):
+            raise AssertionError(result.stdout)
+        if delivered_frames != [
             frame + max(1, expected_delay) for frame in queued_frames
-        ], result.stdout
+        ]:
+            raise AssertionError(result.stdout)
         last_delivery = max(last_delivery, int(delivered[-1]))
     return last_delivery
 
@@ -114,42 +121,44 @@ def main() -> int:
 
         before_input = run_probe(
             args.runner, args.core, client_rom, 12, root, "before-input")
-        assert before_input[0x10] == 0x11, "client ROM did not reach its input gate"
-        assert before_input[0x11] != 0x22, "client sent before Game Boy A was pressed"
-        assert before_input[0x12] != 0x33 and before_input[0x13] != 0x44, (
-            "client unexpectedly completed a transfer before input"
-        )
+        if before_input[0x10] != 0x11:
+            raise AssertionError("client ROM did not reach its input gate")
+        if before_input[0x11] == 0x22:
+            raise AssertionError("client sent before Game Boy A was pressed")
+        if not (before_input[0x12] != 0x33 and before_input[0x13] != 0x44):
+            raise AssertionError("client unexpectedly completed a transfer before input")
 
         input_script = root / "press-a.txt"
         input_script.write_text("5 12 A\n")
         after_input = run_probe(
             args.runner, args.core, client_rom, 48, root, "after-input",
             input_script, root / "before-input.srm")
-        assert after_input[0x11] == 0x22, "Game Boy A did not start the transfer"
-        assert after_input[0x12] == 0x33 and after_input[0x13] == 0x44, (
-            "client did not finish its standalone serial transfer"
-        )
-        assert after_input[0x14] == 16, "client did not complete all 16 transfers"
-        assert after_input[0x20:0x30] == bytes((0xFF,) * 16), (
-            "client did not store each received byte in order"
-        )
+        if after_input[0x11] != 0x22:
+            raise AssertionError("Game Boy A did not start the transfer")
+        if not (after_input[0x12] == 0x33 and after_input[0x13] == 0x44):
+            raise AssertionError("client did not finish its standalone serial transfer")
+        if after_input[0x14] != 16:
+            raise AssertionError("client did not complete all 16 transfers")
+        if after_input[0x20:0x30] != bytes((0xFF,) * 16):
+            raise AssertionError("client did not store each received byte in order")
 
         host_rom = rom_dir / "host.gb"
         host_before_input = run_probe(
             args.runner, args.core, host_rom, 12, root, "host-before-input")
-        assert host_before_input[0x10] == 0x11, "host ROM did not reach its input gate"
-        assert host_before_input[0x11] != 0x22, "host started before Game Boy A was pressed"
-        assert host_before_input[0x12] != 0x33 and host_before_input[0x13] != 0x44, (
-            "host unexpectedly completed a transfer before input"
-        )
+        if host_before_input[0x10] != 0x11:
+            raise AssertionError("host ROM did not reach its input gate")
+        if host_before_input[0x11] == 0x22:
+            raise AssertionError("host started before Game Boy A was pressed")
+        if not (host_before_input[0x12] != 0x33 and host_before_input[0x13] != 0x44):
+            raise AssertionError("host unexpectedly completed a transfer before input")
 
         host_after_input = run_probe(
             args.runner, args.core, host_rom, 48, root, "host-after-input",
             input_script, root / "host-before-input.srm")
-        assert host_after_input[0x11] == 0x22, "Game Boy A did not start the host transfer"
-        assert host_after_input[0x12] != 0x33 and host_after_input[0x13] != 0x44, (
-            "host without a peer unexpectedly completed its external-clock transfer"
-        )
+        if host_after_input[0x11] != 0x22:
+            raise AssertionError("Game Boy A did not start the host transfer")
+        if not (host_after_input[0x12] != 0x33 and host_after_input[0x13] != 0x44):
+            raise AssertionError("host without a peer unexpectedly completed its external-clock transfer")
 
         auto_dir = root / "auto"
         subprocess.run(
@@ -159,17 +168,16 @@ def main() -> int:
         )
         immediate_finish = run_link_probe(args.runner, args.core, auto_dir, root, 0)
         delayed_finish = run_link_probe(args.runner, args.core, auto_dir, root, 50)
-        assert delayed_finish > immediate_finish, "delay queue did not postpone delivery"
+        if delayed_finish <= immediate_finish:
+            raise AssertionError("delay queue did not postpone delivery")
 
         auto_client = run_probe(
             args.runner, args.core, auto_dir / "client.gb", 120,
             root, "auto-client")
-        assert auto_client[0x11] == 0x22 and auto_client[0x13] == 0x44, (
-            "automatic client mode no longer completes without input"
-        )
-        assert auto_client[0x14] == 16 and auto_client[0x20:0x30] == bytes((0xFF,) * 16), (
-            "automatic client mode did not complete its ordered transfer sequence"
-        )
+        if not (auto_client[0x11] == 0x22 and auto_client[0x13] == 0x44):
+            raise AssertionError("automatic client mode no longer completes without input")
+        if not (auto_client[0x14] == 16 and auto_client[0x20:0x30] == bytes((0xFF,) * 16)):
+            raise AssertionError("automatic client mode did not complete its ordered transfer sequence")
 
     print("Netpacket probe ROMs: PASS (button gates, ordered transfers, dual SRAM reload)")
     return 0
