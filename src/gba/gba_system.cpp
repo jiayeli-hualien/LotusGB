@@ -171,7 +171,7 @@ GbaSystem::GbaSystem(
     // Cache once: the serial bus checks the profile on every RFU transfer.
     if (rom_.size() == 16u * 1024u * 1024u) {
         using namespace PokemonLink;
-        const auto *profile = findProfile(cartridgeIdentity(rom_));
+        const auto profile = findProfile(cartridgeIdentity(rom_));
         if (profile && profile->supports(LinkDevice::WirelessAdapter)) {
             // Emerald also has a legacy game-code path in hasPokemonRfuProfile().
             defaultRfu_ = profile->language == Language::English &&

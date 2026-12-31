@@ -841,8 +841,8 @@ constexpr const char *cartridgeCompatibilityError(LinkDevice device,
                                                   bool allowUnverified) {
     // Cross-language first: suggesting Link Cable for Japanese
     // Ruby/Sapphire Wireless would still not link against English.
-    const auto *a = findProfile(local);
-    const auto *b = findProfile(peer);
+    const auto a = findProfile(local);
+    const auto b = findProfile(peer);
     if (a && b && a->language != b->language)
         return "Japanese and English cartridges cannot link with each other.";
     if (device == LinkDevice::WirelessAdapter &&
@@ -871,13 +871,13 @@ constexpr bool compatibleCartridges(LinkDevice device, uint64_t local, uint64_t 
 // RTC presence is an auxiliary identification check only: mismatches are
 // logged, never blocking (see logStorageDiagnostics).
 constexpr std::optional<size_t> expectedRtcSize(uint64_t id) {
-    const auto *profile = findProfile(id);
+    const auto profile = findProfile(id);
     if (!profile) return std::nullopt;
     return profile->rtc == Rtc::Yes ? LOTUSGBA::GbaCartridgeRtc::STORAGE_SIZE : 0;
 }
 
 const char *cartridgeProfileName(uint64_t id) {
-    const auto *profile = findProfile(id);
+    const auto profile = findProfile(id);
     return profile ? profile->name : "unknown cartridge";
 }
 
@@ -1011,7 +1011,7 @@ void receiveStartup(const uint8_t *data, size_t size) {
     if (const char *error = cartridgeCompatibilityError(
             loadedLinkDevice, local, peer, loadedAllowUnverified))
         throw std::runtime_error(error);
-    const auto *profile = findProfile(local);
+    const auto profile = findProfile(local);
     if (loadedAllowUnverified && profile && profile->language == Language::Japanese) {
         char message[224];
         std::snprintf(message, sizeof(message),
@@ -1258,7 +1258,7 @@ void startRemoteEmulation() {
     const bool englishEmerald = loadedRom.size() > 0xAF &&
         std::equal(loadedRom.begin() + 0xAC, loadedRom.begin() + 0xB0, "BPEE");
     const auto id = cartridgeIdentity();
-    const auto *profile = findProfile(id);
+    const auto profile = findProfile(id);
     const bool japanese = profile && profile->language == Language::Japanese;
     const bool kanto = profile && profile->family == Family::Kanto;
     // English Emerald admission historically checks the game code alone.

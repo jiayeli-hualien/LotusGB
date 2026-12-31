@@ -1,6 +1,8 @@
 #pragma once
 
 #include <cstdint>
+#include <iterator>
+#include <optional>
 #include <string_view>
 #include <vector>
 
@@ -82,15 +84,18 @@ inline constexpr CartridgeProfile CARTRIDGE_PROFILES[] = {
      Language::Japanese, Family::Kanto, Wireless::Yes, Rtc::No},
 };
 
-constexpr const CartridgeProfile *findProfile(uint64_t id) {
+constexpr std::optional<CartridgeProfile> findProfile(uint64_t id) {
     for (const auto& profile : CARTRIDGE_PROFILES)
-        if (profile.id == id) return &profile;
-    return nullptr;
+        if (profile.id == id) return profile;
+    return std::nullopt;
 }
 
 static_assert([] {
-    for (const auto& profile : CARTRIDGE_PROFILES)
-        if (findProfile(profile.id) != &profile) return false;
+    constexpr auto count = std::size(CARTRIDGE_PROFILES);
+    for (std::size_t i = 0; i < count; ++i)
+        for (std::size_t j = i + 1; j < count; ++j)
+            if (CARTRIDGE_PROFILES[i].id == CARTRIDGE_PROFILES[j].id)
+                return false;
     return true;
 }(), "Duplicate cartridge identity");
 
