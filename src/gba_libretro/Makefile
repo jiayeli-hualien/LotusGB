@@ -96,6 +96,15 @@ $(build_dir)/gba_rfu_protocol_test: gba_rfu_protocol_test.cpp \
 		$(build_dir)/test-gba_rfu_protocol.o ../gba/include/gba_rfu_protocol.hpp | $(build_dir_stamp)
 	$(CXX) $(CPPFLAGS) -o $@ gba_rfu_protocol_test.cpp $(build_dir)/test-gba_rfu_protocol.o
 
+assert_tests := gba_audio_test.cpp gba_libretro_core_test.cpp gba_rfu_protocol_test.cpp \
+	gba_rtc_test.cpp gba_video_test.cpp ../unit_test/gba_bios_sqrt_test.cpp
+.PHONY: check-test-assertions
+check-test-assertions:
+	@set -e; for source in $(assert_tests); do \
+		echo "Checking assertions in $$source"; \
+		$(CXX) $(CPPFLAGS) -DNDEBUG -fsyntax-only -include "$$source" ../../tests/gba_assert_probe.cpp; \
+	done
+
 .PHONY: test-pokemon-cable
 test-pokemon-cable: $(build_dir)/gba_pokemon_cable_test
 	$(build_dir)/gba_pokemon_cable_test

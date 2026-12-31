@@ -71,6 +71,8 @@ all: build
 .PHONY: lint
 lint:
 	ruff check --no-cache tools tests
+	ruff check --no-cache --select S101 tools/test_ppu_frame_runner.py tools/test_rom_runner_snapshot.py \
+		tools/test_netpacket_probe_roms.py tools/test_verify_core_binary.py
 	actionlint
 
 $(build_dir):
