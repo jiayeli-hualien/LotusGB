@@ -229,9 +229,6 @@
   .step li::marker{color:var(--teal)}
   .step ul ul{margin-top:6px;font-size:.92em}
   .step li strong{color:var(--ink)}
-  .step0{display:grid;grid-template-columns:42px 1fr;gap:16px;align-items:start;margin-bottom:16px}
-  .step0 .num{margin-bottom:0;background:var(--surface-2);color:var(--ink-3);border:1px dashed var(--line-strong)}
-  .step0 h3{margin-top:6px}
   .callout{
     margin-top:16px;border:1px solid var(--amber);background:var(--amber-soft);
     border-radius:var(--radius);padding:16px 20px;display:flex;gap:14px;align-items:flex-start;
@@ -322,7 +319,7 @@
 </ul>
 <div class="fit-grid">
 <div class="fit-card"><h3>適合誰</h3><p>想跟朋友交換、對戰，又不想傳存檔給對方的人。</p></div>
-<div class="fit-card"><h3>需要什麼</h3><p>RetroArch、你自己的遊戲和存檔，還有一個朋友。</p></div>
+<div class="fit-card"><h3>需要什麼</h3><p>RetroArch、你自己的遊戲檔案和存檔，還有一個朋友。</p></div>
 <div class="fit-card"><h3>手機能不能用</h3><p>Android 可以；iPhone 尚未正式發布。電腦也行。</p></div>
 </div>
 <div class="cta-row">
@@ -399,22 +396,22 @@
 
 <main>
 <section class="block wrap" id="install">
-<div class="sec-head"><h2>安裝三步</h2></div>
-<article class="step step0"><div class="num">0</div><div><h3>先準備好</h3><p>RetroArch、你自己的遊戲和存檔，還有一個朋友。LotusGB 負責讀懂遊戲卡帶，讓你能透過 RetroArch 連線交換寶可夢。兩邊裝同一個版本。</p></div></article>
+<div class="sec-head"><h2>安裝三步</h2><p>兩邊都準備好 RetroArch 和自己的遊戲檔案、存檔，就可以開始了。</p></div>
 <div class="steps">
 <article class="step"><div class="num">1</div><h3>下載 LotusGB</h3><ul>
 <li><strong>Android／Windows／Mac／Linux：</strong>打開 RetroArch → 線上更新 → <code>Core Downloader</code>，搜尋 <code>LotusGB</code>（GB/GBC）或 <code>LotusGBA</code>（GBA）下載。</li>
 </ul></article>
-<article class="step"><div class="num">2</div><h3>各自開自己的遊戲</h3><ul>
-<li>兩邊各用自己的遊戲和存檔，先進到遊戲裡。</li>
+<article class="step"><div class="num">2</div><h3>開啟遊戲</h3><ul>
+<li>兩人各自開啟遊戲檔案，讀取自己的存檔。</li>
 <li>交換前記得先備份存檔。</li>
 </ul></article>
 <article class="step"><div class="num">3</div><h3>連上對方，開始交換</h3><ul>
-<li>開啟連線功能連上對方</li>
-<li>進遊戲裡的連線櫃檯交換或對戰</li>
+<li>開啟連線功能，和朋友連上線。</li>
+<li>到遊戲裡的連線櫃檯交換或對戰。</li>
 </ul></article>
 </div>
-<details class="fold"><summary>遇到例外？術語看不懂？</summary><ul>
+<details class="fold"><summary>找不到功能？遇到問題？</summary><ul>
+<li><strong>遊戲檔案（ROM）</strong>：從自己的遊戲卡帶備份出來的檔案。LotusGB 不提供遊戲檔案。</li>
 <li>Google Play 版 Android 與 Steam 版 RetroArch 沒有 Core Downloader，請改用官方版。</li>
 <li>Core Downloader 下到的是最新 nightly，兩邊請同日下載同一版。</li>
 <li><strong>iOS（iPhone／iPad）：</strong>尚未正式發布，需自行從原始碼打包；作者已自行驗證連線可通。</li>
@@ -431,7 +428,7 @@
 <section class="block wrap" id="testing">
 <div class="sec-head"><h2>為什麼可以放心交換？</h2><p>交換成功後，重新開啟遊戲，換來的寶可夢也應該還在。</p></div>
 <div class="classics">
-<div class="test-row"><div class="test-num">1</div><div><h3>只允許測試過的組合</h3><p>沒測試過或是有風險的組合，我們會擋住。日文版還在實驗中，尚未正式支援。</p></div></div>
+<div class="test-row"><div class="test-num">1</div><div><h3>連線前，先幫你檢查</h3><p>我們會檢查雙方的遊戲版本，擋下已知不相容的組合。日文版還在實驗中，尚未正式支援。</p></div></div>
 <div class="test-row"><div class="test-num">2</div><div><h3>不同版本、不同距離，都測過</h3><p>測試涵蓋不同遊戲版本組合，也包含把網路延遲拉長的情況，不只測最順的面對面連線。</p></div></div>
 <div class="test-row"><div class="test-num">3</div><div><h3>換完之後，寶可夢還在嗎？</h3><p>我們有測試交換完之後存檔再讀檔沒問題：交換或對戰後正常關閉遊戲、重新打開，寶可夢還在、存檔讀得回來，才算通過。</p><p class="note">交換前先備份存檔，仍然是最保險的做法。</p></div></div>
 </div>

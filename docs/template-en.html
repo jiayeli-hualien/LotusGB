@@ -229,9 +229,6 @@
   .step li::marker{color:var(--teal)}
   .step ul ul{margin-top:6px;font-size:.92em}
   .step li strong{color:var(--ink)}
-  .step0{display:grid;grid-template-columns:42px 1fr;gap:16px;align-items:start;margin-bottom:16px}
-  .step0 .num{margin-bottom:0;background:var(--surface-2);color:var(--ink-3);border:1px dashed var(--line-strong)}
-  .step0 h3{margin-top:6px}
   .callout{
     margin-top:16px;border:1px solid var(--amber);background:var(--amber-soft);
     border-radius:var(--radius);padding:16px 20px;display:flex;gap:14px;align-items:flex-start;
@@ -322,7 +319,7 @@
 </ul>
 <div class="fit-grid">
 <div class="fit-card"><h3>Who it's for</h3><p>Anyone who wants to trade or battle with a friend without sending them your save.</p></div>
-<div class="fit-card"><h3>What you need</h3><p>RetroArch, your own game and save, and a friend.</p></div>
+<div class="fit-card"><h3>What you need</h3><p>RetroArch, your own game file and save, and a friend.</p></div>
 <div class="fit-card"><h3>Phones?</h3><p>Android works; iPhone isn't officially released yet. Computers work too.</p></div>
 </div>
 <div class="cta-row">
@@ -399,22 +396,22 @@
 
 <main>
 <section class="block wrap" id="install">
-<div class="sec-head"><h2>Install in three steps</h2></div>
-<article class="step step0"><div class="num">0</div><div><h3>Get ready first</h3><p>RetroArch, your own game and save, and a friend. LotusGB reads your game cartridge so you can trade Pokémon over RetroArch netplay. Both sides should use the same version.</p></div></article>
+<div class="sec-head"><h2>Install in three steps</h2><p>Once you both have RetroArch and your own game files and saves, you’re ready to start.</p></div>
 <div class="steps">
 <article class="step"><div class="num">1</div><h3>Download LotusGB</h3><ul>
 <li><strong>Android / Windows / Mac / Linux:</strong> open RetroArch → Online Updater → <code>Core Downloader</code>, search for <code>LotusGB</code> (GB/GBC) or <code>LotusGBA</code> (GBA), and download.</li>
 </ul></article>
-<article class="step"><div class="num">2</div><h3>Each player opens their own game</h3><ul>
-<li>Each side uses its own game and save, and enters the game beforehand.</li>
+<article class="step"><div class="num">2</div><h3>Open your game</h3><ul>
+<li>Each of you should open your own game file and load your save.</li>
 <li>Back up your save before trading.</li>
 </ul></article>
 <article class="step"><div class="num">3</div><h3>Connect and start trading</h3><ul>
-<li>Turn on the online play feature and connect to the other player</li>
-<li>Go to the link counter in game to trade or battle</li>
+<li>Turn on online play and connect to your friend.</li>
+<li>Visit the in-game link counter to trade or battle.</li>
 </ul></article>
 </div>
-<details class="fold"><summary>Exceptions? Unfamiliar terms?</summary><ul>
+<details class="fold"><summary>Can’t find a setting or need help?</summary><ul>
+<li><strong>Game file (ROM)</strong>: A digital copy of your own game cartridge. LotusGB doesn’t provide game files.</li>
 <li>The Google Play Android build and the Steam build of RetroArch have no Core Downloader; use the official build instead.</li>
 <li>The Core Downloader provides the latest nightly; both sides should download the same version on the same day.</li>
 <li><strong>iOS (iPhone / iPad):</strong> not officially released yet; build it yourself from source. The author has verified that linking works.</li>
@@ -431,7 +428,7 @@
 <section class="block wrap" id="testing">
 <div class="sec-head"><h2>Why can you trade with confidence?</h2><p>When you reopen the game after a successful trade, the Pokémon you received should still be there.</p></div>
 <div class="classics">
-<div class="test-row"><div class="test-num">1</div><div><h3>We only allow combinations we've tested</h3><p>Untested or risky combinations are blocked. Japanese versions are still experimental and not officially supported yet.</p></div></div>
+<div class="test-row"><div class="test-num">1</div><div><h3>We check your games before you connect</h3><p>We check both game versions and block combinations known to be incompatible. Japanese versions are still experimental and not officially supported yet.</p></div></div>
 <div class="test-row"><div class="test-num">2</div><div><h3>Tested across versions and distances</h3><p>Testing covers different game-version combinations and longer network delays, not just the smoothest face-to-face connection.</p></div></div>
 <div class="test-row"><div class="test-num">3</div><div><h3>After the trade, is your Pokémon still there?</h3><p>We test that saves still load after trading: after a trade or battle, the game is closed normally and reopened, and it only counts as a pass if the Pokémon is still there and the save loads.</p><p class="note">Backing up your save before trading remains the safest approach.</p></div></div>
 </div>
