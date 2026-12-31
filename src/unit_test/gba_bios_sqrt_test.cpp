@@ -1,3 +1,8 @@
+// These tests use assert for both setup and verification.
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
+
 #include "arm7tdmi.hpp"
 #include <array>
 #include <cassert>
