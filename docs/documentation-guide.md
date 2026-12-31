@@ -40,3 +40,25 @@ same template. Keep a small test-ROM README short and operational, and preserve
 the ordering needed to follow an investigation. For a narrow code change,
 update the affected documentation and links without turning it into a rewrite
 of every document.
+
+## Language
+
+English is canonical for support and verified-scope claims. `README.md` is
+the primary README; `README.zh-TW.md` is its Traditional Chinese mirror and
+is updated in the same PR. Each README links to its own-language project
+website: the English README to `/en/`, the Chinese README to the site root.
+
+The player link-play guides are bilingual (`gb-link-play.md` /
+`gb-link-play.zh-TW.md` and `gba-link-play.md` / `gba-link-play.zh-TW.md`).
+Developer and technical documents are primarily English; where a Chinese
+version exists it is a mirror of the English text, and the Chinese README
+marks English-only links as in English （英文）.
+
+The project website is Chinese at the root and English at `/en/`. Both are
+presentation mirrors and must not claim more than the canonical English
+documentation.
+
+If language versions disagree, fix the mirror to match the canonical text.
+If the canonical text itself is wrong, fix it first and update the mirror in
+the same PR. Do not leave one version stale. The full documentation
+inventory and restructure is tracked separately in #113.
