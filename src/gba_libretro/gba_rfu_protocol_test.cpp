@@ -1,3 +1,8 @@
+// These tests use assert for both setup and verification.
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
+
 #include "gba_rfu_protocol.hpp"
 
 #include <cassert>
