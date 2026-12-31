@@ -36,6 +36,7 @@ def main():
         "page_updated": data["pageUpdated"],
         "repo_url": data["links"]["repo"],
         "issues_url": data["links"]["issues"],
+        "discussions_url": data["links"]["discussions"],
         "latency_ms": fmt(data["latency"]["simulatedOneWayMs"]),
         "buildbot_link": (
             f' · <a href="{data["links"]["buildbot"]}">buildbot</a>'

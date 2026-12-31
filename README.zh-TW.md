@@ -4,6 +4,8 @@
 
 **專案網站：** [jiayeli-hualien.github.io/LotusGB](https://jiayeli-hualien.github.io/LotusGB/)
 
+小時候沒跟朋友換到的寶可夢，現在可以換了。
+
 **LotusGB / LotusGBA** 是為遠端寶可夢連線交換與對戰設計的 RetroArch 核心。
 **各自玩自己的遊戲、用自己的存檔、自己操作。**
 

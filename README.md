@@ -4,6 +4,8 @@ English | [繁體中文](README.zh-TW.md)
 
 **Project website:** [jiayeli-hualien.github.io/LotusGB/en](https://jiayeli-hualien.github.io/LotusGB/en/)
 
+The Pokémon you never got to trade as a kid — now you can.
+
 **LotusGB and LotusGBA are RetroArch cores for remote Pokémon link play**.
 **Your game. Your save. Your controls.**
 
