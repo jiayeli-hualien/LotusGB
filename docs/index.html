@@ -253,6 +253,7 @@
   .test-num{width:42px;height:42px;border-radius:12px;display:grid;place-items:center;background:var(--teal-soft);color:var(--teal-deep);font-family:"IBM Plex Mono",monospace;font-weight:600;font-size:1.05rem}
   .test-row h3{margin:6px 0 4px;font-size:1rem}
   .test-row p{margin:0;color:var(--ink-2);font-size:.94rem;max-width:56em}
+  .test-row .note{margin-top:6px;font-size:.85rem;color:var(--ink-3)}
 
   /* footer */
   footer{margin-top:64px;background:var(--hero-bg);color:var(--hero-ink-2)}
@@ -286,6 +287,15 @@
 
   /* formal site: language switch stays visible on mobile */
   @media (max-width:640px){ .topnav a.lang{display:inline-flex} }
+
+  .fit-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:22px 0 18px}
+  .fit-card{background:color-mix(in srgb,var(--hero-ink) 9%,var(--hero-bg));border:1px solid color-mix(in srgb,var(--hero-ink) 28%,var(--hero-bg));border-top:3px solid var(--lotus);border-radius:14px;padding:14px 16px;box-shadow:0 10px 24px rgba(0,0,0,.35)}
+  .fit-card h3{margin:0 0 6px;font-size:.95rem;color:var(--hero-ink)}
+  .fit-card p{margin:0;color:var(--hero-ink-2);font-size:.92rem;line-height:1.55}
+  @media (max-width:640px){ .fit-grid{grid-template-columns:1fr} }
+  details.fold{margin-top:16px;border:1px solid var(--line);border-radius:14px;padding:12px 16px;background:var(--surface)}
+  details.fold summary{cursor:pointer;font-weight:600}
+  details.fold ul{margin:10px 0 4px;padding-left:20px;color:var(--ink-2);line-height:1.7}
 </style>
 </head>
 <body>
@@ -293,20 +303,25 @@
 <header class="topbar"><div class="wrap topbar-in">
 <a class="brand" href="#top" aria-label="LotusGB 首頁"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 6c4 6 4 12 0 18-4-6-4-12 0-18Z" fill="#e86a92"/><path d="M8 15c7 1 12 5 15 11-7 1-12-3-15-11Z" fill="#2a9d8f"/><path d="M40 15c-3 8-8 12-15 11 3-6 8-10 15-11Z" fill="#2a9d8f"/><path d="M7 31c6 6 12 9 17 9s11-3 17-9c-2 8-8 13-17 13S9 39 7 31Z" fill="#f2b04a"/></svg>LotusGB<span class="ver">v0.3.1</span></a>
 <nav class="topnav" aria-label="頁面導覽">
-<a href="#verified">已驗證組合</a><a href="#install">安裝</a><a href="#limits">已知限制</a><a href="#testing">為什麼可以放心交換？</a><a class="lang" href="./en/">English</a><a class="gh" href="https://github.com/jiayeli-hualien/LotusGB" target="_blank" rel="noopener">GitHub</a>
+<a href="#install">安裝</a><a href="#testing">為什麼可以放心交換？</a><a href="#verified">已驗證組合</a><a href="#limits">已知限制</a><a class="lang" href="./en/">English</a><a class="gh" href="https://github.com/jiayeli-hualien/LotusGB" target="_blank" rel="noopener">GitHub</a>
 </nav></div></header>
 
 <section class="hero" id="top">
 <div class="wrap hero-in">
 <div>
-<span class="pill"><span class="dot"></span>GB / GBC / GBA · RetroArch 模擬器核心</span>
-<h1>隨開隨連的<br><span class="accent">寶可夢連線交換</span></h1>
+<span class="pill"><span class="dot"></span>GB / GBC / GBA · 手機電腦都能用</span>
+<h1>小時候沒跟朋友換到的寶可夢，<br><span class="accent">現在可以換了</span></h1>
 <ul class="lede">
 <li>兩台電腦或手機，各開自己的遊戲</li>
 <li><strong>同一代的版本之間，遠距離交換寶可夢</strong></li>
 <li>不用修改遊戲檔案</li>
 <li>不用把存檔傳給對方</li>
 </ul>
+<div class="fit-grid">
+<div class="fit-card"><h3>適合誰</h3><p>想跟朋友交換、對戰，又不想傳存檔給對方的人。</p></div>
+<div class="fit-card"><h3>需要什麼</h3><p>RetroArch、你自己的遊戲檔案和存檔，還有一個朋友。</p></div>
+<div class="fit-card"><h3>手機能不能用</h3><p>Android 可以；iPhone 尚未正式發布。電腦也行。</p></div>
+</div>
 <div class="cta-row">
 <a class="btn btn-primary" href="#install">安裝三步，開始連線</a>
 <a class="btn btn-ghost" href="https://github.com/jiayeli-hualien/LotusGB" target="_blank" rel="noopener">看原始碼</a>
@@ -380,60 +395,64 @@
 </section>
 
 <main>
-<section class="block wrap" id="verified">
-<div class="sec-head"><h2>已驗證組合</h2><p>以下列出三組經過實際測試的經典組合，完整驗證結果請參閱 GitHub 文件。</p></div>
-<div class="classics" aria-label="代表性經典款配對">
-<div class="classic-row"><span class="plat">GB / GBC</span><div class="pair-main"><span class="pair-name">英文版 紅 <span class="arrow">↔</span> 藍／黃</span><span class="pair-sub">Gen1 跨版本交換與對戰</span></div><span class="status pass">已驗證 Pass</span></div>
-<div class="classic-row"><span class="plat">GB / GBC</span><div class="pair-main"><span class="pair-name">英文版 金 <span class="arrow">↔</span> 水晶</span><span class="pair-sub">Gen2 跨版本交換（對戰為代表組驗證）</span></div><span class="status pass">已驗證 Pass</span></div>
-<div class="classic-row"><span class="plat">GBA</span><div class="pair-main"><span class="pair-name">英文版 火紅／葉綠 <span class="arrow">↔</span> 綠寶石</span><span class="pair-sub">有線交換（模擬連接線）· 無線交換（模擬 GBA 無線連接器）</span></div><span class="status pass">已驗證 Pass</span></div>
-</div>
-<p class="table-note">細節的條件看 <a href="https://github.com/jiayeli-hualien/LotusGB" target="_blank" rel="noopener">repo 文件</a>，最新資訊以 repo 文件為準。</p>
-</section>
-
 <section class="block wrap" id="install">
-<div class="sec-head"><h2>安裝三步</h2><p>在 RetroArch（模擬器）裡就能裝，不用另外下載程式。兩邊裝同一個版本。</p></div>
+<div class="sec-head"><h2>安裝三步</h2><p>兩邊都準備好 RetroArch 和自己的遊戲檔案、存檔，就可以開始了。</p></div>
 <div class="steps">
 <article class="step"><div class="num">1</div><h3>下載 LotusGB</h3><ul>
 <li><strong>Android／Windows／Mac／Linux：</strong>打開 RetroArch → 線上更新 → <code>Core Downloader</code>，搜尋 <code>LotusGB</code>（GB/GBC）或 <code>LotusGBA</code>（GBA）下載。</li>
-<li>Google Play 版 Android 與 Steam 版 RetroArch 沒有 Core Downloader，請改用官方版。</li>
-<li>Core Downloader 下到的是最新 nightly，兩邊請同日下載同一版。</li>
-<li><strong>iOS（iPhone／iPad）：</strong>尚未正式發布，需自行從原始碼打包；作者已自行驗證連線可通。</li>
 </ul></article>
-<article class="step"><div class="num">2</div><h3>各自開自己的遊戲</h3><ul>
-<li>兩邊各用自己的遊戲和存檔，先進到遊戲裡。</li>
+<article class="step"><div class="num">2</div><h3>開啟遊戲</h3><ul>
+<li>兩人各自開啟遊戲檔案，讀取自己的存檔。</li>
 <li>交換前記得先備份存檔。</li>
 </ul></article>
 <article class="step"><div class="num">3</div><h3>連上對方，開始交換</h3><ul>
-<li>開啟 <strong>Netplay</strong>（連線功能）連上對方</li>
-<li>進遊戲裡的連線櫃檯（Cable Club／Direct Corner）交換或對戰</li>
-<li>GBA 預設有線；若要用無線，兩邊都要在核心選項（Core Options）改為無線並重新載入遊戲
-<ul><li><strong>有線：</strong>模擬 GBA 連接線（Link Cable）</li>
-<li><strong>無線：</strong>模擬 GBA 無線連接器（Wireless Adapter）</li></ul>兩種模式都可以透過 Wi-Fi 連線。</li>
-<li>兩邊設定不一致會連不上</li>
+<li>開啟連線功能，和朋友連上線。</li>
+<li>到遊戲裡的連線櫃檯交換或對戰。</li>
 </ul></article>
 </div>
+<details class="fold"><summary>找不到功能？遇到問題？</summary><ul>
+<li><strong>遊戲檔案（ROM）</strong>：從自己的遊戲卡帶備份出來的檔案。LotusGB 不提供遊戲檔案。</li>
+<li>Google Play 版 Android 與 Steam 版 RetroArch 沒有 Core Downloader，請改用官方版。</li>
+<li>Core Downloader 下到的是最新 nightly，兩邊請同日下載同一版。</li>
+<li><strong>iOS（iPhone／iPad）：</strong>尚未正式發布，需自行從原始碼打包；作者已自行驗證連線可通。</li>
+<li><strong>Core Downloader</strong>：RetroArch 裡下載核心的地方。</li>
+<li><strong>nightly</strong>：每天自動產生的最新版。</li>
+<li><strong>Netplay</strong>：RetroArch 的連線功能，在選單裡開啟後連上對方。</li>
+<li><strong>連線櫃檯</strong>：遊戲裡交換寶可夢的地方（Cable Club／Direct Corner）。</li>
+<li>GBA 預設有線（模擬 GBA 連接線 Link Cable）；如果想用無線（模擬 GBA 無線連接器 Wireless Adapter），兩邊都要在核心選項（Core Options）改為無線並重新載入遊戲。兩種模式都可以透過 Wi-Fi 連線。</li>
+<li>GBA 有線／無線設定不一致會連不上，兩邊要選一樣。</li>
+</ul></details>
 <div class="callout"><span class="ico" aria-hidden="true">!</span><p><strong>交換後請正常關閉遊戲，讓存檔寫入。</strong>連線期間存檔不會自動寫入；直接強制關閉，剛換到的寶可夢可能不會存進去。</p></div>
-</section>
-
-<section class="block wrap" id="limits">
-<div class="sec-head"><h2>已知限制</h2></div>
-<div class="limits"><ul class="limit-list">
-<li><strong>GBA 遠距離交換時，進入交換畫面可能出現卡頓</strong>。使用有線連線時，櫃檯對話也可能不順暢。若雙方的遊戲都支援無線交換，建議改用無線連線。</li>
-<li><strong>離開交換廳時仍需等待</strong>。這段流程尚未加速，距離越遠，等待時間可能越長。</li>
-<li><strong>部分入門款手機可能無法流暢運行</strong>（例如 Galaxy A15）。連線時，雙方的裝置都需要穩定執行遊戲。</li>
-<li><strong>雙方須使用相同版本的核心</strong>，否則無法連線。</li>
-<li><strong>日文版還在實驗中</strong>，尚未宣稱支援。</li>
-</ul></div>
-<div class="limits-meta"><span>本頁依 v0.3.1（2026-12-30 發布）整理，2026-12-30 更新。</span><a href="https://github.com/jiayeli-hualien/LotusGB/issues" target="_blank" rel="noopener">遇到問題或想追進度：GitHub Issues ↗</a></div>
 </section>
 
 <section class="block wrap" id="testing">
 <div class="sec-head"><h2>為什麼可以放心交換？</h2><p>交換成功後，重新開啟遊戲，換來的寶可夢也應該還在。</p></div>
 <div class="classics">
-<div class="test-row"><div class="test-num">1</div><div><h3>交換後，確認存檔能正常讀取</h3><p>不只看連不連得上：交換或對戰後正常關閉遊戲、重新打開，寶可夢還在、存檔讀得回來，才算通過。交換前先備份存檔，仍然是最保險的做法。</p></div></div>
-<div class="test-row"><div class="test-num">2</div><div><h3>只列出通過測試的組合</h3><p>「已驗證組合」只列出部分通過測試的組合。日文版仍在實驗中，暫未列入支援範圍。</p></div></div>
-<div class="test-row"><div class="test-num">3</div><div><h3>不同版本與連線環境，逐一測試</h3><p>我們在不同的遊戲版本與網路延遲條件下，測試交換、對戰、離場及重新讀取存檔等流程。每次發布新版本前，也會重新測試代表性的組合，確認既有功能仍能正常運作。</p></div></div>
+<div class="test-row"><div class="test-num">1</div><div><h3>連線前，先幫你檢查</h3><p>我們會檢查雙方的遊戲版本，擋下已知不相容的組合。日文版還在實驗中，尚未正式支援。</p></div></div>
+<div class="test-row"><div class="test-num">2</div><div><h3>不同版本、不同距離，都測過</h3><p>測試涵蓋不同遊戲版本組合，也包含把網路延遲拉長的情況，不只測最順的面對面連線。</p></div></div>
+<div class="test-row"><div class="test-num">3</div><div><h3>換完之後，寶可夢還在嗎？</h3><p>我們有測試交換完之後存檔再讀檔沒問題：交換或對戰後正常關閉遊戲、重新打開，寶可夢還在、存檔讀得回來，才算通過。</p><p class="note">交換前先備份存檔，仍然是最保險的做法。</p></div></div>
 </div>
+</section>
+
+<section class="block wrap" id="verified">
+<div class="sec-head"><h2>已驗證組合</h2><p>以下列出三組經過實際測試的經典組合，完整驗證結果請參閱 GitHub 文件。</p></div>
+<div class="classics" aria-label="代表性經典款配對">
+<div class="classic-row"><span class="plat">GB / GBC</span><div class="pair-main"><span class="pair-name">英文版 紅 <span class="arrow">↔</span> 藍／黃</span><span class="pair-sub">第一代跨版本交換與對戰</span></div><span class="status pass">測試通過</span></div>
+<div class="classic-row"><span class="plat">GB / GBC</span><div class="pair-main"><span class="pair-name">英文版 金 <span class="arrow">↔</span> 水晶</span><span class="pair-sub">第二代跨版本交換（對戰為代表組驗證）</span></div><span class="status pass">測試通過</span></div>
+<div class="classic-row"><span class="plat">GBA</span><div class="pair-main"><span class="pair-name">英文版 火紅／葉綠 <span class="arrow">↔</span> 綠寶石</span><span class="pair-sub">有線交換（模擬連接線）· 無線交換（模擬 GBA 無線連接器）</span></div><span class="status pass">測試通過</span></div>
+</div>
+<p class="table-note">細節的條件看 <a href="https://github.com/jiayeli-hualien/LotusGB" target="_blank" rel="noopener">repo 文件</a>，最新資訊以 repo 文件為準。</p>
+</section>
+
+<section class="block wrap" id="limits">
+<div class="sec-head"><h2>已知限制</h2></div>
+<div class="limits"><ul class="limit-list">
+<li><strong>離開交換廳時可能要稍等一下</strong>。</li>
+<li><strong>兩台裝置都要跑滿 60 FPS 才能順暢交換寶可夢</strong>，不然可能會出現畫面卡頓（例如 Galaxy A15 這種中低階手機）。</li>
+<li><strong>雙方須使用相同版本的核心來連線</strong>。</li>
+<li><strong>日文版還在實驗中</strong>，尚未正式支援。</li>
+</ul></div>
+<div class="limits-meta"><span>本頁依 v0.3.1（2026-12-30 發布）整理，2026-12-30 更新。</span><a href="https://github.com/jiayeli-hualien/LotusGB/discussions" target="_blank" rel="noopener">有問題或想許願，來 Discussions 聊 ↗</a></div>
 </section>
 </main>
 
@@ -445,7 +464,7 @@
 </div>
 <ul class="foot-links">
 <li><a href="https://github.com/jiayeli-hualien/LotusGB" target="_blank" rel="noopener">GitHub — jiayeli-hualien/LotusGB ↗</a></li>
-<li><a href="https://github.com/jiayeli-hualien/LotusGB/issues" target="_blank" rel="noopener">回報問題 / Issues ↗</a></li>
+<li><a href="https://github.com/jiayeli-hualien/LotusGB/discussions" target="_blank" rel="noopener">有問題或想許願，來 Discussions 聊 ↗</a></li>
 </ul>
 
 </div>

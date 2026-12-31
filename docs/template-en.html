@@ -253,6 +253,7 @@
   .test-num{width:42px;height:42px;border-radius:12px;display:grid;place-items:center;background:var(--teal-soft);color:var(--teal-deep);font-family:"IBM Plex Mono",monospace;font-weight:600;font-size:1.05rem}
   .test-row h3{margin:6px 0 4px;font-size:1rem}
   .test-row p{margin:0;color:var(--ink-2);font-size:.94rem;max-width:56em}
+  .test-row .note{margin-top:6px;font-size:.85rem;color:var(--ink-3)}
 
   /* footer */
   footer{margin-top:64px;background:var(--hero-bg);color:var(--hero-ink-2)}
@@ -286,6 +287,15 @@
 
   /* formal site: language switch stays visible on mobile */
   @media (max-width:640px){ .topnav a.lang{display:inline-flex} }
+
+  .fit-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:22px 0 18px}
+  .fit-card{background:color-mix(in srgb,var(--hero-ink) 9%,var(--hero-bg));border:1px solid color-mix(in srgb,var(--hero-ink) 28%,var(--hero-bg));border-top:3px solid var(--lotus);border-radius:14px;padding:14px 16px;box-shadow:0 10px 24px rgba(0,0,0,.35)}
+  .fit-card h3{margin:0 0 6px;font-size:.95rem;color:var(--hero-ink)}
+  .fit-card p{margin:0;color:var(--hero-ink-2);font-size:.92rem;line-height:1.55}
+  @media (max-width:640px){ .fit-grid{grid-template-columns:1fr} }
+  details.fold{margin-top:16px;border:1px solid var(--line);border-radius:14px;padding:12px 16px;background:var(--surface)}
+  details.fold summary{cursor:pointer;font-weight:600}
+  details.fold ul{margin:10px 0 4px;padding-left:20px;color:var(--ink-2);line-height:1.7}
 </style>
 </head>
 <body>
@@ -293,20 +303,25 @@
 <header class="topbar"><div class="wrap topbar-in">
 <a class="brand" href="#top" aria-label="LotusGB home"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 6c4 6 4 12 0 18-4-6-4-12 0-18Z" fill="#e86a92"/><path d="M8 15c7 1 12 5 15 11-7 1-12-3-15-11Z" fill="#2a9d8f"/><path d="M40 15c-3 8-8 12-15 11 3-6 8-10 15-11Z" fill="#2a9d8f"/><path d="M7 31c6 6 12 9 17 9s11-3 17-9c-2 8-8 13-17 13S9 39 7 31Z" fill="#f2b04a"/></svg>LotusGB<span class="ver">{{version}}</span></a>
 <nav class="topnav" aria-label="Page navigation">
-<a href="#verified">Verified game combinations</a><a href="#install">Install</a><a href="#limits">Known limitations</a><a href="#testing">Why can you trade with confidence?</a><a class="lang" href="../">中文</a><a class="gh" href="{{repo_url}}" target="_blank" rel="noopener">GitHub</a>
+<a href="#install">Install</a><a href="#testing">Why can you trade with confidence?</a><a href="#verified">Verified game combinations</a><a href="#limits">Known limitations</a><a class="lang" href="../">中文</a><a class="gh" href="{{repo_url}}" target="_blank" rel="noopener">GitHub</a>
 </nav></div></header>
 
 <section class="hero" id="top">
 <div class="wrap hero-in">
 <div>
-<span class="pill"><span class="dot"></span>GB / GBC / GBA · RetroArch emulator cores</span>
-<h1>Pokémon link trading,<br><span class="accent">open and connect</span></h1>
+<span class="pill"><span class="dot"></span>GB / GBC / GBA · Works on phones and computers</span>
+<h1>The Pokémon you never got to trade as a kid —<br><span class="accent">now you can</span></h1>
 <ul class="lede">
 <li>Two computers or phones, each running its own game</li>
 <li><strong>Trade Pokémon over distance, between versions of the same generation</strong></li>
 <li>No modified game files</li>
 <li>No sending your save file to the other player</li>
 </ul>
+<div class="fit-grid">
+<div class="fit-card"><h3>Who it's for</h3><p>Anyone who wants to trade or battle with a friend without sending them your save.</p></div>
+<div class="fit-card"><h3>What you need</h3><p>RetroArch, your own game file and save, and a friend.</p></div>
+<div class="fit-card"><h3>Phones?</h3><p>Android works; iPhone isn't officially released yet. Computers work too.</p></div>
+</div>
 <div class="cta-row">
 <a class="btn btn-primary" href="#install">Install in three steps</a>
 <a class="btn btn-ghost" href="{{repo_url}}" target="_blank" rel="noopener">View source</a>
@@ -380,6 +395,45 @@
 </section>
 
 <main>
+<section class="block wrap" id="install">
+<div class="sec-head"><h2>Install in three steps</h2><p>Once you both have RetroArch and your own game files and saves, you’re ready to start.</p></div>
+<div class="steps">
+<article class="step"><div class="num">1</div><h3>Download LotusGB</h3><ul>
+<li><strong>Android / Windows / Mac / Linux:</strong> open RetroArch → Online Updater → <code>Core Downloader</code>, search for <code>LotusGB</code> (GB/GBC) or <code>LotusGBA</code> (GBA), and download.</li>
+</ul></article>
+<article class="step"><div class="num">2</div><h3>Open your game</h3><ul>
+<li>Each of you should open your own game file and load your save.</li>
+<li>Back up your save before trading.</li>
+</ul></article>
+<article class="step"><div class="num">3</div><h3>Connect and start trading</h3><ul>
+<li>Turn on online play and connect to your friend.</li>
+<li>Visit the in-game link counter to trade or battle.</li>
+</ul></article>
+</div>
+<details class="fold"><summary>Can’t find a setting or need help?</summary><ul>
+<li><strong>Game file (ROM)</strong>: A digital copy of your own game cartridge. LotusGB doesn’t provide game files.</li>
+<li>The Google Play Android build and the Steam build of RetroArch have no Core Downloader; use the official build instead.</li>
+<li>The Core Downloader provides the latest nightly; both sides should download the same version on the same day.</li>
+<li><strong>iOS (iPhone / iPad):</strong> not officially released yet; build it yourself from source. The author has verified that linking works.</li>
+<li><strong>Core Downloader</strong>: where RetroArch downloads cores.</li>
+<li><strong>nightly</strong>: the latest build, produced daily.</li>
+<li><strong>Netplay</strong>: RetroArch's online play feature; turn it on in the menu to connect to the other player.</li>
+<li><strong>Link counter</strong>: where you trade Pokémon in game (Cable Club / Direct Corner).</li>
+<li>GBA is wired by default (simulated GBA Link Cable). If you want wireless (simulated GBA Wireless Adapter), both players must switch to wireless in Core Options and reload the game. Both modes work over Wi-Fi.</li>
+<li>If the two sides pick different GBA wired/wireless settings, the connection will not work.</li>
+</ul></details>
+<div class="callout"><span class="ico" aria-hidden="true">!</span><p><strong>After trading, close the game normally so the save is written.</strong> Saves are not written automatically during a link session; force-closing can lose the Pokémon you just received.</p></div>
+</section>
+
+<section class="block wrap" id="testing">
+<div class="sec-head"><h2>Why can you trade with confidence?</h2><p>When you reopen the game after a successful trade, the Pokémon you received should still be there.</p></div>
+<div class="classics">
+<div class="test-row"><div class="test-num">1</div><div><h3>We check your games before you connect</h3><p>We check both game versions and block combinations known to be incompatible. Japanese versions are still experimental and not officially supported yet.</p></div></div>
+<div class="test-row"><div class="test-num">2</div><div><h3>Tested across versions and distances</h3><p>Testing covers different game-version combinations and longer network delays, not just the smoothest face-to-face connection.</p></div></div>
+<div class="test-row"><div class="test-num">3</div><div><h3>After the trade, is your Pokémon still there?</h3><p>We test that saves still load after trading: after a trade or battle, the game is closed normally and reopened, and it only counts as a pass if the Pokémon is still there and the save loads.</p><p class="note">Backing up your save before trading remains the safest approach.</p></div></div>
+</div>
+</section>
+
 <section class="block wrap" id="verified">
 <div class="sec-head"><h2>Verified game combinations</h2><p>Here are three classic game combinations we’ve tested. See the documentation on GitHub for the full results.</p></div>
 <div class="classics" aria-label="Representative classic pairings">
@@ -390,50 +444,15 @@
 <p class="table-note">For detailed conditions, see the <a href="{{repo_url}}" target="_blank" rel="noopener">repository documentation</a>; the repository is the latest source.</p>
 </section>
 
-<section class="block wrap" id="install">
-<div class="sec-head"><h2>Install in three steps</h2><p>Install it inside RetroArch; no separate program is needed. Both sides should use the same version.</p></div>
-<div class="steps">
-<article class="step"><div class="num">1</div><h3>Download LotusGB</h3><ul>
-<li><strong>Android / Windows / Mac / Linux:</strong> open RetroArch → Online Updater → <code>Core Downloader</code>, search for <code>LotusGB</code> (GB/GBC) or <code>LotusGBA</code> (GBA), and download.</li>
-<li>The Google Play Android build and the Steam build of RetroArch have no Core Downloader; use the official build instead.</li>
-<li>The Core Downloader provides the latest nightly; both sides should download the same version on the same day.</li>
-<li><strong>iOS (iPhone / iPad):</strong> not officially released yet; build it yourself from source. The author has verified that linking works.</li>
-</ul></article>
-<article class="step"><div class="num">2</div><h3>Each player opens their own game</h3><ul>
-<li>Each side uses its own game and save, and enters the game beforehand.</li>
-<li>Back up your save before trading.</li>
-</ul></article>
-<article class="step"><div class="num">3</div><h3>Connect and start trading</h3><ul>
-<li>Turn on <strong>Netplay</strong> and connect to the other player</li>
-<li>Go to the link counter in game (Cable Club / Direct Corner) to trade or battle</li>
-<li>GBA uses a Link Cable by default. If you want to play wirelessly, both players must select Wireless Adapter in Core Options and reload the game.
-<ul><li><strong>Wired:</strong> Emulates the GBA Link Cable.</li>
-<li><strong>Wireless:</strong> Emulates the GBA Wireless Adapter.</li></ul>Both modes work over Wi-Fi.</li>
-<li>If the two sides are set differently, the connection will not work</li>
-</ul></article>
-</div>
-<div class="callout"><span class="ico" aria-hidden="true">!</span><p><strong>After trading, close the game normally so the save is written.</strong> Saves are not written automatically during a link session; force-closing can lose the Pokémon you just received.</p></div>
-</section>
-
 <section class="block wrap" id="limits">
 <div class="sec-head"><h2>Known limitations</h2></div>
 <div class="limits"><ul class="limit-list">
-<li><strong>Long-distance GBA trades may stutter as you enter the trade screen</strong>. With a Link Cable, you may also notice pauses during the dialogue at the counter. If both games support wireless trading, we recommend using the Wireless Adapter.</li>
-<li><strong>Leaving the trade room still takes time</strong>. This step hasn’t been sped up yet, so you may wait longer over greater distances.</li>
-<li><strong>Games may run slowly on some entry-level phones</strong>, such as the Galaxy A15. Both devices need to run the game at a steady speed while connected.</li>
+<li><strong>Leaving the trade room may take a moment</strong>.</li>
+<li><strong>Both devices need to run at a full 60 FPS for smooth Pokémon trading</strong>; otherwise the picture may stutter (for example on mid-to-low-end phones like the Galaxy A15).</li>
 <li><strong>Both players must use the same core version</strong> to connect.</li>
-<li><strong>Japanese versions are still experimental</strong> and are not claimed as supported.</li>
+<li><strong>Japanese versions are still experimental</strong> and not officially supported yet.</li>
 </ul></div>
-<div class="limits-meta"><span>This page reflects {{version}} (released {{release_date}}), updated {{page_updated}}.</span><a href="{{issues_url}}" target="_blank" rel="noopener">Questions or progress tracking: GitHub Issues ↗</a></div>
-</section>
-
-<section class="block wrap" id="testing">
-<div class="sec-head"><h2>Why can you trade with confidence?</h2><p>When you reopen the game after a successful trade, the Pokémon you received should still be there.</p></div>
-<div class="classics">
-<div class="test-row"><div class="test-num">1</div><div><h3>Checking that saves load after a trade</h3><p>Connecting is not enough: after trading or battling, the game is closed normally and reopened; the Pokémon must still be there and the save must load. Backing up your save beforehand remains the safest approach.</p></div></div>
-<div class="test-row"><div class="test-num">2</div><div><h3>We only list combinations that passed testing</h3><p>The list above shows a selection of game combinations that passed testing. Japanese versions are still experimental and are not yet listed as supported.</p></div></div>
-<div class="test-row"><div class="test-num">3</div><div><h3>We test different game versions and network conditions</h3><p>We test trading, battling, leaving the room and reloading saves across different game versions and levels of network delay. Before each release, we retest representative combinations to make sure existing features still work.</p></div></div>
-</div>
+<div class="limits-meta"><span>This page reflects {{version}} (released {{release_date}}), updated {{page_updated}}.</span><a href="{{discussions_url}}" target="_blank" rel="noopener">Questions or wishes? Join Discussions ↗</a></div>
 </section>
 </main>
 
@@ -445,7 +464,7 @@
 </div>
 <ul class="foot-links">
 <li><a href="{{repo_url}}" target="_blank" rel="noopener">GitHub — jiayeli-hualien/LotusGB ↗</a></li>
-<li><a href="{{issues_url}}" target="_blank" rel="noopener">Report an issue / Issues ↗</a></li>
+<li><a href="{{discussions_url}}" target="_blank" rel="noopener">Questions or wishes? Join Discussions ↗</a></li>
 </ul>
 {{buildbot_link}}{{bahamut_link}}
 </div>
