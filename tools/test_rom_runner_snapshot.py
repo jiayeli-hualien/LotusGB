@@ -60,25 +60,34 @@ def main() -> int:
             "list-snapshots",
             "quit",
         ])
-        assert result.returncode == 0, result.stdout + result.stderr
+        if result.returncode != 0:
+            raise AssertionError(result.stdout + result.stderr)
         lines = result.stdout.splitlines()
-        assert "ready frame=0" in lines, result.stdout
+        if "ready frame=0" not in lines:
+            raise AssertionError(result.stdout)
         snapshot_lines = [line for line in lines if line.startswith("snapshot root ")]
-        assert len(snapshot_lines) == 1 and "frame=120" in snapshot_lines[0], result.stdout
-        assert "restored root frame=120" in lines, result.stdout
+        if not (len(snapshot_lines) == 1 and "frame=120" in snapshot_lines[0]):
+            raise AssertionError(result.stdout)
+        if "restored root frame=120" not in lines:
+            raise AssertionError(result.stdout)
         # Frame counter rewinds with the state, so both branches report the
         # same cumulative frame after the same number of steps.
-        assert lines.count("frame=182") == 2, result.stdout
+        if lines.count("frame=182") != 2:
+            raise AssertionError(result.stdout)
         memory = [line for line in lines if line.startswith("READ_CORE_MEMORY C000 ")]
-        assert len(memory) == 2 and memory[0] == memory[1], result.stdout
-        assert first.read_bytes() == replay.read_bytes(), (
-            "replayed branch framebuffer differs from the first branch")
-        assert at_snapshot.read_bytes() == after_restore.read_bytes(), (
-            "framebuffer right after restore differs from snapshot time")
-        assert any(line.startswith("snapshots count=1 ") and line.endswith("names=root")
-                   for line in lines), result.stdout
-        assert "dropped root slots=0" in lines, result.stdout
-        assert any(line.startswith("snapshots count=0 ") for line in lines), result.stdout
+        if not (len(memory) == 2 and memory[0] == memory[1]):
+            raise AssertionError(result.stdout)
+        if first.read_bytes() != replay.read_bytes():
+            raise AssertionError("replayed branch framebuffer differs from the first branch")
+        if at_snapshot.read_bytes() != after_restore.read_bytes():
+            raise AssertionError("framebuffer right after restore differs from snapshot time")
+        if not any(line.startswith("snapshots count=1 ") and line.endswith("names=root")
+                   for line in lines):
+            raise AssertionError(result.stdout)
+        if "dropped root slots=0" not in lines:
+            raise AssertionError(result.stdout)
+        if not any(line.startswith("snapshots count=0 ") for line in lines):
+            raise AssertionError(result.stdout)
 
         # A different branch from the same snapshot is independent: it must
         # not disturb the stored slot, which restores again afterwards.
@@ -92,9 +101,12 @@ def main() -> int:
             "step 1",
             "quit",
         ])
-        assert result.returncode == 0, result.stdout + result.stderr
-        assert result.stdout.count("restored root frame=120") == 2, result.stdout
-        assert "frame=121" in result.stdout.splitlines(), result.stdout
+        if result.returncode != 0:
+            raise AssertionError(result.stdout + result.stderr)
+        if result.stdout.count("restored root frame=120") != 2:
+            raise AssertionError(result.stdout)
+        if "frame=121" not in result.stdout.splitlines():
+            raise AssertionError(result.stdout)
 
         # Overwriting a slot replaces it instead of accumulating slots.
         result = run_session(args.runner, args.core, args.rom, [
@@ -106,10 +118,13 @@ def main() -> int:
             "restore node",
             "quit",
         ])
-        assert result.returncode == 0, result.stdout + result.stderr
-        assert "restored node frame=20" in result.stdout.splitlines(), result.stdout
-        assert any(line.startswith("snapshots count=1 ")
-                   for line in result.stdout.splitlines()), result.stdout
+        if result.returncode != 0:
+            raise AssertionError(result.stdout + result.stderr)
+        if "restored node frame=20" not in result.stdout.splitlines():
+            raise AssertionError(result.stdout)
+        if not any(line.startswith("snapshots count=1 ")
+                   for line in result.stdout.splitlines()):
+            raise AssertionError(result.stdout)
 
         for commands, message in [
             (["restore missing", "quit"], "unknown snapshot: missing"),
@@ -119,16 +134,19 @@ def main() -> int:
             (["snapshot", "quit"], "usage: snapshot NAME"),
         ]:
             result = run_session(args.runner, args.core, args.rom, commands)
-            assert result.returncode != 0, result.stdout + result.stderr
-            assert message in result.stderr, result.stdout + result.stderr
+            if result.returncode == 0:
+                raise AssertionError(result.stdout + result.stderr)
+            if message not in result.stderr:
+                raise AssertionError(result.stdout + result.stderr)
 
         # One side of a netpacket session cannot rewind without
         # desynchronizing the peer, so workers reject snapshot commands.
         result = run_session(args.runner, args.core, args.rom,
                              ["snapshot root", "quit"], net_worker=True)
-        assert result.returncode != 0, result.stdout + result.stderr
-        assert "not available in --net-worker mode" in result.stderr, (
-            result.stdout + result.stderr)
+        if result.returncode == 0:
+            raise AssertionError(result.stdout + result.stderr)
+        if "not available in --net-worker mode" not in result.stderr:
+            raise AssertionError(result.stdout + result.stderr)
 
     print("rom runner snapshot test passed")
     return 0
