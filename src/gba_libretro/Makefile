@@ -101,12 +101,12 @@ test-pokemon-cable: $(build_dir)/gba_pokemon_cable_test
 	$(build_dir)/gba_pokemon_cable_test
 
 $(build_dir)/gba_pokemon_cable_test: gba_pokemon_cable_test.cpp $(gba_objects) \
-        ../gba/include/gba_system.hpp ../gba/include/gba_rfu_protocol.hpp \
+        ../gba/include/gba_system.hpp ../gba/include/gba_cartridge_profile.hpp ../gba/include/gba_rfu_protocol.hpp \
         ../gba/include/arm7tdmi.hpp | $(build_dir_stamp)
 	$(CXX) $(CPPFLAGS) -o $@ gba_pokemon_cable_test.cpp $(gba_objects)
 
 $(core_output): libretro_gba_core.cpp $(gba_sources) $(core_version_stamp) $(build_config_stamp) \
-		../gba/include/arm7tdmi.hpp ../gba/include/gba_system.hpp \
+		../gba/include/arm7tdmi.hpp ../gba/include/gba_system.hpp ../gba/include/gba_cartridge_profile.hpp \
 		../gba/include/gba_rfu_protocol.hpp \
 		../gba/include/gba_cartridge_rtc.hpp \
 		../gba/include/gba_audio.hpp ../lib/include/dmg_apu.hpp \
@@ -125,7 +125,7 @@ $(build_dir)/gba_libretro_core_test: gba_libretro_core_test.cpp libretro_gba_cor
 		../../tests/roms/gba-arm-tests/arm.gba \
 		../../tests/roms/gba-thumb-tests/thumb.gba \
 		../../tests/roms/gba-pong/pong.gba \
-		../gba/include/arm7tdmi.hpp ../gba/include/gba_system.hpp \
+		../gba/include/arm7tdmi.hpp ../gba/include/gba_system.hpp ../gba/include/gba_cartridge_profile.hpp \
 		../gba/include/gba_rfu_protocol.hpp \
 		../gba/include/gba_cartridge_rtc.hpp \
 		../gba/include/gba_audio.hpp ../lib/include/dmg_apu.hpp \
@@ -135,7 +135,7 @@ $(build_dir)/gba_libretro_core_test: gba_libretro_core_test.cpp libretro_gba_cor
 
 $(build_dir)/gba_video_test: gba_video_test.cpp $(gba_objects) \
 		../../tests/include/gba_boot_rom.hpp \
-		../gba/include/arm7tdmi.hpp ../gba/include/gba_system.hpp \
+		../gba/include/arm7tdmi.hpp ../gba/include/gba_system.hpp ../gba/include/gba_cartridge_profile.hpp \
 		../gba/include/gba_rfu_protocol.hpp \
 		../gba/include/gba_cartridge_rtc.hpp \
 		../gba/include/gba_audio.hpp ../lib/include/dmg_apu.hpp | $(build_dir_stamp)
@@ -144,7 +144,7 @@ $(build_dir)/gba_video_test: gba_video_test.cpp $(gba_objects) \
 $(build_dir)/gba_audio_test: gba_audio_test.cpp $(gba_objects) \
 		../../tests/roms/gba-audio-check/audio-check.gba \
 		../../tests/roms/gba-audio-check/direct-sound-check.gba \
-		../gba/include/arm7tdmi.hpp ../gba/include/gba_system.hpp \
+		../gba/include/arm7tdmi.hpp ../gba/include/gba_system.hpp ../gba/include/gba_cartridge_profile.hpp \
 		../gba/include/gba_rfu_protocol.hpp \
 		../gba/include/gba_cartridge_rtc.hpp \
 		../gba/include/gba_audio.hpp ../lib/include/dmg_apu.hpp | $(build_dir_stamp)
@@ -176,7 +176,7 @@ test-rfu-ni: $(build_dir)/gba_rfu_ni_test
 	$(build_dir)/gba_rfu_ni_test
 
 $(build_dir)/gba_rfu_ni_test: gba_rfu_ni_test.cpp $(gba_objects) \
-        ../gba/include/gba_system.hpp ../gba/include/gba_rfu_protocol.hpp \
+        ../gba/include/gba_system.hpp ../gba/include/gba_cartridge_profile.hpp ../gba/include/gba_rfu_protocol.hpp \
         ../gba/include/arm7tdmi.hpp ../gba/include/gba_audio.hpp \
         ../gba/include/gba_cartridge_rtc.hpp ../lib/include/dmg_apu.hpp | $(build_dir_stamp)
 	$(CXX) $(CPPFLAGS) -o $@ gba_rfu_ni_test.cpp $(gba_objects)

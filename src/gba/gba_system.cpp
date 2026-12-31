@@ -130,19 +130,27 @@ uint64_t cartridgeIdentity(const std::vector<uint8_t>& rom) {
         for (size_t i = 0xA0; i <= VERSION_OFFSET; ++i)
             complement = static_cast<uint8_t>(complement + rom[i]);
         if (static_cast<uint8_t>(-complement) == rom[COMPLEMENT_OFFSET]) {
-            const auto code = [&rom](const char *expected) {
-                return std::equal(rom.begin() + GAME_CODE_OFFSET,
-                                  rom.begin() + GAME_CODE_OFFSET + 4, expected);
+            struct HeaderMatch {
+                std::string_view code;
+                std::optional<uint8_t> revision;
+                uint64_t id;
             };
-            if (rom[VERSION_OFFSET] == 1 && code("BPRE"))
-                return FIRERED_US_REV1;
-            if (rom[VERSION_OFFSET] == 1 && code("BPGE"))
-                return LEAFGREEN_US_REV1;
-            if (code("AXVJ")) return RUBY_JP;
-            if (code("AXPJ")) return SAPPHIRE_JP;
-            if (code("BPEJ")) return EMERALD_JP;
-            if (code("BPRJ")) return FIRERED_JP;
-            if (code("BPGJ")) return LEAFGREEN_JP;
+            static constexpr HeaderMatch matches[] = {
+                {"BPRE", 1, FIRERED_US_REV1},
+                {"BPGE", 1, LEAFGREEN_US_REV1},
+                {"AXVJ", std::nullopt, RUBY_JP},
+                {"AXPJ", std::nullopt, SAPPHIRE_JP},
+                {"BPEJ", std::nullopt, EMERALD_JP},
+                {"BPRJ", std::nullopt, FIRERED_JP},
+                {"BPGJ", std::nullopt, LEAFGREEN_JP},
+            };
+            const std::string_view code(
+                reinterpret_cast<const char *>(rom.data() + GAME_CODE_OFFSET), 4);
+            for (const auto& match : matches) {
+                if (match.code == code &&
+                    (!match.revision || *match.revision == rom[VERSION_OFFSET]))
+                    return match.id;
+            }
         }
     }
     return romFingerprint(rom);
@@ -162,9 +170,14 @@ GbaSystem::GbaSystem(
         throw std::invalid_argument("GBA ROM must contain a cartridge entry point");
     // Cache once: the serial bus checks the profile on every RFU transfer.
     if (rom_.size() == 16u * 1024u * 1024u) {
-        const uint64_t identity = PokemonLink::cartridgeIdentity(rom_);
-        kantoRfu_ = PokemonLink::isKantoRom(identity);
-        japaneseRfu_ = PokemonLink::isJapaneseRfuRom(identity);
+        using namespace PokemonLink;
+        const auto *profile = findProfile(cartridgeIdentity(rom_));
+        if (profile && profile->supports(LinkDevice::WirelessAdapter)) {
+            // Emerald also has a legacy game-code path in hasPokemonRfuProfile().
+            defaultRfu_ = profile->language == Language::English &&
+                profile->family == Family::Kanto;
+            optInRfu_ = profile->language == Language::Japanese;
+        }
     }
     if (!bios_.empty() && bios_.size() != 0x4000)
         throw std::invalid_argument("GBA BIOS must contain exactly 16 KiB");
