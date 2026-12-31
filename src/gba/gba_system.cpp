@@ -117,15 +117,18 @@ uint64_t romFingerprint(const std::vector<uint8_t>& rom) {
 }
 
 // English FireRed/LeafGreen Rev 1 and Japanese Gen 3 cartridges use a
-// canonical header identity (16 MiB, valid header complement, game code).
-// Other cartridges, including English Rev 0, use the whole-ROM fingerprint.
-// A canonical identity only selects a link profile; whether that profile
-// may link is decided by the caller (verified list or unverified opt-in).
+// canonical header identity (valid header complement, game code).
+// ROM size is not part of the identity: Japanese Ruby/Sapphire are
+// 8 MiB while the other Gen 3 cartridges are 16 MiB, and a size gate
+// would only reject legitimate or trimmed dumps without stopping a
+// forged header. Other cartridges, including English Rev 0, use the
+// whole-ROM fingerprint. Link policy is applied separately after
+// identification.
 uint64_t cartridgeIdentity(const std::vector<uint8_t>& rom) {
     constexpr size_t GAME_CODE_OFFSET = 0xAC;
     constexpr size_t VERSION_OFFSET = 0xBC;
     constexpr size_t COMPLEMENT_OFFSET = 0xBD;
-    if (rom.size() == 16u * 1024u * 1024u) {
+    if (rom.size() > COMPLEMENT_OFFSET) {
         uint8_t complement = 0x19;
         for (size_t i = 0xA0; i <= VERSION_OFFSET; ++i)
             complement = static_cast<uint8_t>(complement + rom[i]);
@@ -169,14 +172,12 @@ GbaSystem::GbaSystem(
     if (rom_.size() < 0xC4)
         throw std::invalid_argument("GBA ROM must contain a cartridge entry point");
     // Cache once: the serial bus checks the profile on every RFU transfer.
-    if (rom_.size() == 16u * 1024u * 1024u) {
+    {
         using namespace PokemonLink;
         const auto profile = findProfile(cartridgeIdentity(rom_));
-        if (profile && profile->supports(LinkDevice::WirelessAdapter)) {
-            // Emerald also has a legacy game-code path in hasPokemonRfuProfile().
-            optInRfu_ = isUnverifiedCartridge(profile->id);
-            defaultRfu_ = !optInRfu_ && profile->id != POKEMON_EMERALD_US_ROM_FINGERPRINT;
-        }
+        // English Emerald retains its legacy game-code check.
+        cartridgeSupportsRfu_ = profile && profile->id != POKEMON_EMERALD_US_ROM_FINGERPRINT &&
+            profile->supports(LinkDevice::WirelessAdapter);
     }
     if (!bios_.empty() && bios_.size() != 0x4000)
         throw std::invalid_argument("GBA BIOS must contain exactly 16 KiB");

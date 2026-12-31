@@ -212,19 +212,12 @@ public:
     bool hasBios() const override { return !bios_.empty(); }
     uint64_t emulatedCycles() const { return emulatedCycles_; }
     bool hasPokemonRfuProfile() const {
-        return rfuAdapterEnabled_ && (defaultRfu_ ||
-            (allowUnverifiedCartridges_ && optInRfu_) ||
+        return rfuAdapterEnabled_ && (cartridgeSupportsRfu_ ||
             (rom_.size() > 0xAF && rom_[0xAC] == 'B' &&
             rom_[0xAD] == 'P' && rom_[0xAE] == 'E' &&
             (rom_[0xAF] == 'J' || rom_[0xAF] == 'E')));
     }
     void setRfuAdapterEnabled(bool enabled) { rfuAdapterEnabled_ = enabled; }
-    // Opt-in for unverified cartridge profiles (default off). Permission to
-    // link does not enable game-specific optimizations keyed to verified
-    // ROM fingerprints.
-    void setAllowUnverifiedCartridges(bool enabled) {
-        allowUnverifiedCartridges_ = enabled;
-    }
     void beginCpuStep() override;
     uint32_t endCpuStep(uint32_t baseCycles) override;
 
@@ -515,9 +508,7 @@ private:
     std::optional<uint32_t> rfuPendingConsumedSequence_;
     std::function<void(const std::string &)> rfuDiagnosticLogger_;
     bool rfuDetailedDiagnostics_ = false;
-    bool defaultRfu_ = false;
-    bool optInRfu_ = false;
-    bool allowUnverifiedCartridges_ = false;
+    bool cartridgeSupportsRfu_ = false;
     bool rfuAdapterEnabled_ = true;
     std::function<void()> rfuNetworkPump_;
     uint32_t rfuTransferCount_ = 0;
