@@ -47,7 +47,7 @@ Both players select **Quick Menu → Core Options → Link device → Wireless
 Adapter Only** (**Wireless Adapter** on some frontends), then close and reload
 the game. Switch both players back to **Link Cable** and reload for the Cable Club.
 
-If both players are playing Emerald, use the same English version (Rev 0).
+If both players are playing Emerald, use the same language.
 
 For wireless trades involving English FireRed or LeafGreen, go to **Wireless Club Direct Corner →
 Trade Center**. One player chooses **Become Leader** and the other chooses
@@ -118,16 +118,13 @@ National Pokédex.
 The automated tests used two local processes. They do not establish LAN
 or relay reliability. Mixed pairs have no confirmed relay results.
 
-Japanese Gen 3 games are **Unverified**: they are not in the table above
-and no Japanese pairing is a Verified combination yet. An experimental
-core option, **Allow unverified cartridges** (default **Disabled**), lets
-recognized Japanese Ruby, Sapphire, Emerald, FireRed and LeafGreen
-cartridges attempt link play with each other — Link Cable for all of
-them, Wireless Adapter only for Emerald, FireRed and LeafGreen (the
-original Ruby and Sapphire have no wireless support). Both players must
-enable the option and reload the game before connecting. Japanese games
-cannot link with English games. This is not a support claim: back up
-your save first and use it at your own risk.
+Recognized Japanese games use the same device rules as English games.
+Both players must use the same language. Ruby, Sapphire, Emerald, FireRed
+and LeafGreen can use Link Cable. Only Emerald, FireRed and LeafGreen can
+use the Wireless Adapter. No extra core option is required.
+
+Japanese pairings remain **Unverified**. LotusGBA blocks cross-language
+play because it has not been tested sufficiently. Back up your save first.
 
 When reporting issues, include core and RetroArch versions, device, LAN or
 relay, the step that failed and both logs. Do not attach ROMs or saves.
