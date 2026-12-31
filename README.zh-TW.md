@@ -2,6 +2,8 @@
 
 [English](README.md) | 繁體中文
 
+**專案網站：** [jiayeli-hualien.github.io/LotusGB](https://jiayeli-hualien.github.io/LotusGB/)
+
 **LotusGB / LotusGBA** 是為遠端寶可夢連線交換與對戰設計的 RetroArch 核心。
 **各自玩自己的遊戲、用自己的存檔、自己操作。**
 
