@@ -90,6 +90,13 @@ constexpr std::optional<CartridgeProfile> findProfile(uint64_t id) {
     return std::nullopt;
 }
 
+// Validation status is independent of language and hardware support.
+// Local Emerald RFU admission also accepts the legacy game-code path.
+constexpr bool isUnverifiedCartridge(uint64_t id) {
+    return id == RUBY_JP || id == SAPPHIRE_JP || id == EMERALD_JP ||
+        id == FIRERED_JP || id == LEAFGREEN_JP;
+}
+
 static_assert([] {
     constexpr auto count = std::size(CARTRIDGE_PROFILES);
     for (std::size_t i = 0; i < count; ++i)

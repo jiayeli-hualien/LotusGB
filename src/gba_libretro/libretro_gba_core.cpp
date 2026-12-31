@@ -831,7 +831,7 @@ constexpr bool emeraldProbeProgressHost(uint64_t id, bool allowUnverified) {
 }
 
 constexpr char RUBY_SAPPHIRE_WIRELESS_ERROR[] =
-    "Japanese Ruby/Sapphire do not support the Wireless Adapter. Use Link Cable.";
+    "Ruby/Sapphire do not support the Wireless Adapter. Use Link Cable.";
 
 // A null error admits the pair. Only suggest opt-in after checking
 // permanent incompatibilities, in diagnostic priority order.
@@ -839,23 +839,21 @@ constexpr const char *cartridgeCompatibilityError(LinkDevice device,
                                                   uint64_t local,
                                                   uint64_t peer,
                                                   bool allowUnverified) {
-    // Cross-language first: suggesting Link Cable for Japanese
-    // Ruby/Sapphire Wireless would still not link against English.
+    // Switching devices cannot resolve a language mismatch.
     const auto a = findProfile(local);
     const auto b = findProfile(peer);
     if (a && b && a->language != b->language)
         return "Japanese and English cartridges cannot link with each other.";
     if (device == LinkDevice::WirelessAdapter &&
-        (local == RUBY_JP || local == SAPPHIRE_JP ||
-         peer == RUBY_JP || peer == SAPPHIRE_JP))
+        ((a && !a->supports(device)) || (b && !b->supports(device))))
         return RUBY_SAPPHIRE_WIRELESS_ERROR;
     // Preserve the protocol shortcut for identical IDs (even unknown ROMs).
     // Local device admission is checked separately before startup.
     if (local == peer) return nullptr;
-    if (!a || !b || !a->supports(device) || !b->supports(device))
+    if (!a || !b)
         return "Unsupported cartridge compatibility: GBA Netplay requires "
                "identical ROMs or a supported cartridge pair";
-    if (!allowUnverified && a->language == Language::Japanese)
+    if (!allowUnverified && (isUnverifiedCartridge(local) || isUnverifiedCartridge(peer)))
         return "GBA Netplay Japanese cartridge pairing is unverified; enable "
                "'Allow unverified cartridges' in Core Options on both peers "
                "and reload the game to attempt it at your own save risk";
@@ -918,6 +916,17 @@ void logStorageDiagnostics(uint64_t local, uint64_t peer, size_t localSaveSize,
         logMessage(RETRO_LOG_INFO, message);
     }
 }
+
+// Identical IDs and opt-in must never override missing hardware support.
+static_assert([] {
+    for (const auto& profile : CARTRIDGE_PROFILES) {
+        if (profile.wireless == Wireless::No &&
+            (compatibleCartridges(LinkDevice::WirelessAdapter, profile.id, profile.id) ||
+             compatibleCartridges(LinkDevice::WirelessAdapter, profile.id, profile.id, true)))
+            return false;
+    }
+    return true;
+}());
 
 static_assert(!compatibleCartridges(LinkDevice::WirelessAdapter, RUBY_US_REV0, LEAFGREEN_US_REV0));
 static_assert(compatibleCartridges(LinkDevice::LinkCable, FIRERED_US_REV0, LEAFGREEN_US_REV0));
@@ -1011,8 +1020,7 @@ void receiveStartup(const uint8_t *data, size_t size) {
     if (const char *error = cartridgeCompatibilityError(
             loadedLinkDevice, local, peer, loadedAllowUnverified))
         throw std::runtime_error(error);
-    const auto profile = findProfile(local);
-    if (loadedAllowUnverified && profile && profile->language == Language::Japanese) {
+    if (loadedAllowUnverified && (isUnverifiedCartridge(local) || isUnverifiedCartridge(peer))) {
         char message[224];
         std::snprintf(message, sizeof(message),
                       "GBA Netplay unverified Japanese pairing: %s <-> %s via %s; not a Verified combination, save risk is the player's",
@@ -1259,18 +1267,16 @@ void startRemoteEmulation() {
         std::equal(loadedRom.begin() + 0xAC, loadedRom.begin() + 0xB0, "BPEE");
     const auto id = cartridgeIdentity();
     const auto profile = findProfile(id);
-    const bool japanese = profile && profile->language == Language::Japanese;
+    const bool unverified = isUnverifiedCartridge(id);
     const bool kanto = profile && profile->family == Family::Kanto;
     // English Emerald admission historically checks the game code alone.
     const bool cableAllowed = englishEmerald ||
         (profile && id != POKEMON_EMERALD_US_ROM_FINGERPRINT &&
-         (!japanese || loadedAllowUnverified));
+         (!unverified || loadedAllowUnverified));
     if ((cable && !cableAllowed) || (!cable && !hasPokemonRfuProfile())) {
-        // Permanent incompatibility first: the opt-in cannot give
-        // Japanese Ruby/Sapphire Wireless Adapter support.
-        if (!cable && japanese && !profile->supports(LinkDevice::WirelessAdapter))
+        if (!cable && profile && !profile->supports(loadedLinkDevice))
             failNetplay(RUBY_SAPPHIRE_WIRELESS_ERROR);
-        else if (japanese && !loadedAllowUnverified)
+        else if (unverified && !loadedAllowUnverified)
             failNetplay("Japanese cartridge link play is unverified; enable "
                         "'Allow unverified cartridges' in Core Options on "
                         "both peers and reload the game to attempt it at "
@@ -1283,7 +1289,7 @@ void startRemoteEmulation() {
                                "Pokemon RFU profile");
         return;
     }
-    if (japanese && loadedAllowUnverified) {
+    if (unverified && loadedAllowUnverified) {
         char message[224];
         std::snprintf(message, sizeof(message),
                       "GBA Netplay unverified Japanese cartridge profile: %s revision %u via %s; not a Verified combination",
@@ -1356,7 +1362,7 @@ void startRemoteEmulation() {
         net.guestFrameMeasurementStarted = true;
         logMessage(RETRO_LOG_INFO, englishEmerald
             ? "GBA Netplay started buffered Pokemon cable (English Emerald)"
-            : japanese
+            : unverified
                 ? "GBA Netplay started buffered Pokemon cable (unverified Japanese profile)"
                 : kanto
                     ? "GBA Netplay started buffered Pokemon cable (English FireRed/LeafGreen)"

@@ -174,9 +174,8 @@ GbaSystem::GbaSystem(
         const auto profile = findProfile(cartridgeIdentity(rom_));
         if (profile && profile->supports(LinkDevice::WirelessAdapter)) {
             // Emerald also has a legacy game-code path in hasPokemonRfuProfile().
-            defaultRfu_ = profile->language == Language::English &&
-                profile->family == Family::Kanto;
-            optInRfu_ = profile->language == Language::Japanese;
+            optInRfu_ = isUnverifiedCartridge(profile->id);
+            defaultRfu_ = !optInRfu_ && profile->id != POKEMON_EMERALD_US_ROM_FINGERPRINT;
         }
     }
     if (!bios_.empty() && bios_.size() != 0x4000)
