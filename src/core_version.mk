@@ -20,7 +20,7 @@ _lotus_version_input := $(shell git describe --tags --exact-match \
 endif
 LOTUS_CORE_VERSION := $(patsubst core-v%,%,$(_lotus_version_input))
 ifeq ($(LOTUS_CORE_VERSION),)
-LOTUS_CORE_VERSION := 0.3.2
+LOTUS_CORE_VERSION := 0.4.0
 endif
 # Validate with make functions only: the version is interpolated into
 # compiler and sed commands, so restrict it to a safe charset starting
