@@ -2,7 +2,28 @@
 
 ## Project scope
 
-LotusGB is a C++ DMG/CGB emulator with a RetroArch libretro core. The repository also contains LotusGBA, a separate Game Boy Advance core with its own CPU, system and libretro adapter. The project prioritizes useful game ROM compatibility and a good play experience on modern hosts and networks, while leaving the game ROM itself untouched whenever possible. Hardware behavior remains an important reference and should be tested through public component, system and frontend interfaces, but exact hardware fidelity is not an absolute requirement when a documented emulator-side compatibility behavior better serves supported games. Any intentional divergence must be explained in a nearby code comment and in the relevant design/evidence document, with tests for its guest-visible behavior. Do not conflate focused tests or bounded game checkpoints with broad game compatibility; use the roadmap and per-system evidence documents for current scope.
+LotusGB is a C++ DMG/CGB emulator with a RetroArch libretro core. The repository also contains LotusGBA, a separate Game Boy Advance core with its own CPU, system and libretro adapter.
+
+**Core values.** Keep games playable and smooth on modern hosts and networks,
+protect saves and player progress, and preserve the original ROM whenever possible.
+
+Hardware behavior remains an important reference and should be tested through public component, system and frontend interfaces, but exact hardware fidelity is not an absolute requirement when a documented emulator-side compatibility behavior better serves supported games. Any intentional divergence must be explained in a nearby code comment and in the relevant design/evidence document, with tests for its guest-visible behavior. Do not conflate focused tests or bounded game checkpoints with broad game compatibility; use the roadmap and per-system evidence documents for current scope.
+
+## Task scope and priorities
+
+- **Goal.** Identify the requested outcome, how to verify it and how it
+  aligns with the long-term objectives in the [roadmap](docs/roadmap.md).
+  Flag any conflict before editing. For emulator changes, name the affected
+  system and the behavior a game or frontend can observe.
+- **Non-goals.** When scope could expand, state what is out of scope before
+  editing. Leave unrelated refactors, other systems and broader compatibility
+  work untouched unless the user requests them or the goal depends on them.
+- **Incidental findings.** For each issue found along the way, ask what
+  it prevents, regardless of how small it looks. Check the current goal, its
+  verification and documented long-term objectives. You may defer any non-blocking
+  issue. Defer P3 by default unless explicitly requested. For a blocker, cite the evidence
+  and name the outcome it prevents. Fix what the current task requires and
+  flag blockers that affect only future work for separate prioritization.
 
 ## Build and checks
 
@@ -69,6 +90,33 @@ Commit the generated header together with the CSV or generator change so builds 
 - Use hardware documentation and targeted tests to understand Game Boy behavior. GBIT is a useful integration check. When evidence shows a difference is needed for ROM compatibility or playability, a deliberate compatibility behavior is acceptable; explain the guest-visible difference and preserve it with a focused regression test.
 - Model CPU progress in M-cycle steps unless a demonstrated observable timing requirement needs finer clock detail.
 - Preserve the distinction between STOP and HALT state and test their wake-up behavior when changing those paths.
+
+## Code review
+
+These guidelines apply to AI-assisted development and review. Human contributors may use them as a reference.
+
+### Priorities and severity
+
+- Identify essential outcomes and behavior to preserve. Balance correctness, hardware accuracy, compatibility, player experience, and development effort.
+- Assess impact and likelihood separately from confidence. Support findings with direct evidence or, when that is unavailable, verifiable indirect evidence and a convincing causal explanation linking a concrete trigger to the impact. Investigate credible severe risks even when rare. Speculation alone merits neither a finding nor a merge block.
+- **P0 Critical** — Save corruption, data loss, or severe systemic failure. Block merge and address immediately.
+- **P1 Major** — Unmet essential requirements, significant functional errors, or major compatibility regressions. Block merge.
+- **P2 Minor** (limited impact) and **P3 Suggestion** (optional improvement) are non-blocking. Weigh the benefit against implementation, maintenance, and opportunity costs.
+
+### Verification and scope
+
+- Prefer regression tests that fail before the fix and pass afterward. A test that passes without the fix cannot demonstrate that fix. Require strong empirical evidence for high-risk changes.
+- For low-risk fixes, accept a verifiable explanation when effective testing costs disproportionately more than the risk warrants. Specific test requirements elsewhere in this file still apply.
+- If scope or cost grows substantially, reassess what is essential, what to defer, and what to drop. Consider a different approach, narrowing scope, or reverting risky changes. Record unresolved nonessential work for follow-up.
+- Focus merge decisions on problems introduced, worsened, or directly relied on by the change. Raise urgent pre-existing problems immediately. Record worthwhile unrelated improvements separately.
+
+### Follow-up and completion
+
+- Label unverified hypotheses clearly. State the basis, the predicted outcome, what observation would refute it, and why investigation is worthwhile.
+- Established engineering practices can support non-blocking suggestions. Explain their relevance, benefits, and trade-offs. Convention alone does not establish a defect.
+- Exercise independent judgment. Change conclusions when evidence or requirements change. A review may have zero findings.
+- Verify earlier fixes and inspect new changes and their effects. Expand review when new evidence calls earlier conclusions into question. Raise missed major problems promptly and record missed minor ones separately.
+- Recommend merging once essential outcomes are met, no blockers remain, verification matches the risk, and remaining concerns are accepted or deferred. Stop unless there is a concrete reason for another pass.
 
 ## Issue labels
 

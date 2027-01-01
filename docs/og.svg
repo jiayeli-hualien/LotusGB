@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" width="1200" height="630">
+<rect width="1200" height="630" fill="#0c2b25"/>
+<circle cx="1050" cy="90" r="220" fill="#123a31"/>
+<circle cx="110" cy="560" r="180" fill="#123a31"/>
+<g transform="translate(110 150) scale(5.2)"><path d="M24 6c4 6 4 12 0 18-4-6-4-12 0-18Z" fill="#e86a92"/><path d="M8 15c7 1 12 5 15 11-7 1-12-3-15-11Z" fill="#2a9d8f"/><path d="M40 15c-3 8-8 12-15 11 3-6 8-10 15-11Z" fill="#2a9d8f"/><path d="M7 31c6 6 12 9 17 9s11-3 17-9c-2 8-8 13-17 13S9 39 7 31Z" fill="#f2b04a"/></g>
+<text x="430" y="255" font-family="system-ui,-apple-system,'Noto Sans TC',sans-serif" font-size="92" font-weight="800" fill="#eef6ee">LotusGB</text>
+<text x="432" y="345" font-family="system-ui,-apple-system,'Noto Sans TC','PingFang TC',sans-serif" font-size="46" font-weight="700" fill="#f07d97">隨開隨連的寶可夢連線交換</text>
+<text x="432" y="415" font-family="system-ui,-apple-system,sans-serif" font-size="30" fill="#b9d2c2">Pokémon link trading, open and connect</text>
+<text x="432" y="475" font-family="system-ui,-apple-system,'Noto Sans TC',sans-serif" font-size="26" fill="#b9d2c2">GB/GBC + GBA · RetroArch core</text>
+</svg>
