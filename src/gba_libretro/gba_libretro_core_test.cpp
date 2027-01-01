@@ -3,6 +3,7 @@
 #undef NDEBUG
 #endif
 
+#include "gba_test_header.hpp"
 #include "libretro.h"
 
 #include <algorithm>
@@ -26,6 +27,11 @@
 
 #include "gba_boot_rom.hpp"
 #include "gba_system.hpp"
+
+namespace NetplayTest {
+LOTUSGBA::GbaSystem &system();
+size_t pending();
+}
 
 namespace {
 
@@ -1267,15 +1273,10 @@ void runUnconnectedNormalSioCheck() {
 
 void setRev1Header(std::vector<uint8_t>& rom, const char *code) {
     rom.resize(16u * 1024u * 1024u, 0);
-    std::copy_n(code, 4, rom.begin() + 0xAC);
-    rom[0xBC] = 1; // revision byte
-    uint8_t complement = 0x19;
-    for (size_t i = 0xA0; i <= 0xBC; ++i)
-        complement = static_cast<uint8_t>(complement + rom[i]);
-    rom[0xBD] = static_cast<uint8_t>(-complement);
+    setTestHeader(rom, code, 1);
 }
 
-void runRfuBootstrapCheck(char region, const char *kanto = nullptr) {
+void runRfuBootstrapCheck(const char *kanto = nullptr) {
     using LOTUSGBA::GbaSystem;
     using LOTUSGBA::GbaRfuLogin;
     constexpr uint32_t serialData = 0x04000120;
@@ -1285,11 +1286,8 @@ void runRfuBootstrapCheck(char region, const char *kanto = nullptr) {
 
     auto probeRom = makeGbaMode3BootRom();
     probeRom.resize(0xC4, 0);
-    probeRom[0xAC] = 'B';
-    probeRom[0xAD] = 'P';
-    probeRom[0xAE] = 'E';
-    probeRom[0xAF] = static_cast<uint8_t>(region);
     if (kanto) setRev1Header(probeRom, kanto);
+    else setTestHeader(probeRom, "BPEJ");
     GbaSystem system(std::move(probeRom));
     assert(system.hasPokemonRfuProfile());
 
@@ -1347,10 +1345,7 @@ void runRfuBootstrapCheck(char region, const char *kanto = nullptr) {
 std::vector<uint8_t> makeJapaneseEmeraldProfileProbeRom() {
     auto rom = makeGbaMode3BootRom();
     // Preserve the complete test ROM's instruction loop and literal pool.
-    rom[0xAC] = 'B';
-    rom[0xAD] = 'P';
-    rom[0xAE] = 'E';
-    rom[0xAF] = 'J';
+    setTestHeader(rom, "BPEJ");
     return rom;
 }
 
@@ -2165,7 +2160,7 @@ void runNetplayCompletedVideoCheck() {
     std::vector<uint8_t> rom(0xC0, 0);
     rom[0] = 0x2E;
     rom[3] = 0xEA;
-    std::copy_n("BPEE", 4, rom.begin() + 0xAC);
+    setTestHeader(rom, "BPEJ");
     for (uint32_t word : instructions)
         for (unsigned byte = 0; byte < 4; ++byte)
             rom.push_back(static_cast<uint8_t>(word >> (8 * byte)));
@@ -2273,7 +2268,7 @@ void runPokemonCableSelectionCheck() {
     }
     std::vector<uint8_t> adapterProbe(0xC0, 0);
     adapterProbe[0] = 0x2E; adapterProbe[3] = 0xEA;
-    adapterProbe[0xAC] = 'B'; adapterProbe[0xAD] = 'P'; adapterProbe[0xAE] = 'E'; adapterProbe[0xAF] = 'E';
+    setTestHeader(adapterProbe, "BPEJ");
     for (uint32_t word : code)
         for (unsigned byte = 0; byte < 4; ++byte)
             adapterProbe.push_back(static_cast<uint8_t>(word >> (8 * byte)));
@@ -2302,7 +2297,7 @@ void runPokemonCableSelectionCheck() {
         retro_unload_game();
     }
     auto rom = makeMultiplayerProbe(0x001F, 1, 0x1234, 0x6003);
-    rom[0xAC] = 'B'; rom[0xAD] = 'P'; rom[0xAE] = 'E'; rom[0xAF] = 'E';
+    setTestHeader(rom, "BPEJ");
     const retro_game_info game{"original-cable-profile-probe.gba", rom.data(), rom.size(), nullptr};
     for (bool mismatch : {false, true}) {
         // A fresh install must advertise Cable and reject a saved wireless peer.
@@ -2381,12 +2376,7 @@ std::vector<uint8_t> makeJapaneseHeaderRom(const char *code, uint8_t revision,
     assert(romSize >= 0x1100 + sizeof("SIIRTC_V001"));
     std::vector<uint8_t> rom(romSize, 0);
     rom[0] = 0x2E; rom[3] = 0xEA; // b .
-    std::copy_n(code, 4, rom.begin() + 0xAC);
-    rom[0xBC] = revision;
-    uint8_t complement = 0x19;
-    for (size_t i = 0xA0; i <= 0xBC; ++i)
-        complement = static_cast<uint8_t>(complement + rom[i]);
-    rom[0xBD] = static_cast<uint8_t>(-complement);
+    setTestHeader(rom, code, revision);
     constexpr char flash[] = "FLASH1M_V103";
     std::copy(std::begin(flash), std::end(flash), rom.begin() + 0x1000);
     const bool hoenn = std::string(code) == "AXVJ" ||
@@ -2407,7 +2397,7 @@ bool logContains(const char *needle) {
 
 // Loads a synthetic local cartridge, starts Netplay as host and feeds a
 // peer startup packet with the given identity/storage sizes.
-void runJapaneseStartupCase(const std::vector<uint8_t> &rom, const char *device,
+void runCartridgeStartupCase(const std::vector<uint8_t> &rom, const char *device,
                             uint64_t peerIdentity,
                             uint32_t peerSaveSize, uint8_t peerRtcSize,
                             int peerDevice = -1) {
@@ -2438,8 +2428,73 @@ void runJapaneseStartupCase(const std::vector<uint8_t> &rom, const char *device,
     retro_unload_game();
 }
 
+void runPairingMatrix() {
+    using namespace LOTUSGBA::PokemonLink;
+    // Independent groups keep coverage of every revision and both peer orders.
+    enum Group { Unknown, EnglishCable, EnglishBoth, JapaneseCable, JapaneseBoth };
+    struct Case { uint64_t id; Group group; };
+    constexpr Case cases[] = {
+        {RUBY_US_REV0, EnglishCable}, {RUBY_EN_REV1, EnglishCable}, {RUBY_EN_REV2, EnglishCable},
+        {SAPPHIRE_US_REV0, EnglishCable}, {SAPPHIRE_EN_REV1, EnglishCable},
+        {SAPPHIRE_EN_REV2, EnglishCable}, {POKEMON_EMERALD_US_ROM_FINGERPRINT, EnglishBoth},
+        {FIRERED_US_REV0, EnglishBoth}, {FIRERED_US_REV1, EnglishBoth},
+        {LEAFGREEN_US_REV0, EnglishBoth}, {LEAFGREEN_US_REV1, EnglishBoth},
+        {RUBY_JP, JapaneseCable}, {SAPPHIRE_JP, JapaneseCable},
+        {EMERALD_JP, JapaneseBoth}, {FIRERED_JP, JapaneseBoth}, {LEAFGREEN_JP, JapaneseBoth},
+        {0, Unknown}, {1, Unknown}
+    };
+    static_assert(std::size(cases) == std::size(CARTRIDGE_PROFILES) + 2);
+    const auto japanese = [](Group g) { return g == JapaneseCable || g == JapaneseBoth; };
+    const auto cableOnly = [](Group g) { return g == EnglishCable || g == JapaneseCable; };
+    for (const auto &a : cases) {
+        const Cartridge local{a.id};
+        assert(bool(local.profile) == (a.group != Unknown));
+        assert(local.unverified() == japanese(a.group));
+        for (const auto &b : cases) {
+            for (auto device : {LinkDevice::LinkCable, LinkDevice::WirelessAdapter}) {
+                auto expected = Pairing::Allowed;
+                if (a.group != Unknown && b.group != Unknown && japanese(a.group) != japanese(b.group))
+                    expected = Pairing::LanguageMismatch;
+                else if (device == LinkDevice::WirelessAdapter && (cableOnly(a.group) || cableOnly(b.group)))
+                    expected = Pairing::CableRequired;
+                else if (a.id != b.id && (a.group == Unknown || b.group == Unknown))
+                    expected = Pairing::UnknownPair;
+                assert(pairing(device, local, Cartridge{b.id}) == expected);
+            }
+        }
+    }
+
+    // A future cable-only profile has the same admission policy as existing
+    // cable-only cartridges, independent of its family or validation status.
+    Cartridge synthetic{42};
+    synthetic.profile = CartridgeProfile{42, "Synthetic", Language::English,
+        Family::Kanto, Wireless::No, Rtc::No, Validation::Unverified};
+    for (const Cartridge &peer : {synthetic, Cartridge{RUBY_US_REV0},
+                                  Cartridge{POKEMON_EMERALD_US_ROM_FINGERPRINT}}) {
+        assert(pairing(LinkDevice::WirelessAdapter, synthetic, peer) == Pairing::CableRequired);
+        assert(pairing(LinkDevice::WirelessAdapter, peer, synthetic) == Pairing::CableRequired);
+        assert(pairing(LinkDevice::LinkCable, synthetic, peer) == Pairing::Allowed);
+        assert(pairing(LinkDevice::LinkCable, peer, synthetic) == Pairing::Allowed);
+    }
+    assert(pairing(LinkDevice::WirelessAdapter, synthetic, Cartridge{EMERALD_JP}) ==
+           Pairing::LanguageMismatch);
+}
+
 void runJapaneseUnverifiedCheck() {
     using namespace LOTUSGBA::PokemonLink;
+    // Even identical unknown peers cannot bypass local profile admission.
+    for (const char *code : {"BPEE", "BPEJ"}) {
+        auto rom = makeJapaneseEmeraldProfileProbeRom();
+        setTestHeader(rom, code);
+        if (std::string(code) == "BPEJ") rom[0xBD] ^= 1;
+        const auto id = romFingerprint(rom);
+        assert(cartridgeIdentity(rom) == id && !findProfile(id));
+        assert(!LOTUSGBA::GbaSystem(rom).hasPokemonRfuProfile());
+        runCartridgeStartupCase(rom, "Link Cable", id, 0, 0);
+        assert(logContains("unsupported Pokemon Link Cable cartridge"));
+        runCartridgeStartupCase(rom, "Wireless Adapter", id, 0, 0);
+        assert(logContains("Wireless Adapter requires a supported Pokemon RFU profile"));
+    }
     // Canonical identities across revisions; bad complement stays unknown.
     assert(cartridgeIdentity(makeJapaneseHeaderRom("AXVJ", 0)) == RUBY_JP);
     assert(cartridgeIdentity(makeJapaneseHeaderRom("AXPJ", 0)) == SAPPHIRE_JP);
@@ -2486,48 +2541,48 @@ void runJapaneseUnverifiedCheck() {
     assert(!badFireRed.hasPokemonRfuProfile());
 
     constexpr uint32_t flashSave = 131072;
-    runJapaneseStartupCase(makeJapaneseHeaderRom("BPEJ", 0),
+    runCartridgeStartupCase(makeJapaneseHeaderRom("BPEJ", 0),
                            "Wireless Adapter", EMERALD_JP,
                            flashSave, 24);
     assert(logContains("independent-clock Emerald RFU link"));
     assert(logContains("unverified Japanese pairing"));
-    runJapaneseStartupCase(emeraldVariant, "Wireless Adapter",
+    runCartridgeStartupCase(emeraldVariant, "Wireless Adapter",
                            EMERALD_JP, flashSave, 24);
     assert(logContains("independent-clock Emerald RFU link"));
     for (uint64_t peer : {FIRERED_JP, LEAFGREEN_JP}) {
-        runJapaneseStartupCase(makeJapaneseHeaderRom("BPEJ", 0),
+        runCartridgeStartupCase(makeJapaneseHeaderRom("BPEJ", 0),
                                "Wireless Adapter", peer,
                                flashSave, 0);
         assert(logContains("independent-clock Emerald RFU link"));
     }
-    runJapaneseStartupCase(makeJapaneseHeaderRom("BPRJ", 0),
+    runCartridgeStartupCase(makeJapaneseHeaderRom("BPRJ", 0),
                            "Wireless Adapter", EMERALD_JP,
                            flashSave, 24);
     assert(logContains("FireRed/LeafGreen RFU link"));
-    runJapaneseStartupCase(makeJapaneseHeaderRom("BPEJ", 0),
+    runCartridgeStartupCase(makeJapaneseHeaderRom("BPEJ", 0),
                            "Wireless Adapter",
                            0xf2380811e03f0662ull, flashSave, 24);
     assert(logContains("Japanese and English cartridges cannot link "
                        "with each other."));
     assert(!logContains("RFU link"));
 
-    runJapaneseStartupCase(rubyRom, "Link Cable", SAPPHIRE_JP, flashSave, 24);
+    runCartridgeStartupCase(rubyRom, "Link Cable", SAPPHIRE_JP, flashSave, 24);
     assert(logContains("unverified Japanese pairing: Japanese Ruby (AXVJ) "
                        "<-> Japanese Sapphire (AXPJ)"));
     assert(logContains("buffered Pokemon cable (unverified Japanese profile)"));
     assert(!logContains("discovery probe progress enabled"));
-    runJapaneseStartupCase(makeJapaneseHeaderRom("BPEJ", 0), "Link Cable",
+    runCartridgeStartupCase(makeJapaneseHeaderRom("BPEJ", 0), "Link Cable",
                            EMERALD_JP, flashSave, 24);
     assert(logContains("Emerald cable host: "
                        "discovery probe progress enabled (6 frames)"));
     assert(logContains("buffered Pokemon cable (unverified Japanese profile)"));
     for (const char *code : {"AXPJ", "BPRJ", "BPGJ"}) {
-        runJapaneseStartupCase(makeJapaneseHeaderRom(code, 0), "Link Cable",
+        runCartridgeStartupCase(makeJapaneseHeaderRom(code, 0), "Link Cable",
                                EMERALD_JP, flashSave, 24);
         assert(logContains("buffered Pokemon cable (unverified Japanese profile)"));
         assert(!logContains("discovery probe progress enabled"));
     }
-    runJapaneseStartupCase(makeJapaneseHeaderRom("BPRJ", 1),
+    runCartridgeStartupCase(makeJapaneseHeaderRom("BPRJ", 1),
                            "Wireless Adapter", LEAFGREEN_JP,
                            flashSave, 0);
     assert(logContains("unverified Japanese cartridge profile: "
@@ -2537,27 +2592,27 @@ void runJapaneseUnverifiedCheck() {
     // English Ruby/Sapphire have the same hardware limitation.
     for (uint64_t peer : {RUBY_US_REV0, RUBY_EN_REV1, RUBY_EN_REV2,
                           SAPPHIRE_US_REV0, SAPPHIRE_EN_REV1, SAPPHIRE_EN_REV2}) {
-        runJapaneseStartupCase(makeJapaneseHeaderRom("BPRE", 1),
+        runCartridgeStartupCase(makeJapaneseHeaderRom("BPRE", 1),
                                "Wireless Adapter", peer, flashSave, 24);
         assert(logContains("Ruby/Sapphire do not support the Wireless Adapter. Use Link Cable."));
         assert(!logContains("Japanese Ruby/Sapphire"));
         assert(!logContains("RFU link"));
     }
-    runJapaneseStartupCase(makeJapaneseHeaderRom("AXVJ", 0),
+    runCartridgeStartupCase(makeJapaneseHeaderRom("AXVJ", 0),
                            "Wireless Adapter", RUBY_JP,
                            flashSave, 24);
     assert(!logContains("Japanese Ruby/Sapphire"));
     assert(logContains("Ruby/Sapphire do not support the "
                        "Wireless Adapter. Use Link Cable."));
     assert(!logContains("RFU link"));
-    runJapaneseStartupCase(makeJapaneseHeaderRom("BPEJ", 0),
+    runCartridgeStartupCase(makeJapaneseHeaderRom("BPEJ", 0),
                            "Wireless Adapter", SAPPHIRE_JP,
                            flashSave, 24);
     assert(!logContains("Japanese Ruby/Sapphire"));
     assert(logContains("Ruby/Sapphire do not support the "
                        "Wireless Adapter. Use Link Cable."));
     assert(!logContains("RFU link"));
-    runJapaneseStartupCase(makeJapaneseHeaderRom("AXVJ", 0), "Link Cable",
+    runCartridgeStartupCase(makeJapaneseHeaderRom("AXVJ", 0), "Link Cable",
                            0xf2380811e03f0662ull, flashSave, 24);
     assert(logContains("Japanese and English cartridges cannot link "
                        "with each other."));
@@ -2566,7 +2621,7 @@ void runJapaneseUnverifiedCheck() {
     // against English over Wireless must not suggest Link Cable, which
     // still cannot cross language. Local side is English FireRed Rev 1.
     for (uint64_t peer : {RUBY_JP, SAPPHIRE_JP}) {
-        runJapaneseStartupCase(makeJapaneseHeaderRom("BPRE", 1),
+        runCartridgeStartupCase(makeJapaneseHeaderRom("BPRE", 1),
                                "Wireless Adapter", peer,
                                flashSave, 24);
         assert(logContains("Japanese and English cartridges cannot "
@@ -2576,40 +2631,40 @@ void runJapaneseUnverifiedCheck() {
     }
     // Device mismatch outranks cartridge guidance: the startup
     // packet carries the peer device (0 Wireless, 1 Link Cable).
-    runJapaneseStartupCase(makeJapaneseHeaderRom("BPEJ", 0),
+    runCartridgeStartupCase(makeJapaneseHeaderRom("BPEJ", 0),
                            "Wireless Adapter", FIRERED_JP,
                            flashSave, 0, 1);
     assert(logContains("link device mismatch (local Wireless Adapter, "
                        "peer Link Cable)"));
     assert(logContains("both players must select the same link device"));
     assert(!logContains("RFU link"));
-    runJapaneseStartupCase(makeJapaneseHeaderRom("BPEJ", 0),
+    runCartridgeStartupCase(makeJapaneseHeaderRom("BPEJ", 0),
                            "Link Cable", FIRERED_JP,
                            flashSave, 0, 0);
     assert(logContains("link device mismatch (local Link Cable, "
                        "peer Wireless Adapter)"));
     assert(logContains("both players must select the same link device"));
     assert(!logContains("buffered Pokemon cable"));
-    runJapaneseStartupCase(makeJapaneseHeaderRom("XXXX", 0), "Link Cable",
+    runCartridgeStartupCase(makeJapaneseHeaderRom("XXXX", 0), "Link Cable",
                            RUBY_JP, flashSave, 24);
     assert(logContains("Unsupported cartridge compatibility"));
     assert(!logContains("buffered Pokemon cable"));
-    runJapaneseStartupCase(makeJapaneseHeaderRom("AXVJ", 0), "Link Cable",
+    runCartridgeStartupCase(makeJapaneseHeaderRom("AXVJ", 0), "Link Cable",
                            0x0123456789abcdefull, flashSave, 24);
     assert(logContains("Unsupported cartridge compatibility"));
     assert(!logContains("buffered Pokemon cable"));
 
     // RTC / peer save-size mismatches log and continue, never block.
-    runJapaneseStartupCase(makeJapaneseHeaderRom("BPRJ", 0), "Link Cable",
+    runCartridgeStartupCase(makeJapaneseHeaderRom("BPRJ", 0), "Link Cable",
                            EMERALD_JP, 65536, 24);
     assert(logContains("peer save size differs"));
     assert(logContains("peer RTC sizes differ"));
     assert(logContains("buffered Pokemon cable (unverified Japanese profile)"));
-    runJapaneseStartupCase(makeJapaneseHeaderRom("BPRJ", 0), "Link Cable",
+    runCartridgeStartupCase(makeJapaneseHeaderRom("BPRJ", 0), "Link Cable",
                            EMERALD_JP, flashSave, 0);
     assert(logContains("peer RTC size 0 is anomalous for Japanese Emerald"));
     assert(logContains("buffered Pokemon cable (unverified Japanese profile)"));
-    runJapaneseStartupCase(makeJapaneseHeaderRom("BPEJ", 0, false),
+    runCartridgeStartupCase(makeJapaneseHeaderRom("BPEJ", 0, false),
                            "Link Cable", RUBY_JP, flashSave, 24);
     assert(logContains("local RTC size 0 is anomalous for Japanese Emerald"));
     assert(logContains("buffered Pokemon cable (unverified Japanese profile)"));
@@ -2618,10 +2673,191 @@ void runJapaneseUnverifiedCheck() {
     biosStartupMode = "Automatic";
 }
 
-void runRemoteRfuNetpacketCheck(char region, const char *kanto = nullptr) {
+namespace SessionChecks {
+using Packet = std::vector<uint8_t>;
+std::deque<Packet> incoming;
+
+void receive(const Packet &packet, uint16_t peer = 1) {
+    netpacket->receive(packet.data(), packet.size(), peer);
+}
+
+Packet packet(uint8_t type, size_t payload) {
+    Packet result{'L', 'G', 'B', 'A', type};
+    result.resize(5 + payload);
+    return result;
+}
+
+size_t sent(uint8_t type) {
+    return static_cast<size_t>(std::count_if(sentNetpackets.begin(), sentNetpackets.end(),
+        [type](const Packet &p) { return p.at(4) == type; }));
+}
+
+Packet begin(bool wireless, bool client = false) {
+    auto rom = wireless ? makeJapaneseEmeraldProfileProbeRom()
+                        : makeMultiplayerProbe(31, 1, 0x1234, 0x6003);
+    setTestHeader(rom, "BPEJ");
+    linkDeviceOption = wireless ? "Wireless Adapter" : "Link Cable";
+    biosStartupMode = "Skip BIOS";
+    retro_game_info game{"session.gba", rom.data(), rom.size(), nullptr};
+    assert(retro_load_game(&game));
+    sentNetpackets.clear();
+    logMessages.clear();
+    netpacket->start(client ? 1 : 0, [](int, const void *data, size_t len, uint16_t) {
+        const auto *bytes = static_cast<const uint8_t *>(data);
+        sentNetpackets.emplace_back(bytes, bytes + len);
+    }, [] {
+        while (!incoming.empty()) {
+            receive(incoming.front());
+            incoming.pop_front();
+        }
+    });
+    if (client) return {};
+    assert(netpacket->connected(1));
+    netpacket->poll();
+    assert(sent(0) == 1 && sentNetpackets.front().size() == 27);
+    return sentNetpackets.front();
+}
+
+void finish() {
+    assert(incoming.empty());
+    pressedJoypad = 0;
+    netpacket->stop();
+    retro_unload_game();
+    biosStartupMode = "Automatic";
+    linkDeviceOption = "Wireless Adapter";
+}
+
+void startupOrdering() {
+    // Replay the actual first guest frame, changing only the poll boundary.
+    const auto host = begin(false);
+    finish();
+    begin(false, true);
+    receive(host, 0);
+    pressedJoypad = 1u << RETRO_DEVICE_ID_JOYPAD_A;
+    retro_run();
+    auto client = sentNetpackets;
+    assert(client.at(0).size() == 27 && client[0][4] == 0 && sent(1) == 1 && sent(4));
+    finish();
+    for (bool batch : {false, true}) {
+        const auto startup = begin(false);
+        std::copy_n(startup.begin() + 13, 8, client[0].begin() + 13);
+        incoming.push_back(client.front());
+        if (!batch) netpacket->poll();
+        incoming.insert(incoming.end(), client.begin() + 1, client.end());
+        pressedJoypad = 1u << RETRO_DEVICE_ID_JOYPAD_A;
+        for (int frame = 0; frame < 8 && !sent(2); ++frame) retro_run();
+        assert(sent(2) == 1 && (NetplayTest::system().read16(0x04000128) & 8));
+        finish();
+    }
+
+    // A newer low overrides an earlier high. Progress alone cannot raise SD.
+    for (bool toggle : {false, true}) {
+        receive(begin(false));
+        auto ready = packet(1, 9);
+        ready[5] = 1;
+        if (toggle) {
+            receive(ready);
+            receive(packet(1, 9));
+        }
+        auto frame = packet(4, 8);
+        frame[5] = 3;
+        receive(frame);
+        netpacket->poll();
+        auto &system = NetplayTest::system();
+        assert(!system.receiveRemoteMultiplayerFrame(2));
+        assert(!(system.read16(0x04000128) & 8));
+        receive(ready);
+        pressedJoypad = 1u << RETRO_DEVICE_ID_JOYPAD_A;
+        retro_run();
+        assert(sent(2) == 1);
+        finish();
+    }
+}
+
+void fillReceiver(bool wireless) {
+    auto &system = NetplayTest::system();
+    if (wireless) {
+        bootRfuAdapter(system);
+        assert(runRfuCommand(system, 0x19).acknowledgement == 0x99660099);
+        receive({'L', 'G', 'B', 'A', 7, 1, 0, 0, 0, 2, 0, 1, 0});
+        const auto &result = sentNetpackets.back();
+        assert(result.at(4) == 8 && result.at(12) == 1);
+    } else {
+        // Raw discovery consumes late blocks without filling the buffered queue.
+        system.write16(0x04000134, 0);
+        system.write16(0x04000128, 0x2000);
+        auto ready = packet(1, 9);
+        ready[5] = 1;
+        receive(ready);
+        system.write16(0x0400012A, 0x8FFF);
+        system.write16(0x04000128, 0x6083);
+        if (!sent(2)) retro_run();
+        assert(sent(2) == 1);
+        receive({'L', 'G', 'B', 'A', 3, 1, 0, 0, 0, 0xA0, 0xB9});
+        retro_run();
+        assert(system.remoteMultiplayerBufferedProtocolActive());
+    }
+    const size_t capacity = wireless ? LOTUSGBA::GbaRfuDataChannel::MAX_QUEUED_MESSAGES
+                                     : LOTUSGBA::GbaSystem::REMOTE_MULTIPLAYER_DATA_BLOCK_QUEUE_LIMIT;
+    for (size_t n = 1; n <= capacity + 1; ++n) {
+        auto data = packet(wireless ? 9 : 5, wireless ? 10 : 22);
+        data[5] = static_cast<uint8_t>(n);
+        if (wireless) data[9] = data[10] = 1;
+        receive(data);
+    }
+    assert(sent(wireless ? 10 : 12) == capacity && NetplayTest::pending() == 1);
+}
+
+void failureBoundary() {
+    for (bool wireless : {false, true}) {
+        for (bool full : {false, true}) {
+            const auto startup = begin(wireless);
+            receive(startup);
+            netpacket->poll();
+            if (full) fillReceiver(wireless);
+            sentNetpackets.clear();
+            incoming.push_back(startup); // Duplicate Startup fails inside pollReceive.
+            for (int poll = 0; poll < 3; ++poll) {
+                netpacket->poll();
+                assert(logContains("Invalid GBA Netplay startup"));
+                assert(!NetplayTest::pending() && sentNetpackets.empty());
+                assert(!NetplayTest::system().remoteMultiplayerBufferedProtocolActive());
+            }
+            finish();
+        }
+    }
+}
+
+void deviceRouting() {
+    // Payload sizes in wire order, excluding the five-byte packet prefix.
+    constexpr size_t sizes[] = {0, 9, 15, 6, 8, 22, 30, 8, 8, 6, 4, 0, 4};
+    for (uint8_t type = 1; type <= 12; ++type) {
+        const bool cable = type <= 5 || type == 12;
+        for (bool early : {false, true}) {
+            const bool wireless = cable; // Select the opposite device.
+            const auto startup = begin(wireless);
+            receive(startup);
+            if (!early) netpacket->poll();
+            sentNetpackets.clear();
+            receive(packet(type, sizes[type]));
+            netpacket->poll();
+            assert(logContains("packet for wrong link device"));
+            assert(sentNetpackets.empty() && !NetplayTest::pending());
+            finish();
+        }
+        // Even snapshots require a valid peer Startup. Commands need an active device.
+        const auto startup = begin(!cable);
+        if (type != 1 && type != 4) receive(startup);
+        receive(packet(type, sizes[type]));
+        assert(logContains("packet before device configuration"));
+        finish();
+    }
+}
+} // namespace SessionChecks
+
+void runRemoteRfuNetpacketCheck(const char *kanto = nullptr) {
     assert(netpacket);
     auto rom = makeJapaneseEmeraldProfileProbeRom();
-    rom[0xAF] = static_cast<uint8_t>(region);
     if (kanto) {
         setRev1Header(rom, kanto);
         constexpr char flash[] = "FLASH1M_V103";
@@ -3448,10 +3684,9 @@ int main() {
     runRemoteSioQueuedWordCheck();
     runRemoteMultiplayerQueuedStartsCheck();
     runUnconnectedNormalSioCheck();
-    runRfuBootstrapCheck('J');
-    runRfuBootstrapCheck('E');
-    runRfuBootstrapCheck('E', "BPRE");
-    runRfuBootstrapCheck('E', "BPGE");
+    runRfuBootstrapCheck();
+    runRfuBootstrapCheck("BPRE");
+    runRfuBootstrapCheck("BPGE");
     runEmeraldRfuAdapterClockAckCheck();
     runEmeraldRfuRadioProgressCheck();
     runEmeraldRfuChildSnapshotCheck();
@@ -3463,13 +3698,16 @@ int main() {
     runLocalLinkSubsystemCheck();
     runRemoteNetplaySioCheck();
     runNetplayCompletedVideoCheck();
+    SessionChecks::startupOrdering();
+    SessionChecks::failureBoundary();
+    SessionChecks::deviceRouting();
     runPokemonCableSelectionCheck();
     runFrlgRev1CableCheck();
+    runPairingMatrix();
     runJapaneseUnverifiedCheck();
-    runRemoteRfuNetpacketCheck('J');
-    runRemoteRfuNetpacketCheck('E');
-    runRemoteRfuNetpacketCheck('E', "BPRE");
-    runRemoteRfuNetpacketCheck('E', "BPGE");
+    runRemoteRfuNetpacketCheck();
+    runRemoteRfuNetpacketCheck("BPRE");
+    runRemoteRfuNetpacketCheck("BPGE");
 
     retro_deinit();
 
@@ -3481,5 +3719,8 @@ int main() {
     runMode0TileSpriteHomebrewAndCheck();
     runLocalLinkSubsystemCheck();
     runNetplayCompletedVideoCheck();
+    SessionChecks::startupOrdering();
+    SessionChecks::failureBoundary();
+    SessionChecks::deviceRouting();
     retro_deinit();
 }

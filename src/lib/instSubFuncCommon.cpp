@@ -14,7 +14,7 @@ SUB_FUNC_IMPL_NO_ARGS(NOP){
 
 SUB_FUNC_IMPL(MemReadIndirectHL) {
     pInstState->memMode = MEM_MODE_READ;
-    pInstState->memAddr = pReg->getRefHL();
+    pInstState->memAddr = pReg->getHL();
 }
 
 }

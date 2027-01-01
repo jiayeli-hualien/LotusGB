@@ -6,7 +6,7 @@
 
 ## 適用範圍與來源
 
-協定依據英文版《神奇寶貝綠寶石》的 RFU 程式，主要參考 `librfu.h`、`librfu_stwi.c`、`librfu_intr.c`、`librfu_rfu.c`、`AgbRfu_LinkManager.c` 和 `link_rfu_2.c`。LotusGBA 的連線設定檔可辨識英文版 `BPEE` 和日文版 `BPEJ`；日文版實際遊戲連線尚未驗證。
+協定依據英文版《神奇寶貝綠寶石》的 RFU 程式，主要參考 `librfu.h`、`librfu_stwi.c`、`librfu_intr.c`、`librfu_rfu.c`、`AgbRfu_LinkManager.c` 和 `link_rfu_2.c`。LotusGBA 以完整 ROM 指紋辨識英文綠寶石 Rev 0，以有效 `BPEJ` 標頭辨識日版。較早版本的窄範圍日版 headless 交換結果見[連線指南](gba-link-play.zh-TW.md#日文版的窄範圍結果)，正式候選版尚待驗收。
 
 這裡記錄的是遊戲程式使用的介面和核心實作契約，不是完整的 RFU 硬體規格。合成 NI 身分測試不是商業遊戲或真實 RFU 硬體測試。
 

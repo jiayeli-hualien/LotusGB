@@ -25,6 +25,13 @@ lets the game detect the device at boot. Both cable and wireless sessions
 reuse local SRAM and RTC storage and share a session start time. CPU state
 and working RAM do not carry over, so unsaved progress is lost.
 
+After accepting peer Startup, Cable can receive Ready and FrameProgress
+in the same poll. The core applies the last Ready state and its frame,
+then the latest progress, when it configures the device. Other device
+traffic must wait for configuration. A packet for the wrong device fails
+the session. Failure disconnects the device, clears pending queues and
+stops further sends until a new session starts.
+
 ## Handshake and data transfer
 
 The game owns the English Emerald handshake. During discovery and handshake,
@@ -60,8 +67,9 @@ sequence number.
 LotusGBA uses RetroArch Netpacket's reliable mode and delegates packet
 delivery and ordering to the frontend; the core does not redo TCP
 retransmission. A Netplay admission ACK is a separate application-level credit
-reply: it is sent only after the receiving core places data in its system
-queue, limiting data not yet handed to the game. It does not mean Emerald read
+reply. During buffered transfer it follows queue admission. After a parser
+reset, the receiver can instead retire an old block in sequence and return
+credit without delivering it to the new parser. It does not mean Emerald read
 the data, validated its checksum, completed a game data block or accepted a
 trade.
 
@@ -94,8 +102,7 @@ identify which layer caused it.
 Before buffered delivery starts, initial discovery may wait for a real peer
 word on each VBlank. Network round trips can therefore lengthen the handshake.
 
-For the English Emerald host (and the Japanese Emerald host when the
-unverified-cartridge option is enabled), a pending raw 0xB9A0 probe may remain busy
+For English and Japanese Emerald hosts, a pending raw 0xB9A0 probe may remain busy
 for up to six guest frames of continued execution, measured from the transfer
 start. This compatibility behavior keeps audio and text advancing during
 short LAN waits. A repeated start while busy does not replace the transfer.

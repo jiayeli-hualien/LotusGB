@@ -15,37 +15,27 @@ sequence, not by locking whole-frame or CPU-cycle progress. The physical cable
 also has its own master-driven serial clock domain; the two consoles' CPU clock
 phases do not need to match ([hardware references](references.md#hardware-behavior)).
 
-In stream-v3, an internal serial clock edge sends the outgoing byte with a
-transfer sequence. An armed external port replies to that request with its
-current SB value. Two external ports wait until one supplies a clock. The
-RetroArch host and client can each initiate a transfer when their ROM selects
-internal clock. While the session remains connected, a missing
-byte leaves the serial transfer pending as guest emulation and frontend
-callbacks continue; the core does not silently substitute data. On a detected
-peer disconnect it has an explicit open-line `$FF` fallback. Once the matching
-byte arrives, all eight shifts and the serial interrupt are applied atomically.
-This preserves byte values and order when both games issue matching transfer
-sequences, while changing observable partial-SB and SC/interrupt timing. A
-game's own link wait can therefore remain visible even while video and audio
+In stream-v7, an internal serial clock edge publishes the outgoing byte
+with an exchange ID. An armed external port responds to a peer request
+once its sampling delay has elapsed. Each endpoint has its own cursor,
+and both clock packets for a transfer share the same ID. The core admits
+peer data in order and holds a published byte pending until hardware can
+complete it. A timeout preserves the pending byte. Clearing and rearming
+SC does not replace its published identity. Once the matching byte can be
+delivered, all eight shifts and the serial interrupt are applied together.
+This changes observable partial-SB and SC/interrupt timing while preserving
+the ordered byte exchange. The game can still wait while video and audio
 callbacks continue.
 
-In native CGB mode, a request can carry the byte the guest supplied
-when recently arming external clock. When both requests for the same
-transfer carry that information, the host supplies the clock and the
-host receives the client's external-clock byte. The client receives
-the host's internal-clock byte. This deterministic rule preserves the
-guest-provided bytes when both cores advance past the short external
-receive window before receiving each other's request.
-
-After a peer disconnect or transport failure, this core session cannot safely
-resume: the games may have advanced through different serial transfers. The
-host rejects a replacement peer while the failed Netpacket session is active.
-Both players must restart the content and multiplayer session before trying
-again; the protocol does not restore or reconcile guest state across reconnects.
+The [GB link model](gb-link-model.md) describes the session and exchange
+state transitions, game-specific clock arbitration, local Mobile Adapter
+initialization, and negotiated party blocks. Both players must restart
+content and the multiplayer session following a failed connection.
 
 The unit and delayed-process tests establish this contract for synthetic ROMs.
-They do not establish cycle-level cable accuracy, RetroArch GUI smoothness,
-Pokémon trade compatibility, or save persistence for the network transport.
+They do not establish cycle-level cable accuracy or RetroArch GUI smoothness.
+Game compatibility and save persistence are tracked separately in the
+[player guide](gb-link-play.md).
 
 
 ## Host interface
@@ -87,6 +77,18 @@ The Game Boy serial port has no connector-present flag. A program can detect a
 cooperating peer with a challenge byte and a known response byte; an
 unconnected internal-clock transfer reads back `0xFF`. This only proves that a
 peer speaks the probe protocol, not that an arbitrary game is ready to trade.
+
+## Netplay lifecycle
+
+Both players can reset at an empty exchange boundary, including after the
+Hello handshake and before serial traffic. Reset clears local predictions
+and preserves the current exchange ID. A pending byte, queued data or a committed
+block ends communication on reset so the new guest cannot consume old work.
+Reset cannot revive a failed session. Unloading content also ends communication.
+
+From Netpacket start until stop, both players' save-state and load-state calls
+fail, including while waiting for a peer or after disconnect. The reported
+buffer size stays fixed. In-game battery saves are unaffected.
 
 ## Snapshots and evidence
 
@@ -152,22 +154,13 @@ retroarch --config /path/to/client.cfg -L /path/to/lotusgb_libretro.so \
 ```
 
 Replace `127.0.0.1` with the host's address for LAN play and use the same
-Netplay port. Both peers require `LotusGB-serial-stream-v6`; this is distinct
-from the LotusGBA RFU protocol. Protocol v6 negotiates each party prefetch
+Netplay port. Both peers require `LotusGB-serial-stream-v7`; this is distinct
+from the LotusGBA RFU protocol. Protocol v7 negotiates each party prefetch
 block using the paired byte packets described in `gb-party-block-acceleration.md`. Each process reads its own local controller
 and retains its own save. Session logs and game-derived artifacts remain
 private.
 
-Protocol v6 can withdraw a native CGB fast-clock probe before the
-first paired byte. A game that issues such a probe (observed
-at boot in the Japanese Crystal cartridge) completes that transfer
-with idle-line bits (`0xFF`) after a frame-based timeout, matching an
-idle peer on real hardware, and tells the peer to drop the queued
-probe request. A stall after pairing has begun is not completed this
-way; it keeps waiting and a late peer byte can still resume it.
-
-Clearing SC cancels a pending probe and withdraws its request. After
-the first pair, Gold/Silver can clear SC and re-arm the same byte while
-its reply is in flight. The core keeps that request's sequence across
-the retry so the original `ClockReply` still matches. Replies to
-withdrawn probes remain subject to the v6 `replyTo` check.
+See the [GB link model](gb-link-model.md#serial-exchange-state) for the
+current normal/fast clock, pending byte and Party Block transition rules,
+including the local Japanese Crystal revision 0 Mobile initialization path
+and Pokémon role arbitration.

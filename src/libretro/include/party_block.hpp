@@ -16,6 +16,7 @@
 // detector is passive and bidirectional; acceleration is gated per
 // cartridge and requires both peers to opt in.
 
+#include "serial_limits.hpp"
 #include <array>
 #include <cstdint>
 #include <algorithm>
@@ -46,34 +47,9 @@ constexpr size_t kGen1PatchSegment = 200;
 constexpr size_t kGen1PhaseLength =
     kGen1SeedSegment + kGen1PartySegment + kGen1PatchSegment;
 
-constexpr size_t kMaxBlockBytes = 2048;
+using LOTUSGB::kMaxBlockBytes;
 constexpr uint8_t kPreambleByte = 0xFD;
 constexpr uint8_t kMailPreambleByte = 0x20;
-
-// Cartridge identity gate. The header title field is at 0x134; English
-// Crystal carries "PM_CRYSTAL". Gold and Silver share the same detector.
-inline bool titleStartsWith(const std::vector<uint8_t> &rom, const char *title) {
-    const size_t length = std::strlen(title);
-    if (rom.size() < 0x134 + length)
-        return false;
-    return std::memcmp(rom.data() + 0x134, title, length) == 0;
-}
-
-inline bool isCrystalCartridge(const std::vector<uint8_t> &rom) {
-    return titleStartsWith(rom, "PM_CRYSTAL");
-}
-
-inline bool isGen2Cartridge(const std::vector<uint8_t> &rom) {
-    return isCrystalCartridge(rom) ||
-           titleStartsWith(rom, "POKEMON_GLDAAUE") ||
-           titleStartsWith(rom, "POKEMON_SLVAAXE");
-}
-
-inline bool isGen1Cartridge(const std::vector<uint8_t> &rom) {
-    return titleStartsWith(rom, "POKEMON RED") ||
-           titleStartsWith(rom, "POKEMON BLUE") ||
-           titleStartsWith(rom, "POKEMON YELLOW");
-}
 
 // Bidirectional passive pattern detector for the Gen 2 party phase.
 //

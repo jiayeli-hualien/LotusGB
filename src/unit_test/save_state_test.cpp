@@ -216,6 +216,35 @@ void testMapperStorage() {
         compareFuture(a,b,18000);
     }
 }
+void testRegisterSnapshotLayout() {
+    // Fixed on 51b21d1. A round trip alone would miss a coordinated reader/writer change.
+    constexpr size_t registerOffset = 116 + 1 + 4; // header, instruction kind, CPU section
+    constexpr uint8_t expected[] = {
+        0xDE, 0xB0, 0x35, 0x33, 0x56, 0x88, 0xCC, 0x45, // A F B C D E H L
+        0x78, 0xDB, 0x17, 0x01 // SP and PC, low byte first
+    };
+    constexpr uint8_t program[] = {
+        0x31, 0x78, 0xDB, 0x01, 0x34, 0x12, 0x11, 0x78, 0x56, 0x21, 0xBC, 0x9A,
+        0x3E, 0xDE, 0x06, 0x35, 0x1E, 0x88, 0x26, 0xCC, 0x23, 0x0B, 0x19, 0x18, 0xFA
+    };
+    for (auto model : {HardwareModel::Dmg, HardwareModel::CgbE}) {
+        std::vector<uint8_t> rom(0x8000);
+        rom[0x143] = model == HardwareModel::CgbE ? 0x80 : 0;
+        std::copy(std::begin(program), std::end(program), rom.begin() + 0x100);
+        GameBoySystem original(rom, model), restored(rom, model);
+        cycles(original, 26);
+        const auto snapshot = original.saveState();
+        expect(snapshot.size() >= registerOffset + sizeof(expected) &&
+               std::equal(std::begin(expected), std::end(expected), snapshot.begin() + registerOffset),
+               "snapshot preserves register byte order");
+        restored.loadState(snapshot.data(), snapshot.size());
+        auto reg = restored.getCpuRegisters();
+        expect(reg.getAF() == 0xDEB0 && reg.getBC() == 0x3533 && reg.getDE() == 0x5688 &&
+               reg.getHL() == 0xCC45 && reg.getRefSP() == 0xDB78 && reg.getRefPC() == 0x0117,
+               "snapshot restores byte and word registers");
+    }
+}
+
 void testCpuAtEveryMachineCycle() {
     std::vector<uint8_t> rom(0x8000,0);
     const uint8_t program[]={
@@ -720,6 +749,7 @@ void testMbc7SerialCommandSnapshotReplay() {
 int main() {
     testStoppedEnvelopeCpuSnapshot();
     testHashVectors();testRoundTripsAtCycleBoundaries();testMapperStorage();
+    testRegisterSnapshotLayout();
     testCpuAtEveryMachineCycle();testRtcAndRamRestore();
     testStopAndBootState();testIllegalOpcodeLockupSnapshotReplay();
     testSnapshotClone();

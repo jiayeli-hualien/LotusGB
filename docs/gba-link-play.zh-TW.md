@@ -4,6 +4,13 @@
 
 一般交換請保留預設的 **Link Cable**，連上 Netplay 後進入 **Cable Club**。升級可能保留舊設定，請確認雙方選用相同裝置。
 
+雙方須使用同一語言的遊戲並選擇相同裝置。已辨識的日英版紅寶石、藍寶石、
+綠寶石、火紅、葉綠都可選 Link Cable；Wireless Adapter 僅適用綠寶石、火紅、葉綠。
+日文版無須額外核心選項，但仍需備份存檔，尚未列入正式驗證清單。LotusGBA
+因驗證覆蓋不足而阻擋日英跨語言配對。
+
+跨地區交換時，火紅／葉綠需取得全國圖鑑並修好[錦輝](https://wiki.52poke.com/zh-hant/%E9%8C%A6%E8%BC%9D)（Celio）的網路機器。綠寶石需進入名人堂並取得全國圖鑑。
+
 ## 開始連線
 
 1. 連線後遊戲會重新啟動，**雙方請先在遊戲內存檔**。
@@ -29,7 +36,7 @@
 
 **core-v0.1.12 尚未包含原房重連修正。** 使用此版本時，若客端斷線，請主機關閉房間後重新開房。
 
-雙方使用包含 [PR #29](https://github.com/jiayeli-hualien/LotusGB/pull/29) 修正的開發版時，客端可重新加入仍開著的原房間。**重新加入會讓雙方遊戲重新啟動，未存檔的進度會遺失。** 請各自讀取存檔，重新開始交換或對戰。
+目前包含 [PR #29](https://github.com/jiayeli-hualien/LotusGB/pull/29) 的重連行為，客端可重新加入仍開著的原房間。**重新加入會讓雙方遊戲重新啟動，未存檔的進度會遺失。** 請各自讀取存檔，重新開始交換或對戰。
 
 ## 無線通訊（Wireless Adapter）
 
@@ -37,7 +44,6 @@
 
 雙方在 **快速選單 → 核心選項 → Link device** 選 **Wireless Adapter Only**（部分前端顯示 **Wireless Adapter**），關閉並重新載入遊戲。回到 Cable Club 前請雙方切回 **Link Cable** 並重新載入。
 
-綠寶石無線連線請雙方使用相同語言版本。
 
 英文版火紅、葉綠請到無線俱樂部的 **Direct Corner → Trade Center**，一人選 **Become Leader**，另一人選 **Join Group**。綠寶石選 **Join Group** 後，還要在名單中選取隊長，再按一次 **A**。
 
@@ -75,14 +81,16 @@ Mac 本機雙程序測試使用 core-v0.1.12 原始碼編譯的核心。火紅�
 
 火紅與葉綠的連接線互連需要 core-v0.1.9 或更新版本。最後兩列的跨地區連接線交換需要 core-v0.1.10 或更新版本。火紅與葉綠無線互連需要 core-v0.1.12 或更新版本。
 
-跨地區交換時，火紅／葉綠需取得全國圖鑑並修好[錦輝](https://wiki.52poke.com/zh-hant/%E9%8C%A6%E8%BC%9D)（Celio）的網路機器。綠寶石需進入名人堂並取得全國圖鑑。
-
 自動測試在同一台電腦上以兩個獨立程序執行，無法據此判斷 LAN 或中繼連線的穩定性。跨遊戲配對尚未確認中繼連線結果。
 
-已辨識的日文版與英文版採用相同的裝置規則，雙方必須使用同一語言。紅寶石、藍寶石、綠寶石、火紅、葉綠都可使用 Link Cable。Wireless Adapter 僅限綠寶石、火紅、葉綠。無須額外開啟核心選項。
+### 日文版的窄範圍結果
 
-日文版配對仍列為 **Unverified（未驗證）**。由於跨語言連線尚未充分測試，LotusGBA 目前會阻擋這類配對。請先備份存檔。
+較早的開發／診斷版本曾完成日版綠寶石同版 Cable 與 RFU headless 交換，
+其中 Cable 已驗存檔冷開。2026-12-31 另以隔離診斷版本和準備過的存檔副本，
+完成火紅開房、綠寶石加入的零新增延遲 RFU 自動交換，雙端校驗與冷開通過。
+日文版尚未列入正式驗證清單（核心仍顯示 Unverified）。這些結果只涵蓋上述條件；
+其他主客方向、配對、原生進度存檔、對戰及實際 LAN／Relay 仍待驗收。
 
 回報問題時請附核心與 RetroArch 版本、裝置、LAN 或中繼、卡住的步驟及雙端日誌。請勿附上 ROM 或存檔。
 
-**技術資料：**[RFU 無線介面](gba-rfu-protocol.zh-TW.md) · [連接線](gba-pokemon-cable.zh-TW.md) · [RetroArch Netplay 指南](https://docs.libretro.com/guides/netplay-getting-started/)
+**技術資料：**[連線模型與架構圖](gba-link-model.zh-TW.md) · [RFU 無線介面](gba-rfu-protocol.zh-TW.md) · [連接線](gba-pokemon-cable.zh-TW.md) · [RetroArch Netplay 指南](https://docs.libretro.com/guides/netplay-getting-started/)

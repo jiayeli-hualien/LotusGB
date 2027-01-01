@@ -212,10 +212,7 @@ public:
     bool hasBios() const override { return !bios_.empty(); }
     uint64_t emulatedCycles() const { return emulatedCycles_; }
     bool hasPokemonRfuProfile() const {
-        return rfuAdapterEnabled_ && (cartridgeSupportsRfu_ ||
-            (rom_.size() > 0xAF && rom_[0xAC] == 'B' &&
-            rom_[0xAD] == 'P' && rom_[0xAE] == 'E' &&
-            (rom_[0xAF] == 'J' || rom_[0xAF] == 'E')));
+        return rfuAdapterEnabled_ && cartridgeSupportsRfu_;
     }
     void setRfuAdapterEnabled(bool enabled) { rfuAdapterEnabled_ = enabled; }
     void beginCpuStep() override;

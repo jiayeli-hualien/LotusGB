@@ -1,6 +1,7 @@
 // Original synthetic NI guest driver; no game ROM, saves or captured game data.
 // Protocol oracle: pokeemerald librfu_rfu.c's NI header/phase contracts, described
 // in docs/gba-rfu-protocol.md. This is not execution of Nintendo's RFU library.
+#include "gba_test_header.hpp"
 #include "gba_system.hpp"
 #include <algorithm>
 #include <array>
@@ -187,7 +188,7 @@ std::vector<uint8_t> probeRom() {
         for (unsigned i = 0; i < 4; ++i) rom[at + i] = static_cast<uint8_t>(word >> (i * 8));
     };
     store(0, 0xEA00002E); store(0xC0, 0xEAFFFFFE);
-    rom[0xAC] = 'B'; rom[0xAD] = 'P'; rom[0xAE] = 'E'; rom[0xAF] = 'E';
+    setTestHeader(rom, "BPEJ");
     return rom;
 }
 void step(GbaSystem &system) { require(system.runFrame().success, system.fault()); }

@@ -6,6 +6,12 @@ machine's execution state, including cartridge RAM. It is separate from the
 game's own battery-save mechanism. Current validation is recorded in the
 [DMG validation matrix](dmg-validation.md) and [CGB guide](cgb-development.md).
 
+Local two-ROM link mode disables snapshots. In Netplay, save-state and
+load-state calls are rejected from start to stop on both peers, including
+waiting for a peer and after a failed connection. The advertised buffer
+size remains fixed during that interval. In-game battery saves are still
+available. See the [GB link model](gb-link-model.md#session-state).
+
 ## Using a snapshot in RetroArch
 
 1. Build with `make build` and load the resulting LotusGB core. Restart

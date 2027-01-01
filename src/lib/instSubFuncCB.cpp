@@ -10,7 +10,7 @@
 
 namespace LOTUSGB {
 
-static inline void _RLC(uint8_t *value, GB_Flag &flag) {
+static inline void applyRLC(uint8_t *value, GB_Flag &flag) {
     int result = *value;
     flag.N = false;
     flag.H = false;
@@ -20,28 +20,28 @@ static inline void _RLC(uint8_t *value, GB_Flag &flag) {
     *value = GET_LSB(result);
 }
 
-static inline void _CB_MemWriteIndirectHL(SUB_FUNC_PARAMS) {
+static inline void cbMemWriteIndirectHL(SUB_FUNC_PARAMS) {
     pInstState->memMode = MEM_MODE_WRITE;
-    pInstState->memAddr = pReg->getRefHL();
+    pInstState->memAddr = pReg->getHL();
 }
 
 SUB_FUNC_IMPL(RLC) {
     if (auto reg = getRegRHS(pInstState->opcode, pReg)) {
         GB_Flag flag = {};
-        _RLC(reg, flag);
+        applyRLC(reg, flag);
         pReg->setFlag(flag);
     }
 }
 
 SUB_FUNC_IMPL(RLC_MEMVAL_MemWriteIndirectHL) {
     GB_Flag flag = {};
-    _RLC(&pInstState->memValue, flag);
+    applyRLC(&pInstState->memValue, flag);
     pReg->setFlag(flag);
 
-    _CB_MemWriteIndirectHL(SUB_FUNC_ARGS);
+    cbMemWriteIndirectHL(SUB_FUNC_ARGS);
 }
 
-static inline void _RRC(uint8_t *value, GB_Flag &flag) {
+static inline void applyRRC(uint8_t *value, GB_Flag &flag) {
     int result = *value;
     flag.N = false;
     flag.H = false;
@@ -55,20 +55,20 @@ static inline void _RRC(uint8_t *value, GB_Flag &flag) {
 SUB_FUNC_IMPL(RRC) {
     if (auto reg = getRegRHS(pInstState->opcode, pReg)) {
         GB_Flag flag = {};
-        _RRC(reg, flag);
+        applyRRC(reg, flag);
         pReg->setFlag(flag);
     }
 }
 
 SUB_FUNC_IMPL(RRC_MEMVAL_MemWriteIndirectHL) {
     GB_Flag flag = {};
-    _RRC(&pInstState->memValue, flag);
+    applyRRC(&pInstState->memValue, flag);
     pReg->setFlag(flag);
 
-    _CB_MemWriteIndirectHL(SUB_FUNC_ARGS);
+    cbMemWriteIndirectHL(SUB_FUNC_ARGS);
 }
 
-static inline void _RL(uint8_t *value, GB_Flag &flag) {
+static inline void applyRL(uint8_t *value, GB_Flag &flag) {
     int result = *value;
     flag.N = false;
     flag.H = false;
@@ -81,20 +81,20 @@ static inline void _RL(uint8_t *value, GB_Flag &flag) {
 SUB_FUNC_IMPL(RL) {
     if (auto reg = getRegRHS(pInstState->opcode, pReg)) {
         GB_Flag flag = pReg->getFlag();
-        _RL(reg, flag);
+        applyRL(reg, flag);
         pReg->setFlag(flag);
     }
 }
 
 SUB_FUNC_IMPL(RL_MEMVAL_MemWriteIndirectHL) {
     GB_Flag flag = pReg->getFlag();
-    _RL(&pInstState->memValue, flag);
+    applyRL(&pInstState->memValue, flag);
     pReg->setFlag(flag);
 
-    _CB_MemWriteIndirectHL(SUB_FUNC_ARGS);
+    cbMemWriteIndirectHL(SUB_FUNC_ARGS);
 }
 
-static inline void _RR(uint8_t *value, GB_Flag &flag) {
+static inline void applyRR(uint8_t *value, GB_Flag &flag) {
     int result = *value;
     flag.N = false;
     flag.H = false;
@@ -108,20 +108,20 @@ static inline void _RR(uint8_t *value, GB_Flag &flag) {
 SUB_FUNC_IMPL(RR) {
     if (auto reg = getRegRHS(pInstState->opcode, pReg)) {
         GB_Flag flag = pReg->getFlag();
-        _RR(reg, flag);
+        applyRR(reg, flag);
         pReg->setFlag(flag);
     }
 }
 
 SUB_FUNC_IMPL(RR_MEMVAL_MemWriteIndirectHL) {
     GB_Flag flag = pReg->getFlag();
-    _RR(&pInstState->memValue, flag);
+    applyRR(&pInstState->memValue, flag);
     pReg->setFlag(flag);
 
-    _CB_MemWriteIndirectHL(SUB_FUNC_ARGS);
+    cbMemWriteIndirectHL(SUB_FUNC_ARGS);
 }
 
-static inline void _SLA(uint8_t *value, GB_Flag &flag) {
+static inline void applySLA(uint8_t *value, GB_Flag &flag) {
     int result = *value;
     flag.N = false;
     flag.H = false;
@@ -134,20 +134,20 @@ static inline void _SLA(uint8_t *value, GB_Flag &flag) {
 SUB_FUNC_IMPL(SLA) {
     if (auto reg = getRegRHS(pInstState->opcode, pReg)) {
         GB_Flag flag = pReg->getFlag();
-        _SLA(reg, flag);
+        applySLA(reg, flag);
         pReg->setFlag(flag);
     }
 }
 
 SUB_FUNC_IMPL(SLA_MEMVAL_MemWriteIndirectHL) {
     GB_Flag flag = pReg->getFlag();
-    _SLA(&pInstState->memValue, flag);
+    applySLA(&pInstState->memValue, flag);
     pReg->setFlag(flag);
 
-    _CB_MemWriteIndirectHL(SUB_FUNC_ARGS);
+    cbMemWriteIndirectHL(SUB_FUNC_ARGS);
 }
 
-static inline void _SRA(uint8_t *value, GB_Flag &flag) {
+static inline void applySRA(uint8_t *value, GB_Flag &flag) {
     int result = *value;
     flag.N = false;
     flag.H = false;
@@ -162,20 +162,20 @@ static inline void _SRA(uint8_t *value, GB_Flag &flag) {
 SUB_FUNC_IMPL(SRA) {
     if (auto reg = getRegRHS(pInstState->opcode, pReg)) {
         GB_Flag flag = pReg->getFlag();
-        _SRA(reg, flag);
+        applySRA(reg, flag);
         pReg->setFlag(flag);
     }
 }
 
 SUB_FUNC_IMPL(SRA_MEMVAL_MemWriteIndirectHL) {
     GB_Flag flag = pReg->getFlag();
-    _SRA(&pInstState->memValue, flag);
+    applySRA(&pInstState->memValue, flag);
     pReg->setFlag(flag);
 
-    _CB_MemWriteIndirectHL(SUB_FUNC_ARGS);
+    cbMemWriteIndirectHL(SUB_FUNC_ARGS);
 }
 
-static inline void _SWAP(uint8_t *value, GB_Flag &flag) {
+static inline void applySWAP(uint8_t *value, GB_Flag &flag) {
     int result = *value;
     flag.N = false;
     flag.H = false;
@@ -188,21 +188,21 @@ static inline void _SWAP(uint8_t *value, GB_Flag &flag) {
 SUB_FUNC_IMPL(SWAP) {
     if (auto reg = getRegRHS(pInstState->opcode, pReg)) {
         GB_Flag flag = {};
-        _SWAP(reg, flag);
+        applySWAP(reg, flag);
         pReg->setFlag(flag);
     }
 }
 
 SUB_FUNC_IMPL(SWAP_MEMVAL_MemWriteIndirectHL) {
     GB_Flag flag = {};
-    _SWAP(&pInstState->memValue, flag);
+    applySWAP(&pInstState->memValue, flag);
     pReg->setFlag(flag);
 
-    _CB_MemWriteIndirectHL(SUB_FUNC_ARGS);
+    cbMemWriteIndirectHL(SUB_FUNC_ARGS);
 }
 
 
-static inline void _SRL(uint8_t *value, GB_Flag &flag) {
+static inline void applySRL(uint8_t *value, GB_Flag &flag) {
     int result = *value;
     flag.N = false;
     flag.H = false;
@@ -214,24 +214,24 @@ static inline void _SRL(uint8_t *value, GB_Flag &flag) {
 SUB_FUNC_IMPL(SRL) {
     if (auto reg = getRegRHS(pInstState->opcode, pReg)) {
         GB_Flag flag = {};
-        _SRL(reg, flag);
+        applySRL(reg, flag);
         pReg->setFlag(flag);
     }
 }
 
 SUB_FUNC_IMPL(SRL_MEMVAL_MemWriteIndirectHL) {
     GB_Flag flag = {};
-    _SRL(&pInstState->memValue, flag);
+    applySRL(&pInstState->memValue, flag);
     pReg->setFlag(flag);
 
-    _CB_MemWriteIndirectHL(SUB_FUNC_ARGS);
+    cbMemWriteIndirectHL(SUB_FUNC_ARGS);
 }
 
 static inline int getLHS_Idx(const uint8_t &opcode) {
     return ((opcode >> 3) & 0x7);
 }
 
-static inline void _BIT(uint8_t *value, GB_Flag &flag, const uint8_t &opcode) {
+static inline void applyBIT(uint8_t *value, GB_Flag &flag, const uint8_t &opcode) {
     const int pos = getLHS_Idx(opcode);
     flag.N = false;
     flag.H = true;
@@ -241,18 +241,18 @@ static inline void _BIT(uint8_t *value, GB_Flag &flag, const uint8_t &opcode) {
 SUB_FUNC_IMPL(BIT) {
     if (auto reg = getRegRHS(pInstState->opcode, pReg)) {
         GB_Flag flag = pReg->getFlag();
-        _BIT(reg, flag, pInstState->opcode);
+        applyBIT(reg, flag, pInstState->opcode);
         pReg->setFlag(flag);
     }
 }
 
 SUB_FUNC_IMPL(BIT_MEMVAL) {
     GB_Flag flag = pReg->getFlag();
-    _BIT(&pInstState->memValue, flag, pInstState->opcode);
+    applyBIT(&pInstState->memValue, flag, pInstState->opcode);
     pReg->setFlag(flag);
 }
 
-static inline void _RES(uint8_t *value, const uint8_t &opcode) {
+static inline void applyRES(uint8_t *value, const uint8_t &opcode) {
     // reset means clear bit
     const int pos = getLHS_Idx(opcode);
     const int MASK = ~(1<<pos);
@@ -261,17 +261,17 @@ static inline void _RES(uint8_t *value, const uint8_t &opcode) {
 
 SUB_FUNC_IMPL(RES) {
     if (auto reg = getRegRHS(pInstState->opcode, pReg))
-        _RES(reg, pInstState->opcode);
+        applyRES(reg, pInstState->opcode);
 }
 
 SUB_FUNC_IMPL(RES_MEMVAL_MemWriteIndirectHL) {
-    _RES(&pInstState->memValue, pInstState->opcode);
+    applyRES(&pInstState->memValue, pInstState->opcode);
 
     pInstState->memMode = MEM_MODE_WRITE;
-    pInstState->memAddr = pReg->getRefHL();
+    pInstState->memAddr = pReg->getHL();
 }
 
-static inline void _SET(uint8_t *value, const uint8_t &opcode) {
+static inline void applySET(uint8_t *value, const uint8_t &opcode) {
     const int pos = getLHS_Idx(opcode);
     const int MASK = (1<<pos);
     *value = static_cast<uint8_t>(*value | MASK);
@@ -279,14 +279,14 @@ static inline void _SET(uint8_t *value, const uint8_t &opcode) {
 
 SUB_FUNC_IMPL(SET) {
     if (auto reg = getRegRHS(pInstState->opcode, pReg))
-        _SET(reg, pInstState->opcode);
+        applySET(reg, pInstState->opcode);
 }
 
 SUB_FUNC_IMPL(SET_MEMVAL_MemWriteIndirectHL) {
-    _SET(&pInstState->memValue, pInstState->opcode);
+    applySET(&pInstState->memValue, pInstState->opcode);
 
     pInstState->memMode = MEM_MODE_WRITE;
-    pInstState->memAddr = pReg->getRefHL();
+    pInstState->memAddr = pReg->getHL();
 }
 
 }

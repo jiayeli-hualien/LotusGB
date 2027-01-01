@@ -84,6 +84,10 @@ pair was individually verified.
 | Gen 3 (Kanto ↔ Hoenn) | Wireless Adapter, Direct Corner | FireRed / LeafGreen (Rev 0 / Rev 1) ↔ Emerald | Local trades verified with Emerald hosting the network session and either player leading in-game; five setups passed at 0 ms and 100 ms simulated one-way delay. LAN, relay, and FireRed/LeafGreen as network host remain unverified. |
 | Gen 3 (Kanto ↔ Hoenn) | Link Cable | FireRed / LeafGreen ↔ Ruby / Sapphire / Emerald | Selected English Rev 0 pairs, plus FireRed Rev 1 ↔ Emerald, passed local trades with save reload checks. LAN and relay play remain unverified. |
 
+Japanese games remain experimental. Earlier development builds passed bounded
+local trade cases; see the [GB guide](docs/gb-link-play.md) and
+[GBA guide](docs/gba-link-play.md) for that evidence.
+
 Simulated one-way delay is a local test condition. It is not a ping or
 round-trip-time guarantee for real Netplay. Relay ping values above are
 observed session conditions, not a guaranteed supported range or limit;
@@ -228,6 +232,8 @@ alignment for 16 KiB-page devices.
 - [GBA implementation and evidence](docs/gba-status.md)
 - [LotusGB link play in RetroArch](docs/gb-link-play.md)
 - [LotusGBA link play in RetroArch](docs/gba-link-play.md)
+- [GB link model and diagrams](docs/gb-link-model.md)
+- [GBA link model and diagrams](docs/gba-link-model.md)
 - [Homebrew gameplay checks](docs/homebrew-check.md)
 - [Serial-link design and evidence](docs/serial-link-overview.md)
 - [Save-state format and limits](docs/save-states.md)

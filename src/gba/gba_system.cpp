@@ -118,12 +118,9 @@ uint64_t romFingerprint(const std::vector<uint8_t>& rom) {
 
 // English FireRed/LeafGreen Rev 1 and Japanese Gen 3 cartridges use a
 // canonical header identity (valid header complement, game code).
-// ROM size is not part of the identity: Japanese Ruby/Sapphire are
-// 8 MiB while the other Gen 3 cartridges are 16 MiB, and a size gate
-// would only reject legitimate or trimmed dumps without stopping a
-// forged header. Other cartridges, including English Rev 0, use the
-// whole-ROM fingerprint. Link policy is applied separately after
-// identification.
+// A readable, valid header can survive trimming (including 8 MiB Japanese
+// Ruby/Sapphire). It does not authenticate the ROM. Other identities rely
+// on the entire image and can change when trimmed.
 uint64_t cartridgeIdentity(const std::vector<uint8_t>& rom) {
     constexpr size_t GAME_CODE_OFFSET = 0xAC;
     constexpr size_t VERSION_OFFSET = 0xBC;
@@ -175,9 +172,7 @@ GbaSystem::GbaSystem(
     {
         using namespace PokemonLink;
         const auto profile = findProfile(cartridgeIdentity(rom_));
-        // English Emerald retains its legacy game-code check.
-        cartridgeSupportsRfu_ = profile && profile->id != POKEMON_EMERALD_US_ROM_FINGERPRINT &&
-            profile->supports(LinkDevice::WirelessAdapter);
+        cartridgeSupportsRfu_ = profile && profile->supports(LinkDevice::WirelessAdapter);
     }
     if (!bios_.empty() && bios_.size() != 0x4000)
         throw std::invalid_argument("GBA BIOS must contain exactly 16 KiB");

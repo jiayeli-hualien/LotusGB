@@ -54,6 +54,11 @@ void testExternalClockWaitsAndAbortRetainsPartialData() {
     serial.write(0xFF02, 0x81);
     serial.advanceTCycles(512 * 3);
     expect(serial.read(0xFF01) == 0x2F, "SB exposes partially shifted data");
+    expect(!serial.completeNetworkByte(0x3C),
+           "a network byte cannot replace a partially shifted transfer");
+    expect(serial.read(0xFF01) == 0x2F && serial.read(0xFF02) == 0xFF &&
+               !(interrupts.read(0xFF0F) & 8),
+           "rejected completion preserves partial SB, active SC and pending IRQ state");
     serial.write(0xFF02, 1);
     serial.advanceTCycles(8192);
     expect(serial.read(0xFF01) == 0x2F && (interrupts.read(0xFF0F) & 8) == 0,

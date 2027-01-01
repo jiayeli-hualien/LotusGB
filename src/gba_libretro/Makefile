@@ -109,7 +109,7 @@ check-test-assertions:
 test-pokemon-cable: $(build_dir)/gba_pokemon_cable_test
 	$(build_dir)/gba_pokemon_cable_test
 
-$(build_dir)/gba_pokemon_cable_test: gba_pokemon_cable_test.cpp $(gba_objects) \
+$(build_dir)/gba_pokemon_cable_test: gba_pokemon_cable_test.cpp gba_test_header.hpp $(gba_objects) \
         ../gba/include/gba_system.hpp ../gba/include/gba_cartridge_profile.hpp ../gba/include/gba_rfu_protocol.hpp \
         ../gba/include/arm7tdmi.hpp | $(build_dir_stamp)
 	$(CXX) $(CPPFLAGS) -o $@ gba_pokemon_cable_test.cpp $(gba_objects)
@@ -129,7 +129,7 @@ $(build_dir)/lotusgba_libretro.info: $(core_info) $(core_version_stamp) | $(buil
 	sed 's/^display_version = .*/display_version = "$(LOTUS_CORE_VERSION)"/' $< > $@.tmp
 	mv -f $@.tmp $@
 
-$(build_dir)/gba_libretro_core_test: gba_libretro_core_test.cpp libretro_gba_core.cpp \
+$(build_dir)/gba_libretro_core_test: gba_libretro_core_test.cpp gba_test_header.hpp libretro_gba_core.cpp \
 		$(gba_objects) ../../tests/include/gba_boot_rom.hpp \
 		../../tests/roms/gba-arm-tests/arm.gba \
 		../../tests/roms/gba-thumb-tests/thumb.gba \
@@ -139,7 +139,7 @@ $(build_dir)/gba_libretro_core_test: gba_libretro_core_test.cpp libretro_gba_cor
 		../gba/include/gba_cartridge_rtc.hpp \
 		../gba/include/gba_audio.hpp ../lib/include/dmg_apu.hpp \
 		../libretro/include/libretro.h | $(build_dir_stamp)
-	$(CXX) $(CPPFLAGS) -o $@ gba_libretro_core_test.cpp \
+	$(CXX) $(CPPFLAGS) -DLOTUSGBA_NETPLAY_TEST -o $@ gba_libretro_core_test.cpp \
 		libretro_gba_core.cpp $(gba_objects)
 
 $(build_dir)/gba_video_test: gba_video_test.cpp $(gba_objects) \
@@ -184,7 +184,7 @@ $(build_dir)/gba_bios_sqrt_test: ../unit_test/gba_bios_sqrt_test.cpp \
 test-rfu-ni: $(build_dir)/gba_rfu_ni_test
 	$(build_dir)/gba_rfu_ni_test
 
-$(build_dir)/gba_rfu_ni_test: gba_rfu_ni_test.cpp $(gba_objects) \
+$(build_dir)/gba_rfu_ni_test: gba_rfu_ni_test.cpp gba_test_header.hpp $(gba_objects) \
         ../gba/include/gba_system.hpp ../gba/include/gba_cartridge_profile.hpp ../gba/include/gba_rfu_protocol.hpp \
         ../gba/include/arm7tdmi.hpp ../gba/include/gba_audio.hpp \
         ../gba/include/gba_cartridge_rtc.hpp ../lib/include/dmg_apu.hpp | $(build_dir_stamp)
