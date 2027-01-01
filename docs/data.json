@@ -1,0 +1,45 @@
+{
+  "latency": {
+    "isPing": false,
+    "simulatedOneWayMs": 75
+  },
+  "links": {
+    "bahamut": null,
+    "buildbot": null,
+    "issues": "https://github.com/jiayeli-hualien/LotusGB/issues",
+    "repo": "https://github.com/jiayeli-hualien/LotusGB",
+    "discussions": "https://github.com/jiayeli-hualien/LotusGB/discussions"
+  },
+  "metrics": [
+    {
+      "afterSeconds": 19.6,
+      "beforeSeconds": 112.6,
+      "id": "gen1"
+    },
+    {
+      "afterSeconds": 26.0,
+      "beforeSeconds": 184.3,
+      "id": "gen2"
+    }
+  ],
+  "pageUpdated": "2027-01-01",
+  "releaseDate": "2027-01-01",
+  "verified": [
+    {
+      "id": "gen1",
+      "platform": "GB/GBC",
+      "status": "pass"
+    },
+    {
+      "id": "gen2",
+      "platform": "GB/GBC",
+      "status": "pass"
+    },
+    {
+      "id": "gba",
+      "platform": "GBA",
+      "status": "pass"
+    }
+  ],
+  "version": "v0.3.2"
+}
