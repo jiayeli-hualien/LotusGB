@@ -28,6 +28,11 @@
 #include "gba_boot_rom.hpp"
 #include "gba_system.hpp"
 
+namespace NetplayTest {
+LOTUSGBA::GbaSystem &system();
+size_t pending();
+}
+
 namespace {
 
 bool videoReceived = false;
@@ -2423,6 +2428,43 @@ void runCartridgeStartupCase(const std::vector<uint8_t> &rom, const char *device
     retro_unload_game();
 }
 
+void runPairingMatrix() {
+    using namespace LOTUSGBA::PokemonLink;
+    // Independent groups keep coverage of every revision and both peer orders.
+    enum Group { Unknown, EnglishCable, EnglishBoth, JapaneseCable, JapaneseBoth };
+    struct Case { uint64_t id; Group group; };
+    constexpr Case cases[] = {
+        {RUBY_US_REV0, EnglishCable}, {RUBY_EN_REV1, EnglishCable}, {RUBY_EN_REV2, EnglishCable},
+        {SAPPHIRE_US_REV0, EnglishCable}, {SAPPHIRE_EN_REV1, EnglishCable},
+        {SAPPHIRE_EN_REV2, EnglishCable}, {POKEMON_EMERALD_US_ROM_FINGERPRINT, EnglishBoth},
+        {FIRERED_US_REV0, EnglishBoth}, {FIRERED_US_REV1, EnglishBoth},
+        {LEAFGREEN_US_REV0, EnglishBoth}, {LEAFGREEN_US_REV1, EnglishBoth},
+        {RUBY_JP, JapaneseCable}, {SAPPHIRE_JP, JapaneseCable},
+        {EMERALD_JP, JapaneseBoth}, {FIRERED_JP, JapaneseBoth}, {LEAFGREEN_JP, JapaneseBoth},
+        {0, Unknown}, {1, Unknown}
+    };
+    static_assert(std::size(cases) == std::size(CARTRIDGE_PROFILES) + 2);
+    const auto japanese = [](Group g) { return g == JapaneseCable || g == JapaneseBoth; };
+    const auto cableOnly = [](Group g) { return g == EnglishCable || g == JapaneseCable; };
+    for (const auto &a : cases) {
+        const Cartridge local{a.id};
+        assert(bool(local.profile) == (a.group != Unknown));
+        assert(local.unverified() == japanese(a.group));
+        for (const auto &b : cases) {
+            for (auto device : {LinkDevice::LinkCable, LinkDevice::WirelessAdapter}) {
+                auto expected = Pairing::Allowed;
+                if (a.group != Unknown && b.group != Unknown && japanese(a.group) != japanese(b.group))
+                    expected = Pairing::LanguageMismatch;
+                else if (device == LinkDevice::WirelessAdapter && (cableOnly(a.group) || cableOnly(b.group)))
+                    expected = Pairing::CableRequired;
+                else if (a.id != b.id && (a.group == Unknown || b.group == Unknown))
+                    expected = Pairing::UnknownPair;
+                assert(pairing(device, local, Cartridge{b.id}) == expected);
+            }
+        }
+    }
+}
+
 void runJapaneseUnverifiedCheck() {
     using namespace LOTUSGBA::PokemonLink;
     // Even identical unknown peers cannot bypass local profile admission.
@@ -2615,6 +2657,188 @@ void runJapaneseUnverifiedCheck() {
     linkDeviceOption = "Wireless Adapter";
     biosStartupMode = "Automatic";
 }
+
+namespace SessionChecks {
+using Packet = std::vector<uint8_t>;
+std::deque<Packet> incoming;
+
+void receive(const Packet &packet, uint16_t peer = 1) {
+    netpacket->receive(packet.data(), packet.size(), peer);
+}
+
+Packet packet(uint8_t type, size_t payload) {
+    Packet result{'L', 'G', 'B', 'A', type};
+    result.resize(5 + payload);
+    return result;
+}
+
+size_t sent(uint8_t type) {
+    return static_cast<size_t>(std::count_if(sentNetpackets.begin(), sentNetpackets.end(),
+        [type](const Packet &p) { return p.at(4) == type; }));
+}
+
+Packet begin(bool wireless, bool client = false) {
+    auto rom = wireless ? makeJapaneseEmeraldProfileProbeRom()
+                        : makeMultiplayerProbe(31, 1, 0x1234, 0x6003);
+    setTestHeader(rom, "BPEJ");
+    linkDeviceOption = wireless ? "Wireless Adapter" : "Link Cable";
+    biosStartupMode = "Skip BIOS";
+    retro_game_info game{"session.gba", rom.data(), rom.size(), nullptr};
+    assert(retro_load_game(&game));
+    sentNetpackets.clear();
+    logMessages.clear();
+    netpacket->start(client ? 1 : 0, [](int, const void *data, size_t len, uint16_t) {
+        const auto *bytes = static_cast<const uint8_t *>(data);
+        sentNetpackets.emplace_back(bytes, bytes + len);
+    }, [] {
+        while (!incoming.empty()) {
+            receive(incoming.front());
+            incoming.pop_front();
+        }
+    });
+    if (client) return {};
+    assert(netpacket->connected(1));
+    netpacket->poll();
+    assert(sent(0) == 1 && sentNetpackets.front().size() == 27);
+    return sentNetpackets.front();
+}
+
+void finish() {
+    assert(incoming.empty());
+    pressedJoypad = 0;
+    netpacket->stop();
+    retro_unload_game();
+    biosStartupMode = "Automatic";
+    linkDeviceOption = "Wireless Adapter";
+}
+
+void startupOrdering() {
+    // Replay the actual first guest frame, changing only the poll boundary.
+    const auto host = begin(false);
+    finish();
+    begin(false, true);
+    receive(host, 0);
+    pressedJoypad = 1u << RETRO_DEVICE_ID_JOYPAD_A;
+    retro_run();
+    auto client = sentNetpackets;
+    assert(client.at(0).size() == 27 && client[0][4] == 0 && sent(1) == 1 && sent(4));
+    finish();
+    for (bool batch : {false, true}) {
+        const auto startup = begin(false);
+        std::copy_n(startup.begin() + 13, 8, client[0].begin() + 13);
+        incoming.push_back(client.front());
+        if (!batch) netpacket->poll();
+        incoming.insert(incoming.end(), client.begin() + 1, client.end());
+        pressedJoypad = 1u << RETRO_DEVICE_ID_JOYPAD_A;
+        for (int frame = 0; frame < 8 && !sent(2); ++frame) retro_run();
+        assert(sent(2) == 1 && (NetplayTest::system().read16(0x04000128) & 8));
+        finish();
+    }
+
+    // A newer low overrides an earlier high. Progress alone cannot raise SD.
+    for (bool toggle : {false, true}) {
+        receive(begin(false));
+        auto ready = packet(1, 9);
+        ready[5] = 1;
+        if (toggle) {
+            receive(ready);
+            receive(packet(1, 9));
+        }
+        auto frame = packet(4, 8);
+        frame[5] = 3;
+        receive(frame);
+        netpacket->poll();
+        auto &system = NetplayTest::system();
+        assert(!system.receiveRemoteMultiplayerFrame(2));
+        assert(!(system.read16(0x04000128) & 8));
+        receive(ready);
+        pressedJoypad = 1u << RETRO_DEVICE_ID_JOYPAD_A;
+        retro_run();
+        assert(sent(2) == 1);
+        finish();
+    }
+}
+
+void fillReceiver(bool wireless) {
+    auto &system = NetplayTest::system();
+    if (wireless) {
+        bootRfuAdapter(system);
+        assert(runRfuCommand(system, 0x19).acknowledgement == 0x99660099);
+        receive({'L', 'G', 'B', 'A', 7, 1, 0, 0, 0, 2, 0, 1, 0});
+        const auto &result = sentNetpackets.back();
+        assert(result.at(4) == 8 && result.at(12) == 1);
+    } else {
+        // Raw discovery consumes late blocks without filling the buffered queue.
+        system.write16(0x04000134, 0);
+        system.write16(0x04000128, 0x2000);
+        auto ready = packet(1, 9);
+        ready[5] = 1;
+        receive(ready);
+        system.write16(0x0400012A, 0x8FFF);
+        system.write16(0x04000128, 0x6083);
+        if (!sent(2)) retro_run();
+        assert(sent(2) == 1);
+        receive({'L', 'G', 'B', 'A', 3, 1, 0, 0, 0, 0xA0, 0xB9});
+        retro_run();
+        assert(system.remoteMultiplayerBufferedProtocolActive());
+    }
+    const size_t capacity = wireless ? LOTUSGBA::GbaRfuDataChannel::MAX_QUEUED_MESSAGES
+                                     : LOTUSGBA::GbaSystem::REMOTE_MULTIPLAYER_DATA_BLOCK_QUEUE_LIMIT;
+    for (size_t n = 1; n <= capacity + 1; ++n) {
+        auto data = packet(wireless ? 9 : 5, wireless ? 10 : 22);
+        data[5] = static_cast<uint8_t>(n);
+        if (wireless) data[9] = data[10] = 1;
+        receive(data);
+    }
+    assert(sent(wireless ? 10 : 12) == capacity && NetplayTest::pending() == 1);
+}
+
+void failureBoundary() {
+    for (bool wireless : {false, true}) {
+        for (bool full : {false, true}) {
+            const auto startup = begin(wireless);
+            receive(startup);
+            netpacket->poll();
+            if (full) fillReceiver(wireless);
+            sentNetpackets.clear();
+            incoming.push_back(startup); // Duplicate Startup fails inside pollReceive.
+            for (int poll = 0; poll < 3; ++poll) {
+                netpacket->poll();
+                assert(logContains("Invalid GBA Netplay startup"));
+                assert(!NetplayTest::pending() && sentNetpackets.empty());
+                assert(!NetplayTest::system().remoteMultiplayerBufferedProtocolActive());
+            }
+            finish();
+        }
+    }
+}
+
+void deviceRouting() {
+    // Payload sizes in wire order, excluding the five-byte packet prefix.
+    constexpr size_t sizes[] = {0, 9, 15, 6, 8, 22, 30, 8, 8, 6, 4, 0, 4};
+    for (uint8_t type = 1; type <= 12; ++type) {
+        const bool cable = type <= 5 || type == 12;
+        for (bool early : {false, true}) {
+            const bool wireless = cable; // Select the opposite device.
+            const auto startup = begin(wireless);
+            receive(startup);
+            if (!early) netpacket->poll();
+            sentNetpackets.clear();
+            receive(packet(type, sizes[type]));
+            netpacket->poll();
+            assert(logContains("packet for wrong link device"));
+            assert(sentNetpackets.empty() && !NetplayTest::pending());
+            finish();
+        }
+        // Even snapshots require a valid peer Startup. Commands need an active device.
+        const auto startup = begin(!cable);
+        if (type != 1 && type != 4) receive(startup);
+        receive(packet(type, sizes[type]));
+        assert(logContains("packet before device configuration"));
+        finish();
+    }
+}
+} // namespace SessionChecks
 
 void runRemoteRfuNetpacketCheck(const char *kanto = nullptr) {
     assert(netpacket);
@@ -3459,8 +3683,12 @@ int main() {
     runLocalLinkSubsystemCheck();
     runRemoteNetplaySioCheck();
     runNetplayCompletedVideoCheck();
+    SessionChecks::startupOrdering();
+    SessionChecks::failureBoundary();
+    SessionChecks::deviceRouting();
     runPokemonCableSelectionCheck();
     runFrlgRev1CableCheck();
+    runPairingMatrix();
     runJapaneseUnverifiedCheck();
     runRemoteRfuNetpacketCheck();
     runRemoteRfuNetpacketCheck("BPRE");
@@ -3476,5 +3704,8 @@ int main() {
     runMode0TileSpriteHomebrewAndCheck();
     runLocalLinkSubsystemCheck();
     runNetplayCompletedVideoCheck();
+    SessionChecks::startupOrdering();
+    SessionChecks::failureBoundary();
+    SessionChecks::deviceRouting();
     retro_deinit();
 }

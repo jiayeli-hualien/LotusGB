@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="1000" viewBox="0 0 1120 1000" role="img" aria-labelledby="title">
+<title id="title">LotusGBA session states and data delivery</title>
+<defs><marker id="end" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0 L7 3.5 L0 7Z" fill="#5c7088"/></marker></defs>
+<rect width="1120" height="1000" fill="#f5f8fb"/>
+<g font-family="Arial, Helvetica, sans-serif" fill="#17334b">
+<text x="48" y="47" text-anchor="start" font-size="25" fill="#12324a" font-weight="600">01   Session states</text>
+<text x="1070" y="46" text-anchor="end" font-size="16" fill="#476480" font-weight="600">LotusGBA · Netpacket</text>
+<rect x="48.0" y="93" width="200" height="72" rx="12" fill="#ffffff" stroke="#c4d3df" stroke-width="1.5"/>
+<text x="148" y="125" text-anchor="middle" font-size="19" fill="#19374e" font-weight="600">Host waiting</text>
+<text x="148" y="150" text-anchor="middle" font-size="15" fill="#40576a" font-weight="400">Transport stays open</text>
+<rect x="48.0" y="219" width="200" height="72" rx="12" fill="#ffffff" stroke="#c4d3df" stroke-width="1.5"/>
+<text x="148" y="251" text-anchor="middle" font-size="19" fill="#19374e" font-weight="600">Client starts</text>
+<text x="148" y="276" text-anchor="middle" font-size="15" fill="#40576a" font-weight="400">Wait for host Startup</text>
+<rect x="315.0" y="93" width="230" height="72" rx="12" fill="#e4f1ff" stroke="#88b3df" stroke-width="1.5"/>
+<text x="430" y="125" text-anchor="middle" font-size="19" fill="#19374e" font-weight="600">Exchange Startup</text>
+<text x="430" y="150" text-anchor="middle" font-size="15" fill="#40576a" font-weight="400">Device, identity and clock</text>
+<rect x="590.0" y="93" width="340" height="72" rx="12" fill="#e4f1ff" stroke="#88b3df" stroke-width="1.5"/>
+<text x="760" y="125" text-anchor="middle" font-size="19" fill="#19374e" font-weight="600">Await device setup</text>
+<text x="760" y="150" text-anchor="middle" font-size="15" fill="#40576a" font-weight="400">Cable retains Ready and frame progress</text>
+<path d="M248 129 H315" fill="none" stroke="#5c7088" stroke-width="2" stroke-linejoin="round" marker-end="url(#end)"/>
+<text x="282" y="113" text-anchor="middle" font-size="15" fill="#19374e" font-weight="400">Join</text>
+<path d="M248 255 H280 V152 H315" fill="none" stroke="#5c7088" stroke-width="2" stroke-linejoin="round" marker-end="url(#end)"/>
+<path d="M545 129 H590" fill="none" stroke="#5c7088" stroke-width="2" stroke-linejoin="round" marker-end="url(#end)"/>
+<rect x="485.0" y="236" width="254" height="72" rx="12" fill="#dcf5ed" stroke="#68bcaa" stroke-width="1.5"/>
+<text x="612" y="268" text-anchor="middle" font-size="19" fill="#19374e" font-weight="600">Cable active</text>
+<text x="612" y="293" text-anchor="middle" font-size="15" fill="#40576a" font-weight="400">Apply Ready and progress</text>
+<rect x="785.0" y="236" width="254" height="72" rx="12" fill="#dcf5ed" stroke="#68bcaa" stroke-width="1.5"/>
+<text x="912" y="268" text-anchor="middle" font-size="19" fill="#19374e" font-weight="600">RFU active</text>
+<text x="912" y="293" text-anchor="middle" font-size="15" fill="#40576a" font-weight="400">Game starts wireless discovery</text>
+<path d="M760 165 V191 H612 V236" fill="none" stroke="#5c7088" stroke-width="2" stroke-linejoin="round" marker-end="url(#end)"/>
+<path d="M760 165 V191 H912 V236" fill="none" stroke="#5c7088" stroke-width="2" stroke-linejoin="round" marker-end="url(#end)"/>
+<text x="762" y="219" text-anchor="middle" font-size="15" fill="#19374e" font-weight="400">Setup</text>
+<rect x="491.0" y="363" width="538" height="72" rx="12" fill="#fff0ea" stroke="#e1aa93" stroke-width="1.5"/>
+<text x="760" y="395" text-anchor="middle" font-size="19" fill="#19374e" font-weight="600">Session failed</text>
+<text x="760" y="420" text-anchor="middle" font-size="15" fill="#40576a" font-weight="400">Disconnect, clear queues and stop sending</text>
+<path d="M430 165 V399 H491" fill="none" stroke="#5c7088" stroke-width="2" stroke-linejoin="round" marker-end="url(#end)"/>
+<text x="417" y="335" text-anchor="end" font-size="15" fill="#19374e" font-weight="400">Startup failed</text>
+<path d="M612 308 V363" fill="none" stroke="#5c7088" stroke-width="2" stroke-linejoin="round" marker-end="url(#end)"/>
+<path d="M912 308 V363" fill="none" stroke="#5c7088" stroke-width="2" stroke-linejoin="round" marker-end="url(#end)"/>
+<text x="762" y="342" text-anchor="middle" font-size="15" fill="#19374e" font-weight="400">Protocol error or client loses host</text>
+
+<!-- The host can return to waiting without entering the failure state. -->
+<g fill="none" stroke="#22796b" stroke-width="2" stroke-dasharray="6 4">
+  <path d="M485 272 H462 V69 M1039 272 H1062 V69 H148 V93" marker-end="url(#end)"/>
+  <path d="M430 93 V69 M760 93 V69 M550 435 V468 H28 V129 H48" marker-end="url(#end)"/>
+</g>
+<text x="292" y="457" text-anchor="middle" font-size="15" fill="#19374e" font-weight="400">Dashed lines show the host waiting again after a peer leaves.</text>
+<text x="560" y="510" text-anchor="middle" font-size="17" fill="#19374e" font-weight="400">Stop ends the session at any stage. Even a returning client must complete a fresh handshake.</text>
+<path d="M48 540 H1072" stroke="#c4d3df"/>
+<text x="48" y="585" text-anchor="start" font-size="25" fill="#12324a" font-weight="600">02   Data delivery and responsibilities</text>
+<rect x="48.0" y="632" width="264" height="72" rx="12" fill="#ffffff" stroke="#c4d3df" stroke-width="1.5"/>
+<text x="180" y="664" text-anchor="middle" font-size="19" fill="#19374e" font-weight="600">Netpacket frontend</text>
+<text x="180" y="689" text-anchor="middle" font-size="15" fill="#40576a" font-weight="400">Reliable, ordered delivery</text>
+<rect x="392.0" y="632" width="336" height="72" rx="12" fill="#e4f1ff" stroke="#88b3df" stroke-width="1.5"/>
+<text x="560" y="664" text-anchor="middle" font-size="19" fill="#19374e" font-weight="600">libretro session</text>
+<text x="560" y="689" text-anchor="middle" font-size="15" fill="#40576a" font-weight="400">Check phase, device and role</text>
+<rect x="808.0" y="632" width="264" height="72" rx="12" fill="#ffffff" stroke="#c4d3df" stroke-width="1.5"/>
+<text x="940" y="664" text-anchor="middle" font-size="19" fill="#19374e" font-weight="600">Cartridge profile</text>
+<text x="940" y="689" text-anchor="middle" font-size="15" fill="#40576a" font-weight="400">Features, language and pairing</text>
+<path d="M312 668 H392" fill="none" stroke="#5c7088" stroke-width="2" stroke-linejoin="round" marker-end="url(#end)"/>
+<path d="M808 668 H728" fill="none" stroke="#5c7088" stroke-width="2" stroke-linejoin="round" marker-end="url(#end)"/>
+<rect x="61.0" y="760" width="484" height="72" rx="12" fill="#dcf5ed" stroke="#68bcaa" stroke-width="1.5"/>
+<text x="303" y="792" text-anchor="middle" font-size="19" fill="#19374e" font-weight="600">Cable  ·  Multiplayer SIO</text>
+<text x="303" y="817" text-anchor="middle" font-size="15" fill="#40576a" font-weight="400">Raw handshake → Eight-word groups → Registers and IRQs</text>
+<rect x="575.0" y="760" width="484" height="72" rx="12" fill="#dcf5ed" stroke="#68bcaa" stroke-width="1.5"/>
+<text x="817" y="792" text-anchor="middle" font-size="19" fill="#19374e" font-weight="600">RFU  ·  Wireless Adapter</text>
+<text x="817" y="817" text-anchor="middle" font-size="15" fill="#40576a" font-weight="400">Discovery and connection → Data streams → Radio events</text>
+<path d="M560 704 V730 H303 V760" fill="none" stroke="#5c7088" stroke-width="2" stroke-linejoin="round" marker-end="url(#end)"/>
+<path d="M560 730 H817 V760" fill="none" stroke="#5c7088" stroke-width="2" stroke-linejoin="round" marker-end="url(#end)"/>
+<rect x="235.0" y="877" width="650" height="72" rx="12" fill="#ffffff" stroke="#c4d3df" stroke-width="1.5"/>
+<text x="560" y="909" text-anchor="middle" font-size="19" fill="#19374e" font-weight="600">The game controls the trade</text>
+<text x="560" y="934" text-anchor="middle" font-size="15" fill="#40576a" font-weight="400">Both players confirm, exchange, save and exit</text>
+<path d="M303 832 V877" fill="none" stroke="#5c7088" stroke-width="2" stroke-linejoin="round" marker-end="url(#end)"/>
+<path d="M817 832 V877" fill="none" stroke="#5c7088" stroke-width="2" stroke-linejoin="round" marker-end="url(#end)"/>
+<text x="560" y="978" text-anchor="middle" font-size="17" fill="#19374e" font-weight="400">Both paths return send credits. An ACK does not prove that the game read the data or saved the trade.</text>
+</g></svg>

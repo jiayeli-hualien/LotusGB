@@ -85,4 +85,4 @@ Mac 本機雙程序測試使用 core-v0.1.12 原始碼編譯的核心。火紅�
 
 回報問題時請附核心與 RetroArch 版本、裝置、LAN 或中繼、卡住的步驟及雙端日誌。請勿附上 ROM 或存檔。
 
-**技術資料：**[RFU 無線介面](gba-rfu-protocol.zh-TW.md) · [連接線](gba-pokemon-cable.zh-TW.md) · [RetroArch Netplay 指南](https://docs.libretro.com/guides/netplay-getting-started/)
+**技術資料：**[連線模型與架構圖](gba-link-model.zh-TW.md) · [RFU 無線介面](gba-rfu-protocol.zh-TW.md) · [連接線](gba-pokemon-cable.zh-TW.md) · [RetroArch Netplay 指南](https://docs.libretro.com/guides/netplay-getting-started/)

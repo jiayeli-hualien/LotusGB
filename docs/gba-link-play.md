@@ -129,6 +129,6 @@ play because it has not been tested sufficiently. Back up your save first.
 When reporting issues, include core and RetroArch versions, device, LAN or
 relay, the step that failed and both logs. Do not attach ROMs or saves.
 
-**Details:** [Wireless Adapter (RFU)](gba-rfu-protocol.md#current-validation-results) ·
+**Details:** [Session model and diagram](gba-link-model.md) · [Wireless Adapter (RFU)](gba-rfu-protocol.md#current-validation-results) ·
 [Link Cable](gba-pokemon-cable.md) ·
 [RetroArch Netplay guide](https://docs.libretro.com/guides/netplay-getting-started/)

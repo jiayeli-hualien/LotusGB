@@ -375,8 +375,8 @@ struct RemoteNetplay {
     bool failed = false;
     bool sentStartup = false;
     bool receivedStartup = false;
-    bool linkConfigured = false;
-    bool rfuConfigured = false;
+    std::optional<LinkDevice> activeDevice;
+    std::optional<LOTUSGBA::PokemonLink::Cartridge> localCartridge;
     bool peerReadyKnown = false;
     bool peerReady = false;
     bool localReadyKnown = false;
@@ -385,7 +385,7 @@ struct RemoteNetplay {
     size_t peerSaveSize = 0;
     size_t peerRtcSize = 0;
     uint64_t peerReadyFrame = 0;
-    uint64_t peerFrame = 0;
+    std::optional<uint64_t> peerFrame;
     bool sioStateKnown = false;
     uint16_t lastSioControl = 0;
     uint16_t lastSioRc = 0;
@@ -468,7 +468,7 @@ struct RemoteNetplay {
 RemoteNetplay net;
 
 void logRemoteSioState() {
-    if (!net.linkConfigured || !gbaSystem)
+    if (!net.activeDevice || !gbaSystem)
         return;
     constexpr uint32_t SIOCNT = 0x04000128;
     constexpr uint32_t RCNT = 0x04000134;
@@ -492,7 +492,7 @@ void logRemoteSioState() {
 }
 
 void logRemoteGuestFrameRate() {
-    if (!net.linkConfigured || net.failed || !gbaSystem)
+    if (!net.activeDevice || net.failed || !gbaSystem)
         return;
     const auto now = std::chrono::steady_clock::now();
     if (!net.guestFpsWindowStarted) {
@@ -519,12 +519,14 @@ void logRemoteGuestFrameRate() {
 
 using namespace LOTUSGBA::PokemonLink;
 
-uint64_t cartridgeIdentity() {
-    return LOTUSGBA::PokemonLink::cartridgeIdentity(loadedRom);
+const Cartridge &localCartridge() {
+    if (!net.localCartridge)
+        net.localCartridge.emplace(cartridgeIdentity(loadedRom));
+    return *net.localCartridge;
 }
 
 void logEmeraldLinkErrorTrace() {
-    if (!net.linkConfigured || net.rfuConfigured || !gbaSystem ||
+    if (net.activeDevice != LinkDevice::LinkCable || !gbaSystem ||
         net.emeraldTraceDumped)
         return;
     if (!net.emeraldTraceEligibilityKnown) {
@@ -709,6 +711,7 @@ std::vector<uint8_t> makePacket(PacketType type) {
 }
 
 void sendPacket(const std::vector<uint8_t> &packet) {
+    if (net.failed) return; // A poll can fail from inside an active frame.
     if (!net.send || !net.connected)
         throw std::runtime_error("GBA Netplay packet sender is not connected");
     net.send(RETRO_NETPACKET_RELIABLE | RETRO_NETPACKET_FLUSH_HINT,
@@ -775,23 +778,32 @@ void logNetplayStatistics(const char *event) {
     logMessage(RETRO_LOG_INFO, message);
 }
 
+void disconnectActiveDevice() {
+    if (gbaSystem && net.activeDevice == LinkDevice::WirelessAdapter)
+        gbaSystem->disconnectRemoteRfuLink();
+    else if (gbaSystem && net.activeDevice == LinkDevice::LinkCable)
+        gbaSystem->disconnectRemoteMultiplayerLink();
+    net.activeDevice.reset();
+}
+
 void failNetplay(const char *reason) {
     if (net.failed)
         return;
     net.failed = true;
     logMessage(RETRO_LOG_ERROR, reason);
     logNetplayStatistics("failed");
-    if (net.rfuConfigured && gbaSystem)
-        gbaSystem->disconnectRemoteRfuLink();
-    else if (net.linkConfigured && gbaSystem)
-        gbaSystem->setRemoteMultiplayerConnected(false);
+    net.deferredDataBlocks.clear();
+    net.deferredRfuData.clear();
+    net.inFlightDataBlocks.clear();
+    net.inFlightRfuData.clear();
+    disconnectActiveDevice();
 }
 
 void sendStartup() {
     const auto save = gbaSystem->getSaveRamStorage();
     const auto rtc = gbaSystem->getRtcStorage();
     auto packet = makePacket(PacketType::Startup);
-    appendInteger(packet, cartridgeIdentity(), 8);
+    appendInteger(packet, localCartridge().id, 8);
     appendInteger(packet, static_cast<uint64_t>(net.epoch), 8);
     appendInteger(packet, save ? save->size() : 0, 4);
     appendInteger(packet, rtc ? rtc->size() : 0, 1);
@@ -809,50 +821,41 @@ constexpr bool emeraldProbeProgressHost(uint64_t id) {
 constexpr char RUBY_SAPPHIRE_WIRELESS_ERROR[] =
     "Ruby/Sapphire do not support the Wireless Adapter. Use Link Cable.";
 
-constexpr const char *cartridgeCompatibilityError(LinkDevice device,
-                                                  uint64_t local,
-                                                  uint64_t peer) {
-    // Switching devices cannot resolve a language mismatch.
-    const auto a = findProfile(local);
-    const auto b = findProfile(peer);
-    if (a && b && a->language != b->language)
+constexpr const char *pairingError(Pairing result) {
+    switch (result) {
+    case Pairing::Allowed: return nullptr;
+    case Pairing::LanguageMismatch:
         return "Japanese and English cartridges cannot link with each other.";
-    if (device == LinkDevice::WirelessAdapter &&
-        ((a && !a->supports(device)) || (b && !b->supports(device))))
-        return RUBY_SAPPHIRE_WIRELESS_ERROR;
-    // Preserve the protocol shortcut for identical IDs (even unknown ROMs).
-    // Local device admission is checked separately before startup.
-    if (local == peer) return nullptr;
-    if (!a || !b)
+    case Pairing::CableRequired: return RUBY_SAPPHIRE_WIRELESS_ERROR;
+    case Pairing::UnknownPair:
         return "Unsupported cartridge compatibility: GBA Netplay requires "
                "identical ROMs or a supported cartridge pair";
-    return nullptr;
+    }
+    return "Invalid GBA Netplay pairing";
 }
 
-constexpr bool compatibleCartridges(LinkDevice device, uint64_t local, uint64_t peer) {
-    return !cartridgeCompatibilityError(device, local, peer);
+constexpr const char *localAdmissionError(LinkDevice device, const Cartridge &local,
+                                          bool rfuEnabled) {
+    if (device == LinkDevice::LinkCable)
+        return local.profile && local.profile->supports(device) ? nullptr :
+            "Unsupported cartridge compatibility: unsupported Pokemon Link Cable cartridge";
+    if (local.profile && !local.profile->supports(device))
+        return RUBY_SAPPHIRE_WIRELESS_ERROR;
+    return local.profile && rfuEnabled ? nullptr :
+        "Unsupported cartridge compatibility: Wireless Adapter requires a supported Pokemon RFU profile";
 }
 
-// Each peer owns its own RTC. Kanto cartridges have none, unlike Hoenn.
-// RTC presence is an auxiliary identification check only: mismatches are
-// logged, never blocking (see logStorageDiagnostics).
-constexpr std::optional<size_t> expectedRtcSize(uint64_t id) {
-    const auto profile = findProfile(id);
-    if (!profile) return std::nullopt;
-    return profile->rtc == Rtc::Yes ? LOTUSGBA::GbaCartridgeRtc::STORAGE_SIZE : 0;
-}
-
-const char *cartridgeProfileName(uint64_t id) {
-    const auto profile = findProfile(id);
-    return profile ? profile->name : "unknown cartridge";
+constexpr std::optional<size_t> expectedRtcSize(const Cartridge &cart) {
+    if (!cart.profile) return std::nullopt;
+    return cart.profile->rtc == Rtc::Yes ? LOTUSGBA::GbaCartridgeRtc::STORAGE_SIZE : 0;
 }
 
 // RTC and peer save-size differences are diagnostics, not gates: each peer
 // keeps its own save and clock, and a legitimate cross-version pair can
 // differ (Kanto has no RTC, Hoenn does). A known cartridge whose own RTC
 // size is anomalous for its profile is a Warning; everything else is Info.
-void logStorageDiagnostics(uint64_t local, uint64_t peer, size_t localSaveSize,
-                           size_t peerSaveSize, size_t localRtcSize,
+void logStorageDiagnostics(const Cartridge &local, const Cartridge &peer,
+                           size_t localSaveSize, size_t peerSaveSize, size_t localRtcSize,
                            size_t peerRtcSize) {
     const auto isEepromSize = [](size_t size) {
         return size == GbaSystem::EEPROM512_SIZE || size == GbaSystem::EEPROM_SIZE;
@@ -865,13 +868,13 @@ void logStorageDiagnostics(uint64_t local, uint64_t peer, size_t localSaveSize,
                       localSaveSize, peerSaveSize);
         logMessage(RETRO_LOG_INFO, message);
     }
-    const auto warnAnomalousRtc = [](uint64_t id, size_t size, const char *side) {
-        const auto expected = expectedRtcSize(id);
+    const auto warnAnomalousRtc = [](const Cartridge &cart, size_t size, const char *side) {
+        const auto expected = expectedRtcSize(cart);
         if (!expected || size == *expected) return;
         char message[192];
         std::snprintf(message, sizeof(message),
                       "GBA Netplay %s RTC size %zu is anomalous for %s (expected %zu); continuing",
-                      side, size, cartridgeProfileName(id), *expected);
+                      side, size, cart.profile->name, *expected);
         logMessage(RETRO_LOG_WARN, message);
     };
     warnAnomalousRtc(local, localRtcSize, "local");
@@ -885,64 +888,10 @@ void logStorageDiagnostics(uint64_t local, uint64_t peer, size_t localSaveSize,
     }
 }
 
-// Identical IDs must never override missing hardware support.
-static_assert([] {
-    for (const auto& profile : CARTRIDGE_PROFILES) {
-        if (profile.wireless == Wireless::No &&
-            compatibleCartridges(LinkDevice::WirelessAdapter, profile.id, profile.id))
-            return false;
-    }
-    return true;
-}());
-
-static_assert(!compatibleCartridges(LinkDevice::WirelessAdapter, RUBY_US_REV0, LEAFGREEN_US_REV0));
-static_assert(compatibleCartridges(LinkDevice::LinkCable, FIRERED_US_REV0, LEAFGREEN_US_REV0));
-static_assert(compatibleCartridges(LinkDevice::LinkCable, LEAFGREEN_US_REV0, FIRERED_US_REV0));
-static_assert(compatibleCartridges(LinkDevice::WirelessAdapter, FIRERED_US_REV0, LEAFGREEN_US_REV0));
-static_assert(compatibleCartridges(LinkDevice::LinkCable, FIRERED_US_REV0, RUBY_US_REV0));
-static_assert(!compatibleCartridges(LinkDevice::LinkCable, LEAFGREEN_US_REV0, 0));
-static_assert(compatibleCartridges(LinkDevice::LinkCable, FIRERED_US_REV1, LEAFGREEN_US_REV1));
-static_assert(compatibleCartridges(LinkDevice::LinkCable, FIRERED_US_REV1, LEAFGREEN_US_REV0));
-static_assert(compatibleCartridges(LinkDevice::LinkCable, LEAFGREEN_US_REV1, POKEMON_EMERALD_US_ROM_FINGERPRINT));
-static_assert(compatibleCartridges(LinkDevice::LinkCable, RUBY_US_REV0, FIRERED_US_REV1));
-static_assert(compatibleCartridges(LinkDevice::WirelessAdapter, FIRERED_US_REV1, LEAFGREEN_US_REV0));
-
-static_assert(compatibleCartridges(LinkDevice::LinkCable, RUBY_US_REV0, SAPPHIRE_US_REV0));
-static_assert(compatibleCartridges(LinkDevice::LinkCable, SAPPHIRE_US_REV0, RUBY_US_REV0));
-static_assert(!compatibleCartridges(LinkDevice::WirelessAdapter, RUBY_US_REV0, SAPPHIRE_US_REV0));
-static_assert(compatibleCartridges(LinkDevice::LinkCable, RUBY_US_REV0, POKEMON_EMERALD_US_ROM_FINGERPRINT));
-static_assert(compatibleCartridges(LinkDevice::LinkCable, SAPPHIRE_US_REV0, POKEMON_EMERALD_US_ROM_FINGERPRINT));
-static_assert(!compatibleCartridges(LinkDevice::WirelessAdapter, RUBY_US_REV0, POKEMON_EMERALD_US_ROM_FINGERPRINT));
-static_assert(!compatibleCartridges(LinkDevice::LinkCable, RUBY_US_REV0, 0));
-
-static_assert(compatibleCartridges(LinkDevice::LinkCable, RUBY_EN_REV1, SAPPHIRE_US_REV0));
-static_assert(compatibleCartridges(LinkDevice::LinkCable, POKEMON_EMERALD_US_ROM_FINGERPRINT, RUBY_EN_REV1));
-static_assert(!compatibleCartridges(LinkDevice::WirelessAdapter, RUBY_EN_REV1, SAPPHIRE_US_REV0));
-static_assert(compatibleCartridges(LinkDevice::LinkCable, RUBY_EN_REV2, SAPPHIRE_EN_REV1));
-static_assert(compatibleCartridges(LinkDevice::LinkCable, SAPPHIRE_EN_REV2, POKEMON_EMERALD_US_ROM_FINGERPRINT));
-static_assert(!compatibleCartridges(LinkDevice::WirelessAdapter, RUBY_EN_REV2, SAPPHIRE_EN_REV1));
-
-static_assert(compatibleCartridges(LinkDevice::WirelessAdapter, LEAFGREEN_US_REV1, POKEMON_EMERALD_US_ROM_FINGERPRINT));
-
-// Same-language pairs use the same device rules.
-static_assert(compatibleCartridges(LinkDevice::LinkCable, RUBY_JP, SAPPHIRE_JP));
-static_assert(compatibleCartridges(LinkDevice::LinkCable, FIRERED_JP, EMERALD_JP));
-static_assert(!compatibleCartridges(LinkDevice::LinkCable, RUBY_JP, POKEMON_EMERALD_US_ROM_FINGERPRINT));
-static_assert(compatibleCartridges(LinkDevice::WirelessAdapter, FIRERED_JP, LEAFGREEN_JP));
-static_assert(compatibleCartridges(LinkDevice::WirelessAdapter, FIRERED_JP, EMERALD_JP));
-static_assert(!compatibleCartridges(LinkDevice::WirelessAdapter, RUBY_JP, EMERALD_JP));
-static_assert(!compatibleCartridges(LinkDevice::WirelessAdapter, FIRERED_JP, POKEMON_EMERALD_US_ROM_FINGERPRINT));
-static_assert(!compatibleCartridges(LinkDevice::LinkCable, RUBY_JP, 0));
-static_assert(compatibleCartridges(LinkDevice::WirelessAdapter, EMERALD_JP, EMERALD_JP));
-static_assert(compatibleCartridges(LinkDevice::WirelessAdapter, EMERALD_JP, FIRERED_JP));
-static_assert(compatibleCartridges(LinkDevice::WirelessAdapter, EMERALD_JP, LEAFGREEN_JP));
-static_assert(!compatibleCartridges(LinkDevice::WirelessAdapter, EMERALD_JP, POKEMON_EMERALD_US_ROM_FINGERPRINT));
-static_assert(!compatibleCartridges(LinkDevice::WirelessAdapter, RUBY_JP, RUBY_JP));
-static_assert(!compatibleCartridges(LinkDevice::WirelessAdapter, EMERALD_JP, SAPPHIRE_JP));
-static_assert(expectedRtcSize(FIRERED_JP) == std::optional<size_t>{0});
-static_assert(expectedRtcSize(EMERALD_JP) ==
+static_assert(expectedRtcSize(Cartridge{FIRERED_JP}) == std::optional<size_t>{0});
+static_assert(expectedRtcSize(Cartridge{EMERALD_JP}) ==
               std::optional<size_t>{LOTUSGBA::GbaCartridgeRtc::STORAGE_SIZE});
-static_assert(expectedRtcSize(0) == std::nullopt);
+static_assert(expectedRtcSize(Cartridge{0}) == std::nullopt);
 
 static_assert(emeraldProbeProgressHost(POKEMON_EMERALD_US_ROM_FINGERPRINT));
 static_assert(emeraldProbeProgressHost(EMERALD_JP));
@@ -954,8 +903,8 @@ static_assert(!emeraldProbeProgressHost(LEAFGREEN_JP));
 void receiveStartup(const uint8_t *data, size_t size) {
     if (size != 22 || net.receivedStartup)
         throw std::runtime_error("Invalid GBA Netplay startup");
-    const auto local = cartridgeIdentity();
-    const auto peer = readInteger(data, 8);
+    const auto &local = localCartridge();
+    const Cartridge peer{readInteger(data, 8)};
     // Device agreement first: cartridge guidance
     // is misleading when the peers selected different link devices.
     if (data[21] != static_cast<uint8_t>(loadedLinkDevice)) {
@@ -974,14 +923,13 @@ void receiveStartup(const uint8_t *data, size_t size) {
                       deviceName(data[21]));
         throw std::runtime_error(message);
     }
-    if (const char *error = cartridgeCompatibilityError(
-            loadedLinkDevice, local, peer))
+    if (const char *error = pairingError(pairing(loadedLinkDevice, local, peer)))
         throw std::runtime_error(error);
-    if (isUnverifiedCartridge(local) || isUnverifiedCartridge(peer)) {
+    if (local.unverified() || peer.unverified()) {
         char message[224];
         std::snprintf(message, sizeof(message),
                       "GBA Netplay unverified Japanese pairing: %s <-> %s via %s; not a Verified combination, save risk is the player's",
-                      cartridgeProfileName(local), cartridgeProfileName(peer),
+                      local.profile->name, peer.profile->name,
                       loadedLinkDevice == LinkDevice::LinkCable
                           ? "Link Cable" : "Wireless Adapter");
         logMessage(RETRO_LOG_WARN, message);
@@ -1057,7 +1005,7 @@ void receiveStartup(const uint8_t *data, size_t size) {
 [[maybe_unused]] bool sendRemoteDataBlock(
     uint32_t sequence, const GbaSystem::MultiplayerDataWords &words,
     uint16_t checksum) {
-    if (net.inFlightDataBlocks.size() >= DATA_BLOCK_WINDOW)
+    if (net.failed || net.inFlightDataBlocks.size() >= DATA_BLOCK_WINDOW)
         return false;
     if (sequence <= 16 || sequence % 256 == 0) {
         char message[128];
@@ -1083,7 +1031,7 @@ void sendDataBlockAccepted(uint32_t sequence) {
 }
 
 void receiveDataBlockAccepted(const uint8_t *data, size_t size) {
-    if (size != 4 || !net.linkConfigured)
+    if (size != 4)
         throw std::runtime_error("Invalid GBA Netplay data-block admission ACK");
     const uint32_t sequence = static_cast<uint32_t>(readInteger(data, 4));
     if (sequence < net.expectedDataBlockAccepted)
@@ -1134,7 +1082,7 @@ bool sendRfuData(uint32_t sequence, uint8_t payloadBytes,
         frameWords.size() + 1 >
             LOTUSGBA::GbaRfuRequestDecoder::MAX_PAYLOAD_WORDS)
         throw std::runtime_error("GBA RFU message exceeds adapter capacity");
-    if (net.inFlightRfuData.size() >= RFU_DATA_WINDOW)
+    if (net.failed || net.inFlightRfuData.size() >= RFU_DATA_WINDOW)
         return false;
     auto packet = makePacket(PacketType::RfuData);
     appendInteger(packet, sequence, 4);
@@ -1160,7 +1108,7 @@ void sendRfuDisconnect();
 void sendRfuDataAccepted(uint32_t sequence);
 
 void drainDeferredRfuData() {
-    if (!gbaSystem || !net.rfuConfigured)
+    if (!gbaSystem || net.activeDevice != LinkDevice::WirelessAdapter)
         return;
     while (!net.deferredRfuData.empty()) {
         auto &pending = net.deferredRfuData.front();
@@ -1200,7 +1148,7 @@ void sendRfuDisconnect() {
 }
 
 void receiveRfuDataAccepted(const uint8_t *data, size_t size) {
-    if (size != 4 || !net.rfuConfigured)
+    if (size != 4)
         throw std::runtime_error("Invalid GBA RFU data-accepted message");
     const uint32_t sequence = static_cast<uint32_t>(readInteger(data, 4));
     if (sequence < net.expectedRfuDataAccepted)
@@ -1218,23 +1166,27 @@ bool hasPokemonRfuProfile() {
     return gbaSystem && gbaSystem->hasPokemonRfuProfile();
 }
 
+void applyPeerFrame() {
+    if (net.peerFrame && !gbaSystem->receiveRemoteMultiplayerFrame(*net.peerFrame))
+        throw std::runtime_error("Invalid GBA Netplay frame watermark");
+}
+
+void applyPeerReady() {
+    if (net.peerReadyKnown)
+        gbaSystem->setRemoteMultiplayerReady(net.peerReady, net.peerReadyFrame);
+    applyPeerFrame();
+}
+
 void startRemoteEmulation() {
     const bool cable = loadedLinkDevice == LinkDevice::LinkCable;
-    const auto id = cartridgeIdentity();
-    const auto profile = findProfile(id);
-    const bool supported = profile && profile->supports(loadedLinkDevice);
-    if (!supported || (!cable && !hasPokemonRfuProfile())) {
-        if (cable)
-            failNetplay("Unsupported cartridge compatibility: "
-                        "unsupported Pokemon Link Cable cartridge");
-        else if (profile && !supported)
-            failNetplay(RUBY_SAPPHIRE_WIRELESS_ERROR);
-        else
-            failNetplay("Unsupported cartridge compatibility: "
-                        "Wireless Adapter requires a supported Pokemon RFU profile");
+    const auto &cart = localCartridge();
+    if (const char *error = localAdmissionError(loadedLinkDevice, cart, hasPokemonRfuProfile())) {
+        failNetplay(error);
         return;
     }
-    const bool unverified = isUnverifiedCartridge(id);
+    const auto id = cart.id;
+    const auto &profile = cart.profile;
+    const bool unverified = cart.unverified();
     const bool kanto = profile->family == Family::Kanto;
     if (unverified) {
         char message[224];
@@ -1302,7 +1254,10 @@ void startRemoteEmulation() {
                     logMessage(RETRO_LOG_ERROR, message);
                 });
         }
-        net.linkConfigured = true;
+        // One poll can deliver Startup, Ready and progress before this system exists.
+        // Preserve the Ready edge's frame separately from the latest watermark.
+        applyPeerReady();
+        net.activeDevice = LinkDevice::LinkCable;
         net.guestFrameMeasurementStart = std::chrono::steady_clock::now();
         net.guestFrameMeasurementStarted = true;
         char message[128];
@@ -1326,8 +1281,7 @@ void startRemoteEmulation() {
     }, detailedTrace && std::string(detailedTrace) == "1");
     net.guestFrameMeasurementStart = std::chrono::steady_clock::now();
     net.guestFrameMeasurementStarted = true;
-    net.linkConfigured = true;
-    net.rfuConfigured = true;
+    net.activeDevice = LinkDevice::WirelessAdapter;
     logMessage(RETRO_LOG_INFO, loadedBios.empty()
         ? "GBA Netplay startup uses HLE BIOS"
         : "GBA Netplay startup uses the loaded external BIOS");
@@ -1348,28 +1302,24 @@ void receiveReady(const uint8_t *data, size_t size) {
     net.peerReadyKnown = true;
     net.peerReady = ready;
     net.peerReadyFrame = peerFrame;
-    net.peerFrame = std::max(net.peerFrame, peerFrame);
-    if (net.linkConfigured)
-        gbaSystem->setRemoteMultiplayerReady(net.peerReady, peerFrame);
-    if (net.linkConfigured &&
-        !gbaSystem->receiveRemoteMultiplayerFrame(net.peerFrame))
-        throw std::runtime_error("Invalid GBA Netplay readiness watermark");
+    net.peerFrame = std::max(net.peerFrame.value_or(0), peerFrame);
+    if (net.activeDevice)
+        applyPeerReady();
 }
 
 void receiveFrameProgress(const uint8_t *data, size_t size) {
     if (size != 8)
         throw std::runtime_error("Invalid GBA Netplay frame watermark");
     const uint64_t frame = readInteger(data, 8);
-    if (frame < net.peerFrame)
+    if (net.peerFrame && frame < *net.peerFrame)
         throw std::runtime_error("GBA Netplay frame watermark moved backwards");
     net.peerFrame = frame;
-    if (net.linkConfigured &&
-        !gbaSystem->receiveRemoteMultiplayerFrame(frame))
-        throw std::runtime_error("GBA rejected remote frame watermark");
+    if (net.activeDevice)
+        applyPeerFrame();
 }
 
 void receiveTransferStart(const uint8_t *data, size_t size) {
-    if (size != 15 || net.host() || !net.linkConfigured)
+    if (size != 15 || net.host())
         throw std::runtime_error("Unexpected GBA Netplay transfer start");
     const uint32_t sequence = static_cast<uint32_t>(readInteger(data, 4));
     const uint16_t parentWord = static_cast<uint16_t>(readInteger(data + 4, 2));
@@ -1389,7 +1339,7 @@ void receiveTransferStart(const uint8_t *data, size_t size) {
 }
 
 void receiveTransferWord(const uint8_t *data, size_t size) {
-    if (size != 6 || !net.host() || !net.linkConfigured)
+    if (size != 6 || !net.host())
         throw std::runtime_error("Unexpected GBA Netplay transfer word");
     const uint32_t sequence = static_cast<uint32_t>(readInteger(data, 4));
     const uint16_t childWord = static_cast<uint16_t>(readInteger(data + 4, 2));
@@ -1408,7 +1358,7 @@ void receiveTransferWord(const uint8_t *data, size_t size) {
 
 void receiveDataBlock(const uint8_t *data, size_t size) {
     constexpr size_t EXPECTED_SIZE = 4 + 8 * 2 + 2;
-    if (size != EXPECTED_SIZE || !net.linkConfigured)
+    if (size != EXPECTED_SIZE)
         throw std::runtime_error("Invalid GBA Netplay Emerald data block");
     const uint32_t sequence = static_cast<uint32_t>(readInteger(data, 4));
     GbaSystem::MultiplayerDataWords words{};
@@ -1478,8 +1428,6 @@ void receiveDataBlock(const uint8_t *data, size_t size) {
 }
 
 void drainDeferredDataBlocks() {
-    if (!gbaSystem || !net.linkConfigured)
-        return;
     while (!net.deferredDataBlocks.empty()) {
         const auto &pending = net.deferredDataBlocks.front();
         const auto result = gbaSystem->receiveRemoteMultiplayerDataBlockDetailed(
@@ -1496,8 +1444,7 @@ void drainDeferredDataBlocks() {
 
 void receiveRfuAdvertisement(const uint8_t *data, size_t size) {
     constexpr size_t EXPECTED_SIZE = 4 + 2 + 6 * 4;
-    if (size != EXPECTED_SIZE || !net.linkConfigured ||
-        !hasPokemonRfuProfile())
+    if (size != EXPECTED_SIZE)
         throw std::runtime_error("Invalid GBA RFU advertisement");
     const uint32_t sequence = static_cast<uint32_t>(readInteger(data, 4));
     const uint16_t id = static_cast<uint16_t>(readInteger(data + 4, 2));
@@ -1512,7 +1459,7 @@ void receiveRfuAdvertisement(const uint8_t *data, size_t size) {
 }
 
 void receiveRfuConnectionRequest(const uint8_t *data, size_t size) {
-    if (size != 8 || !net.linkConfigured || !hasPokemonRfuProfile())
+    if (size != 8)
         throw std::runtime_error("Invalid GBA RFU connection request");
     const uint32_t sequence = static_cast<uint32_t>(readInteger(data, 4));
     const uint16_t sourceId = static_cast<uint16_t>(readInteger(data + 4, 2));
@@ -1526,8 +1473,7 @@ void receiveRfuConnectionRequest(const uint8_t *data, size_t size) {
 }
 
 void receiveRfuConnectionResult(const uint8_t *data, size_t size) {
-    if (size != 8 || data[7] > 1 || data[6] > 3 || !net.linkConfigured ||
-        !hasPokemonRfuProfile())
+    if (size != 8 || data[7] > 1 || data[6] > 3)
         throw std::runtime_error("Invalid GBA RFU connection result");
     const uint32_t sequence = static_cast<uint32_t>(readInteger(data, 4));
     const uint16_t targetId = static_cast<uint16_t>(readInteger(data + 4, 2));
@@ -1539,7 +1485,7 @@ void receiveRfuConnectionResult(const uint8_t *data, size_t size) {
 }
 
 void receiveRfuData(const uint8_t *data, size_t size) {
-    if (size < 6 || !net.linkConfigured || !hasPokemonRfuProfile())
+    if (size < 6)
         throw std::runtime_error("Invalid GBA RFU data message");
     const uint32_t sequence = static_cast<uint32_t>(readInteger(data, 4));
     const uint8_t payloadBytes = data[4];
@@ -1622,7 +1568,7 @@ void receiveRfuData(const uint8_t *data, size_t size) {
 }
 
 void receiveRfuDisconnect(const uint8_t *, size_t size) {
-    if (size != 0 || !net.rfuConfigured || !gbaSystem)
+    if (size != 0)
         throw std::runtime_error("Invalid GBA RFU disconnect message");
     clearRfuSendWindow();
     gbaSystem->queueRemoteRfuDisconnect(net.deferredRfuData.size());
@@ -1654,15 +1600,35 @@ void netpacketStart(uint16_t clientId, retro_netpacket_send_t send,
 
 void clearPeerSession(const char *event) {
     logNetplayStatistics(event);
-    if (net.rfuConfigured && gbaSystem)
-        gbaSystem->disconnectRemoteRfuLink();
-    else if (net.linkConfigured && gbaSystem)
-        gbaSystem->disconnectRemoteMultiplayerLink();
+    disconnectActiveDevice();
     net = {};
 }
 
 void netpacketStop() {
     clearPeerSession("stopped");
+}
+
+// Startup is shared. Only Cable state snapshots can precede device creation.
+std::optional<LinkDevice> packetDevice(PacketType type) {
+    switch (type) {
+    case PacketType::Startup:
+        return std::nullopt;
+    case PacketType::Ready:
+    case PacketType::FrameProgress:
+    case PacketType::TransferStart:
+    case PacketType::TransferWord:
+    case PacketType::DataBlock:
+    case PacketType::DataBlockAccepted:
+        return LinkDevice::LinkCable;
+    case PacketType::RfuAdvertisement:
+    case PacketType::RfuConnectionRequest:
+    case PacketType::RfuConnectionResult:
+    case PacketType::RfuData:
+    case PacketType::RfuDataAccepted:
+    case PacketType::RfuDisconnect:
+        return LinkDevice::WirelessAdapter;
+    }
+    throw std::runtime_error("Unknown GBA Netplay packet");
 }
 
 void netpacketReceive(const void *data, size_t size, uint16_t clientId) try {
@@ -1675,12 +1641,16 @@ void netpacketReceive(const void *data, size_t size, uint16_t clientId) try {
                                          std::end(PACKET_MAGIC), bytes))
         throw std::runtime_error("Invalid GBA Netplay packet");
     const auto packetType = static_cast<PacketType>(bytes[4]);
-    if (packetType == PacketType::RfuAdvertisement ||
-        packetType == PacketType::RfuConnectionRequest ||
-        packetType == PacketType::RfuConnectionResult ||
-        packetType == PacketType::RfuData ||
-        packetType == PacketType::RfuDataAccepted ||
-        packetType == PacketType::RfuDisconnect) {
+    const auto device = packetDevice(packetType);
+    if (device) {
+        if (*device != loadedLinkDevice)
+            throw std::runtime_error("GBA Netplay packet for wrong link device");
+        const bool snapshot = packetType == PacketType::Ready ||
+                              packetType == PacketType::FrameProgress;
+        if (!net.activeDevice && !(net.receivedStartup && snapshot))
+            throw std::runtime_error("GBA Netplay packet before device configuration");
+    }
+    if (device == LinkDevice::WirelessAdapter) {
         const uint64_t count = net.rfuMessagesReceived + 1;
         if (count <= 32 || count % 256 == 0) {
             char message[128];
@@ -1738,8 +1708,12 @@ void netpacketReceive(const void *data, size_t size, uint16_t clientId) try {
 void pollActiveLink() try {
     if (net.send && net.pollReceive && net.connected && !net.failed)
         net.pollReceive();
-    drainDeferredRfuData();
-    drainDeferredDataBlocks();
+    // pollReceive may have failed or stopped this session synchronously.
+    if (net.failed || !net.connected || !gbaSystem) return;
+    if (net.activeDevice == LinkDevice::WirelessAdapter)
+        drainDeferredRfuData();
+    else if (net.activeDevice)
+        drainDeferredDataBlocks();
 } catch (...) {
     failNetplay("Could not poll GBA Netplay");
 }
@@ -1751,7 +1725,7 @@ void netpacketPoll() try {
     if (net.send && net.connected && !net.failed) {
         if (!net.sentStartup && (net.host() || net.receivedStartup))
             sendStartup();
-        if (net.sentStartup && net.receivedStartup && !net.linkConfigured)
+        if (net.sentStartup && net.receivedStartup && !net.activeDevice)
             startRemoteEmulation();
     }
 } catch (...) {
@@ -1793,6 +1767,13 @@ const retro_netpacket_callback NETPACKET_CALLBACKS = {
     netpacketConnected, netpacketDisconnected, NETPACKET_PROTOCOL_VERSION};
 
 } // namespace
+
+#ifdef LOTUSGBA_NETPLAY_TEST
+namespace NetplayTest {
+LOTUSGBA::GbaSystem &system() { return *gbaSystem; }
+size_t pending() { return net.deferredRfuData.size() + net.deferredDataBlocks.size(); }
+}
+#endif
 
 extern "C" {
 
@@ -1898,7 +1879,7 @@ void retro_run(void) {
         netpacketPoll();
         if (inputPollCallback)
             inputPollCallback();
-        if (net.send && net.connected && !net.linkConfigured && !net.failed) {
+        if (net.send && net.connected && !net.activeDevice && !net.failed) {
             submitVideo();
             return;
         }

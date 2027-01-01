@@ -34,6 +34,7 @@ enum class Language { English, Japanese };
 enum class Family { Hoenn, Kanto };
 enum class Wireless { No, Yes };
 enum class Rtc { No, Yes };
+enum class Validation { Unverified, Verified };
 
 struct CartridgeProfile {
     uint64_t id;
@@ -42,6 +43,7 @@ struct CartridgeProfile {
     Family family;
     Wireless wireless;
     Rtc rtc;
+    Validation validation;
 
     constexpr bool supports(LinkDevice device) const {
         return device == LinkDevice::LinkCable ||
@@ -51,37 +53,37 @@ struct CartridgeProfile {
 
 inline constexpr CartridgeProfile CARTRIDGE_PROFILES[] = {
     {RUBY_US_REV0, "English Ruby/Sapphire",
-     Language::English, Family::Hoenn, Wireless::No, Rtc::Yes},
+     Language::English, Family::Hoenn, Wireless::No, Rtc::Yes, Validation::Verified},
     {RUBY_EN_REV1, "English Ruby/Sapphire",
-     Language::English, Family::Hoenn, Wireless::No, Rtc::Yes},
+     Language::English, Family::Hoenn, Wireless::No, Rtc::Yes, Validation::Verified},
     {RUBY_EN_REV2, "English Ruby/Sapphire",
-     Language::English, Family::Hoenn, Wireless::No, Rtc::Yes},
+     Language::English, Family::Hoenn, Wireless::No, Rtc::Yes, Validation::Verified},
     {SAPPHIRE_US_REV0, "English Ruby/Sapphire",
-     Language::English, Family::Hoenn, Wireless::No, Rtc::Yes},
+     Language::English, Family::Hoenn, Wireless::No, Rtc::Yes, Validation::Verified},
     {SAPPHIRE_EN_REV1, "English Ruby/Sapphire",
-     Language::English, Family::Hoenn, Wireless::No, Rtc::Yes},
+     Language::English, Family::Hoenn, Wireless::No, Rtc::Yes, Validation::Verified},
     {SAPPHIRE_EN_REV2, "English Ruby/Sapphire",
-     Language::English, Family::Hoenn, Wireless::No, Rtc::Yes},
+     Language::English, Family::Hoenn, Wireless::No, Rtc::Yes, Validation::Verified},
     {POKEMON_EMERALD_US_ROM_FINGERPRINT, "English Emerald",
-     Language::English, Family::Hoenn, Wireless::Yes, Rtc::Yes},
+     Language::English, Family::Hoenn, Wireless::Yes, Rtc::Yes, Validation::Verified},
     {FIRERED_US_REV0, "English FireRed/LeafGreen",
-     Language::English, Family::Kanto, Wireless::Yes, Rtc::No},
+     Language::English, Family::Kanto, Wireless::Yes, Rtc::No, Validation::Verified},
     {LEAFGREEN_US_REV0, "English FireRed/LeafGreen",
-     Language::English, Family::Kanto, Wireless::Yes, Rtc::No},
+     Language::English, Family::Kanto, Wireless::Yes, Rtc::No, Validation::Verified},
     {FIRERED_US_REV1, "English FireRed/LeafGreen",
-     Language::English, Family::Kanto, Wireless::Yes, Rtc::No},
+     Language::English, Family::Kanto, Wireless::Yes, Rtc::No, Validation::Verified},
     {LEAFGREEN_US_REV1, "English FireRed/LeafGreen",
-     Language::English, Family::Kanto, Wireless::Yes, Rtc::No},
+     Language::English, Family::Kanto, Wireless::Yes, Rtc::No, Validation::Verified},
     {RUBY_JP, "Japanese Ruby (AXVJ)",
-     Language::Japanese, Family::Hoenn, Wireless::No, Rtc::Yes},
+     Language::Japanese, Family::Hoenn, Wireless::No, Rtc::Yes, Validation::Unverified},
     {SAPPHIRE_JP, "Japanese Sapphire (AXPJ)",
-     Language::Japanese, Family::Hoenn, Wireless::No, Rtc::Yes},
+     Language::Japanese, Family::Hoenn, Wireless::No, Rtc::Yes, Validation::Unverified},
     {EMERALD_JP, "Japanese Emerald (BPEJ)",
-     Language::Japanese, Family::Hoenn, Wireless::Yes, Rtc::Yes},
+     Language::Japanese, Family::Hoenn, Wireless::Yes, Rtc::Yes, Validation::Unverified},
     {FIRERED_JP, "Japanese FireRed (BPRJ)",
-     Language::Japanese, Family::Kanto, Wireless::Yes, Rtc::No},
+     Language::Japanese, Family::Kanto, Wireless::Yes, Rtc::No, Validation::Unverified},
     {LEAFGREEN_JP, "Japanese LeafGreen (BPGJ)",
-     Language::Japanese, Family::Kanto, Wireless::Yes, Rtc::No},
+     Language::Japanese, Family::Kanto, Wireless::Yes, Rtc::No, Validation::Unverified},
 };
 
 constexpr std::optional<CartridgeProfile> findProfile(uint64_t id) {
@@ -90,10 +92,31 @@ constexpr std::optional<CartridgeProfile> findProfile(uint64_t id) {
     return std::nullopt;
 }
 
-// Validation status is independent of language and hardware support.
-constexpr bool isUnverifiedCartridge(uint64_t id) {
-    return id == RUBY_JP || id == SAPPHIRE_JP || id == EMERALD_JP ||
-        id == FIRERED_JP || id == LEAFGREEN_JP;
+// Keep the wire identity even when no local profile recognizes it.
+struct Cartridge {
+    uint64_t id;
+    std::optional<CartridgeProfile> profile;
+
+    constexpr explicit Cartridge(uint64_t identity) : id(identity), profile(findProfile(id)) {}
+
+    constexpr bool unverified() const {
+        return profile && profile->validation == Validation::Unverified;
+    }
+};
+
+enum class Pairing { Allowed, LanguageMismatch, CableRequired, UnknownPair };
+
+constexpr Pairing pairing(LinkDevice device, const Cartridge &local, const Cartridge &peer) {
+    const auto &a = local.profile;
+    const auto &b = peer.profile;
+    if (a && b && a->language != b->language)
+        return Pairing::LanguageMismatch;
+    if ((a && !a->supports(device)) || (b && !b->supports(device)))
+        return Pairing::CableRequired;
+    // Identical unknown IDs pass the wire check only. Local admission needs a profile.
+    if (local.id != peer.id && (!a || !b))
+        return Pairing::UnknownPair;
+    return Pairing::Allowed;
 }
 
 static_assert([] {

@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="1000" viewBox="0 0 1120 1000" role="img" aria-labelledby="title">
+<title id="title">LotusGBA 雙端連線狀態與責任分工</title>
+<defs><marker id="end" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0 L7 3.5 L0 7Z" fill="#5c7088"/></marker></defs>
+<rect width="1120" height="1000" fill="#f5f8fb"/>
+<g font-family="PingFang TC, Noto Sans TC, sans-serif" fill="#17334b">
+<text x="48" y="47" text-anchor="start" font-size="25" fill="#12324a" font-weight="600">01    連線狀態</text>
+<text x="1070" y="46" text-anchor="end" font-size="16" fill="#476480" font-weight="600">LotusGBA · Netpacket</text>
+<rect x="48.0" y="93" width="200" height="72" rx="12" fill="#ffffff" stroke="#c4d3df" stroke-width="1.5"/>
+<text x="148" y="125" text-anchor="middle" font-size="19" fill="#19374e" font-weight="600">主機等待加入</text>
+<text x="148" y="150" text-anchor="middle" font-size="15" fill="#40576a" font-weight="400">保留傳輸回呼</text>
+<rect x="48.0" y="219" width="200" height="72" rx="12" fill="#ffffff" stroke="#c4d3df" stroke-width="1.5"/>
+<text x="148" y="251" text-anchor="middle" font-size="19" fill="#19374e" font-weight="600">客端啟動</text>
+<text x="148" y="276" text-anchor="middle" font-size="15" fill="#40576a" font-weight="400">等待主機 Startup</text>
+<rect x="315.0" y="93" width="230" height="72" rx="12" fill="#e4f1ff" stroke="#88b3df" stroke-width="1.5"/>
+<text x="430" y="125" text-anchor="middle" font-size="19" fill="#19374e" font-weight="600">協商 Startup</text>
+<text x="430" y="150" text-anchor="middle" font-size="15" fill="#40576a" font-weight="400">驗收裝置、身分與時鐘</text>
+<rect x="590.0" y="93" width="340" height="72" rx="12" fill="#e4f1ff" stroke="#88b3df" stroke-width="1.5"/>
+<text x="760" y="125" text-anchor="middle" font-size="19" fill="#19374e" font-weight="600">等待設定裝置</text>
+<text x="760" y="150" text-anchor="middle" font-size="15" fill="#40576a" font-weight="400">Cable 暫存 Ready 與幀進度</text>
+<path d="M248 129 H315" fill="none" stroke="#5c7088" stroke-width="2" stroke-linejoin="round" marker-end="url(#end)"/>
+<text x="282" y="113" text-anchor="middle" font-size="15" fill="#19374e" font-weight="400">連入</text>
+<path d="M248 255 H280 V152 H315" fill="none" stroke="#5c7088" stroke-width="2" stroke-linejoin="round" marker-end="url(#end)"/>
+<path d="M545 129 H590" fill="none" stroke="#5c7088" stroke-width="2" stroke-linejoin="round" marker-end="url(#end)"/>
+<rect x="485.0" y="236" width="254" height="72" rx="12" fill="#dcf5ed" stroke="#68bcaa" stroke-width="1.5"/>
+<text x="612" y="268" text-anchor="middle" font-size="19" fill="#19374e" font-weight="600">Cable 已啟用</text>
+<text x="612" y="293" text-anchor="middle" font-size="15" fill="#40576a" font-weight="400">套用就緒狀態與幀進度</text>
+<rect x="785.0" y="236" width="254" height="72" rx="12" fill="#dcf5ed" stroke="#68bcaa" stroke-width="1.5"/>
+<text x="912" y="268" text-anchor="middle" font-size="19" fill="#19374e" font-weight="600">RFU 已啟用</text>
+<text x="912" y="293" text-anchor="middle" font-size="15" fill="#40576a" font-weight="400">等待遊戲建立無線連線</text>
+<path d="M760 165 V191 H612 V236" fill="none" stroke="#5c7088" stroke-width="2" stroke-linejoin="round" marker-end="url(#end)"/>
+<path d="M760 165 V191 H912 V236" fill="none" stroke="#5c7088" stroke-width="2" stroke-linejoin="round" marker-end="url(#end)"/>
+<text x="762" y="219" text-anchor="middle" font-size="15" fill="#19374e" font-weight="400">協商完成</text>
+<rect x="491.0" y="363" width="538" height="72" rx="12" fill="#fff0ea" stroke="#e1aa93" stroke-width="1.5"/>
+<text x="760" y="395" text-anchor="middle" font-size="19" fill="#19374e" font-weight="600">本次連線失敗</text>
+<text x="760" y="420" text-anchor="middle" font-size="15" fill="#40576a" font-weight="400">斷開裝置、清空佇列、停止送包</text>
+<path d="M430 165 V399 H491" fill="none" stroke="#5c7088" stroke-width="2" stroke-linejoin="round" marker-end="url(#end)"/>
+<text x="417" y="335" text-anchor="end" font-size="15" fill="#19374e" font-weight="400">協商失敗</text>
+<path d="M612 308 V363" fill="none" stroke="#5c7088" stroke-width="2" stroke-linejoin="round" marker-end="url(#end)"/>
+<path d="M912 308 V363" fill="none" stroke="#5c7088" stroke-width="2" stroke-linejoin="round" marker-end="url(#end)"/>
+<text x="762" y="342" text-anchor="middle" font-size="15" fill="#19374e" font-weight="400">協定錯誤或客端失去主機</text>
+
+<!-- The host can return to waiting without entering the failure state. -->
+<g fill="none" stroke="#22796b" stroke-width="2" stroke-dasharray="6 4">
+  <path d="M485 272 H462 V69 M1039 272 H1062 V69 H148 V93" marker-end="url(#end)"/>
+  <path d="M430 93 V69 M760 93 V69 M550 435 V468 H28 V129 H48" marker-end="url(#end)"/>
+</g>
+<text x="292" y="457" text-anchor="middle" font-size="16" fill="#19374e" font-weight="400">虛線表示主機收到對端離線後重新等待加入</text>
+<text x="560" y="510" text-anchor="middle" font-size="17" fill="#19374e" font-weight="400">任意階段執行 stop 都會結束連線。同一位玩家重新加入也要重新協商。</text>
+<path d="M48 540 H1072" stroke="#c4d3df"/>
+<text x="48" y="585" text-anchor="start" font-size="25" fill="#12324a" font-weight="600">02    資料交付與責任分工</text>
+<rect x="48.0" y="632" width="264" height="72" rx="12" fill="#ffffff" stroke="#c4d3df" stroke-width="1.5"/>
+<text x="180" y="664" text-anchor="middle" font-size="19" fill="#19374e" font-weight="600">前端 Netpacket</text>
+<text x="180" y="689" text-anchor="middle" font-size="15" fill="#40576a" font-weight="400">可靠、有序傳輸</text>
+<rect x="392.0" y="632" width="336" height="72" rx="12" fill="#e4f1ff" stroke="#88b3df" stroke-width="1.5"/>
+<text x="560" y="664" text-anchor="middle" font-size="19" fill="#19374e" font-weight="600">libretro 連線管理</text>
+<text x="560" y="689" text-anchor="middle" font-size="15" fill="#40576a" font-weight="400">檢查階段、裝置與角色</text>
+<rect x="808.0" y="632" width="264" height="72" rx="12" fill="#ffffff" stroke="#c4d3df" stroke-width="1.5"/>
+<text x="940" y="664" text-anchor="middle" font-size="19" fill="#19374e" font-weight="600">卡匣 Profile</text>
+<text x="940" y="689" text-anchor="middle" font-size="15" fill="#40576a" font-weight="400">能力、語言與配對</text>
+<path d="M312 668 H392" fill="none" stroke="#5c7088" stroke-width="2" stroke-linejoin="round" marker-end="url(#end)"/>
+<path d="M808 668 H728" fill="none" stroke="#5c7088" stroke-width="2" stroke-linejoin="round" marker-end="url(#end)"/>
+<rect x="61.0" y="760" width="484" height="72" rx="12" fill="#dcf5ed" stroke="#68bcaa" stroke-width="1.5"/>
+<text x="303" y="792" text-anchor="middle" font-size="19" fill="#19374e" font-weight="600">Cable  ·  多人 SIO</text>
+<text x="303" y="817" text-anchor="middle" font-size="15" fill="#40576a" font-weight="400">原始字握手 → 八字資料組 → 暫存器與中斷</text>
+<rect x="575.0" y="760" width="484" height="72" rx="12" fill="#dcf5ed" stroke="#68bcaa" stroke-width="1.5"/>
+<text x="817" y="792" text-anchor="middle" font-size="19" fill="#19374e" font-weight="600">RFU  ·  無線轉接器</text>
+<text x="817" y="817" text-anchor="middle" font-size="15" fill="#40576a" font-weight="400">廣播與連接 → 雙向資料流 → 無線事件</text>
+<path d="M560 704 V730 H303 V760" fill="none" stroke="#5c7088" stroke-width="2" stroke-linejoin="round" marker-end="url(#end)"/>
+<path d="M560 730 H817 V760" fill="none" stroke="#5c7088" stroke-width="2" stroke-linejoin="round" marker-end="url(#end)"/>
+<rect x="235.0" y="877" width="650" height="72" rx="12" fill="#ffffff" stroke="#c4d3df" stroke-width="1.5"/>
+<text x="560" y="909" text-anchor="middle" font-size="19" fill="#19374e" font-weight="600">遊戲控制交換</text>
+<text x="560" y="934" text-anchor="middle" font-size="15" fill="#40576a" font-weight="400">雙端確認、實際交換、存檔與退出</text>
+<path d="M303 832 V877" fill="none" stroke="#5c7088" stroke-width="2" stroke-linejoin="round" marker-end="url(#end)"/>
+<path d="M817 832 V877" fill="none" stroke="#5c7088" stroke-width="2" stroke-linejoin="round" marker-end="url(#end)"/>
+<text x="560" y="978" text-anchor="middle" font-size="17" fill="#19374e" font-weight="400">兩條路徑各自歸還發送額度。收到 ACK 無法證明遊戲已讀取資料或完成存檔。</text>
+</g></svg>

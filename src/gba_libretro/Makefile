@@ -139,7 +139,7 @@ $(build_dir)/gba_libretro_core_test: gba_libretro_core_test.cpp gba_test_header.
 		../gba/include/gba_cartridge_rtc.hpp \
 		../gba/include/gba_audio.hpp ../lib/include/dmg_apu.hpp \
 		../libretro/include/libretro.h | $(build_dir_stamp)
-	$(CXX) $(CPPFLAGS) -o $@ gba_libretro_core_test.cpp \
+	$(CXX) $(CPPFLAGS) -DLOTUSGBA_NETPLAY_TEST -o $@ gba_libretro_core_test.cpp \
 		libretro_gba_core.cpp $(gba_objects)
 
 $(build_dir)/gba_video_test: gba_video_test.cpp $(gba_objects) \
