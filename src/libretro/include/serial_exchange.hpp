@@ -67,8 +67,9 @@ public:
         return Admission::Accepted;
     }
 
-    // The adapter checks phase and integrity. A segment may arrive before
-    // the negotiating byte commits, or while waiting for the first clock.
+    // The adapter checks phase and integrity. Reliable transport preserves
+    // send order. The block must arrive before its successor request, though
+    // it may arrive before the negotiating byte commits or the first clock.
     Admission receiveBlock(uint32_t start, const std::vector<uint8_t> &payload) {
         if (!start || payload.empty() || payload.size() > kMaxBlockBytes ||
             payload.size() > UINT32_MAX - start)

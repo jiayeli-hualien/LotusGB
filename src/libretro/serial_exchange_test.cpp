@@ -50,13 +50,15 @@ void blockBoundary(bool early) {
     CHECK(e.receiveBlock(2, data) == Result::Invalid);
     CHECK(e.receive(1, request) == Result::Accepted);
     CHECK(e.receive(2, request) == Result::Invalid);
+    constexpr uint32_t next = 2 + kMaxBlockBytes;
+    CHECK(e.receive(next, request) == Result::Invalid); // Block must arrive first.
     if (!early)
         CHECK(e.commit(1));
+    CHECK(e.receive(next, request) == Result::Invalid);
     CHECK(e.receiveBlock(3, data) == Result::Invalid);
     CHECK(e.receiveBlock(2, {1}) == Result::Invalid);
     CHECK(e.receiveBlock(2, data) == Result::Accepted);
     CHECK(e.receiveBlock(2, data) == Result::Ignored);
-    constexpr uint32_t next = 2 + kMaxBlockBytes;
     CHECK(e.receive(next, request) == Result::Accepted);
     CHECK(e.receive(next + 1, request) == Result::Invalid);
     if (early) {
