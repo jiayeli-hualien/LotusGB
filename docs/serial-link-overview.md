@@ -152,22 +152,41 @@ retroarch --config /path/to/client.cfg -L /path/to/lotusgb_libretro.so \
 ```
 
 Replace `127.0.0.1` with the host's address for LAN play and use the same
-Netplay port. Both peers require `LotusGB-serial-stream-v6`; this is distinct
-from the LotusGBA RFU protocol. Protocol v6 negotiates each party prefetch
+Netplay port. Both peers require `LotusGB-serial-stream-v7`; this is distinct
+from the LotusGBA RFU protocol. Protocol v7 negotiates each party prefetch
 block using the paired byte packets described in `gb-party-block-acceleration.md`. Each process reads its own local controller
 and retains its own save. Session logs and game-derived artifacts remain
 private.
 
-Protocol v6 can withdraw a native CGB fast-clock probe before the
-first paired byte. A game that issues such a probe (observed
-at boot in the Japanese Crystal cartridge) completes that transfer
-with idle-line bits (`0xFF`) after a frame-based timeout, matching an
-idle peer on real hardware, and tells the peer to drop the queued
-probe request. A stall after pairing has begun is not completed this
-way; it keeps waiting and a late peer byte can still resume it.
+Japanese Crystal revision 0 initializes the Mobile Adapter before ordinary
+cable use. LotusGB models an unplugged adapter locally. At the first clock
+edge of each byte it checks the cartridge, native CGB fast mode, active
+driver state, command descriptor, cursor and outgoing value against the
+loaded cartridge. The one-byte wake and 18-byte initialization command
+shift in high bits at the guest clock rate. They consume no peer packets
+or sequence numbers. The next byte is classified independently. This
+compatibility path does not implement mobile services.
 
-Clearing SC cancels a pending probe and withdraws its request. After
-the first pair, Gold/Silver can clear SC and re-arm the same byte while
-its reply is in flight. The core keeps that request's sequence across
-the retry so the original `ClockReply` still matches. Replies to
-withdrawn probes remain subject to the v6 `replyTo` check.
+An outstanding cable request or active party block takes precedence.
+Ordinary fast and normal transfers keep waiting after a timeout. Clearing
+SC pauses a published request and rearming SC preserves its identity,
+including across speed changes.
+
+The two peers share a 32-bit exchange ID starting at 1. A request and its
+reply carry the same ID. Each endpoint advances independently after its
+serial hardware completes the byte. Replies must match a pending request
+both at admission and at delivery. A contiguous next request can wait
+behind the current byte. Stale IDs and exact duplicates are ignored.
+Gaps, conflicts, malformed packets and unmatched replies end communication.
+
+An external port waits for a peer clock and at least 4096 guest T-cycles
+from its latest external SC arm before sampling SB. This pacing lets the
+guest replace a temporary interrupt-handler value. Two external ports
+wait until one supplies a clock.
+
+For recognised Pokémon titles, simultaneous internal requests carrying
+01 make the host receive 02 and the client receive 01 so the games can
+choose complementary clock roles. Arbitration uses the published roles
+and values. Replies, block payloads and other byte pairs retain their
+original values. Japanese Green, Gold and Silver use the handshake rule
+without enabling new party predictors.

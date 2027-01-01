@@ -63,6 +63,14 @@ core_flags := -shared
 build: $(core_output) $(build_dir)/lotusgb_libretro.info $(macos_core)
 endif
 
+.PHONY: test-exchange
+test: test-exchange
+test-exchange: $(build_dir)/serial_exchange_test
+	$<
+
+$(build_dir)/serial_exchange_test: serial_exchange_test.cpp include/serial_exchange.hpp include/serial_byte.hpp include/serial_limits.hpp | $(build_dir_stamp)
+	$(CXX) $(CPPFLAGS) -o $@ $<
+
 # Separate targets let make -j schedule both suites and track each exit status.
 # Under SANITIZE=1 the fixed-input suite is skipped: its 4096-byte netpacket
 # jitter case has a 3-minute wall-clock endpoint budget that ASan-instrumented

@@ -30,12 +30,13 @@ output and sends it in bulk:
 
 ## 2. When it activates
 
-- Both peers need `LotusGB-serial-stream-v6`. The core and its tests
+- Both peers need `LotusGB-serial-stream-v7`. The core and its tests
   share `LOTUSGB_NETPACKET_PROTOCOL_VERSION` in
   [`netpacket_protocol.hpp`](../src/libretro/include/netpacket_protocol.hpp).
-  Earlier protocols do not negotiate the same block boundaries.
-- The title gate recognises English Red, Blue, Yellow, Gold, Silver and
-  Crystal. A matching title alone cannot start a block.
+  Earlier protocols use incompatible serial packet formats.
+- The party gate checks the Red, Blue, Yellow and Crystal title prefixes
+  and the English Gold and Silver title codes. A matching title alone
+  cannot start a block. Role arbitration has a separate eligibility check.
 - `lotusgb_party_block` defaults to `on`; reload content after changing
   it. No ping measurement or RTT threshold is involved. Each endpoint
   announces whether its option and cartridge gate permit acceleration,
@@ -151,10 +152,9 @@ rejects 0xFE no-data sentinels in the canonical payload.
    payload prefix is compared against the validated clone. At least 12
    previously matched bytes and a matching current byte are required; a
    missing prediction or mismatch advertises zero.
-3. Bytes 13 and 14 of each 19-byte clock packet carry a big-endian offer
-   for bytes **after** that transfer; bytes 15-18 of a clock reply carry
-   the sequence of the request it answers, so a delayed reply to a
-   withdrawn probe cannot complete a later transfer. Once the ordinary pair completes,
+3. Bytes 11 and 12 of each 13-byte clock packet carry a big-endian offer
+   for bytes **after** that transfer. Requests and replies share the same
+   exchange ID in bytes 6 through 9. Once the ordinary pair completes,
    both peers take the smaller offer. Zero keeps the normal byte stream
    running.
 4. Each peer sends exactly the agreed number of predicted bytes starting
