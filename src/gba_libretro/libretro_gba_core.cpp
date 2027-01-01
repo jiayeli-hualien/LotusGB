@@ -819,29 +819,29 @@ constexpr bool emeraldProbeProgressHost(uint64_t id) {
     return id == POKEMON_EMERALD_US_ROM_FINGERPRINT || id == EMERALD_JP;
 }
 
-constexpr char GENERIC_WIRELESS_ERROR[] =
+constexpr std::string_view GENERIC_WIRELESS_ERROR =
     "A cartridge does not support the Wireless Adapter. Use Link Cable.";
 
-constexpr const char *wirelessError(const std::optional<CartridgeProfile> &profile) {
+constexpr std::string_view wirelessError(const std::optional<CartridgeProfile> &profile) {
     if (!profile || profile->supports(LinkDevice::WirelessAdapter))
-        return nullptr;
-    return profile->wirelessError ? profile->wirelessError : GENERIC_WIRELESS_ERROR;
+        return {};
+    return profile->wirelessError.empty() ? GENERIC_WIRELESS_ERROR : profile->wirelessError;
 }
 
-constexpr const char *pairingError(Pairing result,
-                                   const std::optional<CartridgeProfile> &local,
-                                   const std::optional<CartridgeProfile> &peer) {
+constexpr std::string_view pairingError(Pairing result,
+                                        const std::optional<CartridgeProfile> &local,
+                                        const std::optional<CartridgeProfile> &peer) {
     switch (result) {
-    case Pairing::Allowed: return nullptr;
+    case Pairing::Allowed: return {};
     case Pairing::LanguageMismatch:
         return "Japanese and English cartridges cannot link with each other.";
     case Pairing::CableRequired: {
-        const char *a = wirelessError(local);
-        const char *b = wirelessError(peer);
+        const auto a = wirelessError(local);
+        const auto b = wirelessError(peer);
         // Both orders must give useful guidance, even with different restrictions.
-        if (a && b && std::string_view(a) != std::string_view(b))
+        if (!a.empty() && !b.empty() && a != b)
             return GENERIC_WIRELESS_ERROR;
-        return a ? a : (b ? b : GENERIC_WIRELESS_ERROR);
+        return !a.empty() ? a : (!b.empty() ? b : GENERIC_WIRELESS_ERROR);
     }
     case Pairing::UnknownPair:
         return "Unsupported cartridge compatibility: GBA Netplay requires "
@@ -850,15 +850,15 @@ constexpr const char *pairingError(Pairing result,
     return "Invalid GBA Netplay pairing";
 }
 
-constexpr const char *localAdmissionError(LinkDevice device,
-                                          const std::optional<CartridgeProfile> &profile,
-                                          bool rfuEnabled) {
+constexpr std::string_view localAdmissionError(LinkDevice device,
+                                               const std::optional<CartridgeProfile> &profile,
+                                               bool rfuEnabled) {
     if (device == LinkDevice::LinkCable)
-        return profile && profile->supports(device) ? nullptr :
+        return profile && profile->supports(device) ? std::string_view{} :
             "Unsupported cartridge compatibility: unsupported Pokemon Link Cable cartridge";
-    if (const char *error = wirelessError(profile))
+    if (const auto error = wirelessError(profile); !error.empty())
         return error;
-    return profile && rfuEnabled ? nullptr :
+    return profile && rfuEnabled ? std::string_view{} :
         "Unsupported cartridge compatibility: Wireless Adapter requires a supported Pokemon RFU profile";
 }
 
@@ -871,10 +871,10 @@ static_assert([] {
     constexpr auto emerald = findProfile(POKEMON_EMERALD_US_ROM_FINGERPRINT);
     constexpr auto device = LinkDevice::WirelessAdapter;
     const auto genericPairingError = [](const auto &a, const auto &b) {
-        return std::string_view(pairingError(Pairing::CableRequired, a, b)) ==
+        return pairingError(Pairing::CableRequired, a, b) ==
             GENERIC_WIRELESS_ERROR;
     };
-    return std::string_view(localAdmissionError(device, synthetic, false)) ==
+    return localAdmissionError(device, synthetic, false) ==
                GENERIC_WIRELESS_ERROR &&
         genericPairingError(synthetic, synthetic) &&
         genericPairingError(synthetic, emerald) && genericPairingError(emerald, synthetic) &&
@@ -959,9 +959,9 @@ void receiveStartup(const uint8_t *data, size_t size) {
                       deviceName(data[21]));
         throw std::runtime_error(message);
     }
-    if (const char *error = pairingError(pairing(loadedLinkDevice, local, peer),
-                                         local.profile, peer.profile))
-        throw std::runtime_error(error);
+    if (const auto error = pairingError(pairing(loadedLinkDevice, local, peer),
+                                        local.profile, peer.profile); !error.empty())
+        throw std::runtime_error(std::string(error));
     if (local.unverified() || peer.unverified()) {
         char message[224];
         std::snprintf(message, sizeof(message),
@@ -1218,9 +1218,9 @@ void applyPeerReady() {
 void startRemoteEmulation() {
     const bool cable = loadedLinkDevice == LinkDevice::LinkCable;
     const auto &cart = localCartridge();
-    if (const char *error = localAdmissionError(loadedLinkDevice, cart.profile,
-                                                hasPokemonRfuProfile())) {
-        failNetplay(error);
+    if (const auto error = localAdmissionError(loadedLinkDevice, cart.profile,
+                                               hasPokemonRfuProfile()); !error.empty()) {
+        failNetplay(std::string(error).c_str());
         return;
     }
     const auto id = cart.id;

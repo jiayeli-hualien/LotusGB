@@ -36,7 +36,7 @@ enum class Wireless { No, Yes };
 enum class Rtc { No, Yes };
 enum class Validation { Unverified, Verified };
 
-inline constexpr char RUBY_SAPPHIRE_WIRELESS_ERROR[] =
+inline constexpr std::string_view RUBY_SAPPHIRE_WIRELESS_ERROR =
     "Ruby/Sapphire do not support the Wireless Adapter. Use Link Cable.";
 
 struct CartridgeProfile {
@@ -47,7 +47,7 @@ struct CartridgeProfile {
     Wireless wireless;
     Rtc rtc;
     Validation validation;
-    const char *wirelessError = nullptr;
+    std::string_view wirelessError{};
 
     constexpr bool supports(LinkDevice device) const {
         return device == LinkDevice::LinkCable ||
