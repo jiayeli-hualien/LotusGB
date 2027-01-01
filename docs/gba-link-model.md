@@ -8,7 +8,7 @@ Each peer manages its own Netpacket session. Once the cores agree on a device, t
 
 ## Reading the state diagram
 
-1. **Negotiate.** The host sends Startup first. The client checks the device, cartridge pairing and clock before replying. Both players must select the same device and play in the same language. Ruby and Sapphire require Link Cable.
+1. **Negotiate.** The host sends Startup first. The client checks the device, cartridge pairing and clock before replying. Both players must select the same device and play in the same language. Ruby and Sapphire require Link Cable. Device disagreement is reported first, then language mismatch, wireless capability and unknown pairing. Identical unknown wire identities still require a supported local profile for activation. The known Ruby/Sapphire message is profile-specific; other cable-only profiles receive generic Wireless Adapter guidance.
 2. **Configure the device.** After exchanging Startup, the core rebuilds the system outside the guest frame and reuses local save and clock storage. On Cable, Ready and FrameProgress can arrive in the same poll as a valid Startup. The core applies the latest Ready state with its original frame, then the latest frame progress. Progress alone cannot signal readiness.
 3. **Handle failure and re-entry.** A packet for the wrong device fails the session. The core disconnects the device, clears queues and stops sending. Dashed lines show the host keeping the room open and waiting again when the frontend reports a peer departure. A client that loses its host enters the failed state. Rejoining starts a fresh handshake and cannot resume an interrupted trade.
 
@@ -18,4 +18,4 @@ Each peer manages its own Netpacket session. Once the cores agree on a device, t
 
 Each path permits up to 32 outstanding messages per direction. A Netpacket admission acknowledgement (ACK) returns send credit. During a device reset the core can also discard stale data and return credit. To verify a trade, check both parties and reload both saves.
 
-[Synthetic regression tests](../src/gba_libretro/gba_libretro_core_test.cpp) cover batched and separate startup packets, failure with full queues, device routing and pairing rules. See the [player guide](gba-link-play.md) for game verification coverage.
+[Synthetic regression tests](../src/gba_libretro/gba_libretro_core_test.cpp) cover batched and separate startup packets, failure with full queues, device routing and pairing rules. The 16 recognized profiles and two unknown IDs cover 648 ordered device/pair combinations, plus synthetic future-profile diagnostics. See the [player guide](gba-link-play.md) for bounded game verification coverage; formal Japanese candidate acceptance remains pending.

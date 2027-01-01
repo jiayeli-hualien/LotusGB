@@ -2,49 +2,13 @@
 
 [繁體中文](gb-link-play.zh-TW.md) | English
 
-LotusGB lets two players connect over RetroArch Netplay, each with their own
-save, for trading and battling. **The two players do not need the same ROM:**
-cross-version play is supported, with different game pairs verified under
-LAN, relay, or local delay simulation as detailed below, unlike standard
-RetroArch Netplay, which expects identical content on both sides. Validation focuses on the original GB/GBC Pokémon games, verified so
-far with English ROMs. Both players must use the same LotusGB core version;
-core-v0.1.6 or later is recommended (it includes the DMG external-clock
-offer fix).
-
-## Which games can connect?
-
-These results are from RetroArch Netplay sessions with English games. LAN
-tests used two Windows PCs. A dash means no verified result. Unlisted
-combinations are not guaranteed to work.
-
-| Game pair | Direct LAN | Relay server |
-| --- | --- | --- |
-| Red ↔ Blue | Trade, battle | Trade (Southeast Asia relay) |
-| Gold ↔ Silver | Trade, battle | Trade |
-
-Saves were checked after both relay trades. A local Red/Blue trade also
-persisted after a cold restart. Gen 1 relay battles, cold restarts after
-relay trades, other games and other languages (including Japanese Green)
-remain unverified.
-
-### Local automated trade tests
-
-| Game pair | Simulated one-way delays that passed |
-| --- | --- |
-| Red ↔ Blue | 75 ms |
-| Red ↔ Yellow | 50 ms, 75 ms |
-| Blue ↔ Yellow | 75 ms |
-| Gold ↔ Silver | 50 ms, 75 ms |
-| Gold ↔ Crystal | 50 ms, 75 ms |
-| Silver ↔ Crystal | 75 ms |
-| Crystal ↔ Crystal | 50 ms, 75 ms |
-
-With core-v0.3.0, all six cross-version Gen 1 and Gen 2 pairs above
-passed a local trade test at 75 ms simulated one-way delay, each pair in
-one host/guest assignment; reverse assignments were not part of that run.
-These headless tests simulated frame delays and passed party checks. The
-numbers do not establish a ping limit for real Netplay. The Red/Yellow
-delay test requires core-v0.1.6 or later.
+LotusGB lets two players trade and battle over RetroArch Netplay using their
+own ROMs and saves. The formal verification list focuses on English Pokémon
+games. Compatible cross-version pairs may use different ROMs. Both players
+must use the same LotusGB build; the v7 development
+protocol is incompatible with earlier versions. Use games in the same
+language: mixing Japanese and English games can corrupt game data.
+Japanese play remains experimental; bounded test results appear below.
 
 GBC infrared (Mystery Gift) is not supported over the network; use the link
 cable mode for trades and battles.
@@ -68,7 +32,7 @@ LotusGB, load content, set the interval, then use **Quick Menu → Overrides →
 Save Core Overrides** (or add `autosave_interval = "10"` to
 `config/LotusGB/LotusGB.cfg`), and reload the content afterwards.
 
-## Install (manual, before core downloader listing)
+## Install manually
 
 1. Put the core file (Windows `.dll`, Linux `.so`, macOS `.dylib`) in
    RetroArch's `cores` folder and the `.info` file in the `info` folder.
@@ -113,6 +77,54 @@ those on `auto` or `cgb`.
    RetroArch normally. Reopen both saves offline separately to confirm the
    result persisted.
 
+## Which games can connect?
+
+These results are from RetroArch Netplay sessions with English games. LAN
+tests used two Windows PCs. A dash means no verified result. Unlisted
+combinations are not guaranteed to work.
+
+| Game pair | Direct LAN | Relay server |
+| --- | --- | --- |
+| Red ↔ Blue | Trade, battle | Trade (Southeast Asia relay) |
+| Gold ↔ Silver | Trade, battle | Trade |
+
+Saves were checked after both relay trades. A local Red/Blue trade also
+persisted after a cold restart. Gen 1 relay battles, cold restarts after
+relay trades, and other unlisted actual Netplay pairs remain unverified.
+
+### Local automated trade tests
+
+| Game pair | Simulated one-way delays that passed |
+| --- | --- |
+| Red ↔ Blue | 75 ms |
+| Red ↔ Yellow | 50 ms, 75 ms |
+| Blue ↔ Yellow | 75 ms |
+| Gold ↔ Silver | 50 ms, 75 ms |
+| Gold ↔ Crystal | 50 ms, 75 ms |
+| Silver ↔ Crystal | 75 ms |
+| Crystal ↔ Crystal | 50 ms, 75 ms |
+
+With core-v0.3.0, all six cross-version Gen 1 and Gen 2 pairs above
+passed a local trade test at 75 ms simulated one-way delay, each pair in
+one host/guest assignment; reverse assignments were not part of that run.
+These headless tests simulated frame delays and passed party checks. The
+numbers do not establish a ping limit for real Netplay. The Red/Yellow
+delay test requires core-v0.1.6 or later.
+
+### Japanese games and the v7 development build
+
+From 2026-12-27 to 12-29, earlier headless builds completed Japanese Red
+Rev 1 ↔ Green, Gold ↔ Gold, Crystal ↔ Crystal, and Gold ↔ Crystal with
+Crystal hosting. Both saves passed checksum and cold-reload checks. These
+bounded results predate v7. Japanese Blue, Yellow, Silver, other revisions,
+battles and actual LAN/relay play still need acceptance tests. Japanese games
+remain outside the formal verified list.
+
+A macOS v7 development build completed one English Red/Blue trade and one
+Gold/Silver trade in headless tests at zero added delay, with both saves
+reopened. Candidate delay, Japanese and frontend acceptance remains pending.
+See the [link model](gb-link-model.md).
+
 ## Known limitations
 
 - **Do not use fast-forward while linked.** If fast-forward was on before
@@ -123,10 +135,11 @@ those on `auto` or `cgb`.
   game offline to confirm.
 - A disconnected session cannot resume directly: both sides restart the
   content and the Netplay room before retrying.
-- Link mode does not provide save states, rewind, or run-ahead.
+- From Netplay start until stop, both peers cannot save or load save states.
+  Link mode does not provide rewind or run-ahead.
 
 When reporting problems, include core and RetroArch versions, LAN or relay,
 the step reached, and logs from both sides. Do not attach ROMs or saves.
 
-**Technical background:** [Serial link overview](serial-link-overview.md) ·
+**Technical background:** [GB link model and diagrams](gb-link-model.md) · [Serial link overview](serial-link-overview.md) ·
 [RetroArch Netplay guide](https://docs.libretro.com/guides/netplay-getting-started/)

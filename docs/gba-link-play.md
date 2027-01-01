@@ -6,6 +6,18 @@ For regular trades, keep **Link Cable** (the default) and enter the **Cable
 Club** after connecting. Upgrades may keep older settings, so check that both
 players have the same device selected.
 
+Both players must use the same language and select the same device.
+Recognized English and Japanese Ruby, Sapphire, Emerald, FireRed and LeafGreen
+can use Link Cable; only Emerald, FireRed and LeafGreen can use Wireless
+Adapter. Japanese games require no extra core option but remain outside the
+formal verified list. Back up your saves. LotusGBA blocks English/Japanese
+cross-language pairs because test coverage is insufficient.
+
+Before trading between Kanto and Hoenn, obtain the National Pokédex and
+repair [Celio](https://bulbapedia.bulbagarden.net/wiki/Celio)’s Network Machine
+in FireRed or LeafGreen. In Emerald, enter the Hall of Fame and obtain the
+National Pokédex.
+
 ## Connect and play
 
 1. **Save in-game before connecting.** Netplay restarts both games.
@@ -37,7 +49,7 @@ Save Core Overrides** (or add `autosave_interval = "10"` to
 
 **core-v0.1.12 does not include the rejoin fix.** On that release, the host should close and reopen the room after a client disconnects.
 
-When both players use a development build that includes [PR #29](https://github.com/jiayeli-hualien/LotusGB/pull/29), the client can rejoin while the host keeps the room open. **Rejoining restarts both games.** Unsaved progress is lost. Each player must load their own save and start the trade or battle again.
+With the current rejoin behavior introduced by [PR #29](https://github.com/jiayeli-hualien/LotusGB/pull/29), the client can rejoin while the host keeps the room open. **Rejoining restarts both games.** Unsaved progress is lost. Each player must load their own save and start the trade or battle again.
 
 ## Wireless Adapter
 
@@ -47,7 +59,6 @@ Both players select **Quick Menu → Core Options → Link device → Wireless
 Adapter Only** (**Wireless Adapter** on some frontends), then close and reload
 the game. Switch both players back to **Link Cable** and reload for the Cable Club.
 
-If both players are playing Emerald, use the same language.
 
 For wireless trades involving English FireRed or LeafGreen, go to **Wireless Club Direct Corner →
 Trade Center**. One player chooses **Become Leader** and the other chooses
@@ -110,21 +121,20 @@ FireRed ↔ LeafGreen via Link Cable requires core-v0.1.9 or later. The last
 two Cable rows require core-v0.1.10 or later. FireRed/LeafGreen wireless
 play requires core-v0.1.12 or later.
 
-Before trading between Kanto and Hoenn, obtain the National Pokédex and
-repair [Celio](https://bulbapedia.bulbagarden.net/wiki/Celio)’s Network Machine
-in FireRed or LeafGreen. In Emerald, enter the Hall of Fame and obtain the
-National Pokédex.
-
 The automated tests used two local processes. They do not establish LAN
 or relay reliability. Mixed pairs have no confirmed relay results.
 
-Recognized Japanese games use the same device rules as English games.
-Both players must use the same language. Ruby, Sapphire, Emerald, FireRed
-and LeafGreen can use Link Cable. Only Emerald, FireRed and LeafGreen can
-use the Wireless Adapter. No extra core option is required.
+### Bounded Japanese results
 
-Japanese pairings remain **Unverified**. LotusGBA blocks cross-language
-play because it has not been tested sufficiently. Back up your save first.
+Earlier development and diagnostic builds completed Japanese Emerald
+headless trades over Cable and RFU, including a Cable cold-reload check.
+On 2026-12-31, an isolated diagnostic build with prepared save copies also
+completed a zero-added-delay RFU trade with Japanese FireRed hosting
+and Emerald joining; both saves passed checksum and cold-reload checks.
+Japanese games remain outside the formal verified list (the core reports
+Unverified). These results cover the listed conditions only. Other host
+orders, pairs, native-progress saves, battles and actual LAN/relay play
+still need acceptance tests.
 
 When reporting issues, include core and RetroArch versions, device, LAN or
 relay, the step that failed and both logs. Do not attach ROMs or saves.

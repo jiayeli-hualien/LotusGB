@@ -11,8 +11,10 @@ separate English [implementation reference](gba-rfu-implementation-reference.en.
 This protocol description follows the RFU code used by English Pokémon
 Emerald. The main sources are `librfu.h`, `librfu_stwi.c`, `librfu_intr.c`,
 `librfu_rfu.c`, `AgbRfu_LinkManager.c` and `link_rfu_2.c`. LotusGBA recognizes
-English (`BPEE`) and Japanese (`BPEJ`) Emerald profiles; actual link play with
-the Japanese version has not been verified.
+English Emerald Rev 0 by its full ROM fingerprint and Japanese Emerald by a
+validated `BPEJ` header. Bounded Japanese headless trades on earlier builds
+are documented in the [player guide](gba-link-play.md#bounded-japanese-results);
+formal candidate acceptance remains pending.
 
 This document describes the game-facing interface and LotusGBA's implementation
 contracts, not the complete RFU hardware specification. Synthetic NI identity

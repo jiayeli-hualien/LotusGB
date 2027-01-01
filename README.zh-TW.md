@@ -76,6 +76,9 @@ Google Play 版限制 core 安裝。Android core 使用 16 KiB page alignment。
 | Gen 3（關都 ↔ 豐緣） | Wireless Adapter，Direct Corner | 火紅 / 葉綠（Rev 0 / Rev 1）↔ 綠寶石 | 已驗證本機交換，由綠寶石建立網路連線，任一方可擔任遊戲內隊長；五種設定通過 0 ms 與 100 ms 模擬單向延遲。LAN、relay，以及由火紅/葉綠建立網路連線尚未驗證。 |
 | Gen 3（關都 ↔ 豐緣） | Link Cable | 火紅 / 葉綠 ↔ 紅寶石 / 藍寶石 / 綠寶石 | 部分英文 Rev 0 配對，以及 火紅 Rev 1 ↔ 綠寶石，已通過本機交換與存檔重新載入檢查。LAN 與 relay 尚未驗證。 |
 
+日文版仍在實驗中。較早開發版曾通過部分本機交換案例，完整範圍見
+[GB 指南](docs/gb-link-play.zh-TW.md)及 [GBA 指南](docs/gba-link-play.zh-TW.md)。
+
 模擬單向延遲是本機測試條件，不等於實際 Netplay 的 ping 或往返時間保證。
 表中 relay ping 是該場次的實測條件，不是保證支援的範圍或上限；未寫
 ping 的 relay 場次沒有留下 ping 數值。
@@ -203,6 +206,8 @@ Android arm64-v8a 請在 macOS 或 Linux 安裝 Android NDK，並將
 - [GBA 實作與證據](docs/gba-status.md)（英文）
 - [LotusGB 在 RetroArch 中的連線遊玩](docs/gb-link-play.zh-TW.md)
 - [LotusGBA 在 RetroArch 中的連線遊玩](docs/gba-link-play.zh-TW.md)
+- [GB 連線模型與狀態圖](docs/gb-link-model.zh-TW.md)
+- [GBA 連線模型與狀態圖](docs/gba-link-model.zh-TW.md)
 - [Homebrew 遊玩檢查](docs/homebrew-check.md)（英文）
 - [Serial-link 設計與證據](docs/serial-link-overview.md)（英文）
 - [Save-state 格式與限制](docs/save-states.md)（英文）

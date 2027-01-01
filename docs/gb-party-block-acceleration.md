@@ -178,10 +178,14 @@ post-trade resynchronisation can start a fresh clone.
 
 Failure semantics depend on timing. A clone failure before commitment
 disables local acceleration and leaves ordinary transfers available. An
-audit mismatch or invalid negotiated block during suppression takes the
-cable-disconnect path. A late byte can still cause the normal transport
+audit mismatch during suppression ends communication through the
+party-failure path; a malformed or conflicting block triggers a fatal
+protocol error. A late byte can still cause the normal transport
 timeout, and the mechanism provides no additional save guarantees on
 disconnect.
+
+The [GB link model](gb-link-model.md) shows how ordinary and reserved
+block bytes use the same exchange cursor and hardware completion gate.
 
 ## 4. Evidence and limits
 
