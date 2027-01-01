@@ -393,9 +393,11 @@ A8 wait and on both sides of A5, then checks the next turn after A9.
 
 ### Connection and acknowledgement contracts
 
-The adapter profile recognizes English Emerald (`BPEE`) and Japanese Emerald
-(`BPEJ`). Original bootstrap fixtures check adapter login and reset response
-for both game codes. This profile gate does not establish game compatibility.
+English Emerald requires a matching ROM fingerprint and Japanese Emerald
+requires a valid `BPEJ` header. Synthetic bootstrap fixtures exercise login
+and reset with Japanese Emerald and English FireRed/LeafGreen Rev 1 headers.
+They also check that a synthetic `BPEE` header or a bad `BPEJ` complement
+cannot enable RFU.
 
 #### Source-derived connection stages
 

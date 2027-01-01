@@ -1220,31 +1220,27 @@ bool hasPokemonRfuProfile() {
 
 void startRemoteEmulation() {
     const bool cable = loadedLinkDevice == LinkDevice::LinkCable;
-    const bool englishEmerald = loadedRom.size() > 0xAF &&
-        std::equal(loadedRom.begin() + 0xAC, loadedRom.begin() + 0xB0, "BPEE");
     const auto id = cartridgeIdentity();
     const auto profile = findProfile(id);
-    const bool unverified = isUnverifiedCartridge(id);
-    const bool kanto = profile && profile->family == Family::Kanto;
-    // English Emerald admission historically checks the game code alone.
-    const bool cableAllowed = englishEmerald ||
-        (profile && id != POKEMON_EMERALD_US_ROM_FINGERPRINT);
-    if ((cable && !cableAllowed) || (!cable && !hasPokemonRfuProfile())) {
-        if (!cable && profile && !profile->supports(loadedLinkDevice))
+    const bool supported = profile && profile->supports(loadedLinkDevice);
+    if (!supported || (!cable && !hasPokemonRfuProfile())) {
+        if (cable)
+            failNetplay("Unsupported cartridge compatibility: "
+                        "unsupported Pokemon Link Cable cartridge");
+        else if (profile && !supported)
             failNetplay(RUBY_SAPPHIRE_WIRELESS_ERROR);
         else
-            failNetplay(cable ? "Unsupported cartridge compatibility: "
-                                "unsupported Pokemon Link Cable cartridge"
-                             : "Unsupported cartridge compatibility: "
-                               "Wireless Adapter requires a supported "
-                               "Pokemon RFU profile");
+            failNetplay("Unsupported cartridge compatibility: "
+                        "Wireless Adapter requires a supported Pokemon RFU profile");
         return;
     }
+    const bool unverified = isUnverifiedCartridge(id);
+    const bool kanto = profile->family == Family::Kanto;
     if (unverified) {
         char message[224];
         std::snprintf(message, sizeof(message),
                       "GBA Netplay unverified Japanese cartridge profile: %s revision %u via %s; not a Verified combination",
-                      cartridgeProfileName(id),
+                      profile->name,
                       loadedRom.size() > 0xBC ? loadedRom[0xBC] : 0,
                       cable ? "Link Cable" : "Wireless Adapter");
         logMessage(RETRO_LOG_WARN, message);
@@ -1309,13 +1305,10 @@ void startRemoteEmulation() {
         net.linkConfigured = true;
         net.guestFrameMeasurementStart = std::chrono::steady_clock::now();
         net.guestFrameMeasurementStarted = true;
-        logMessage(RETRO_LOG_INFO, englishEmerald
-            ? "GBA Netplay started buffered Pokemon cable (English Emerald)"
-            : unverified
-                ? "GBA Netplay started buffered Pokemon cable (unverified Japanese profile)"
-                : kanto
-                    ? "GBA Netplay started buffered Pokemon cable (English FireRed/LeafGreen)"
-                    : "GBA Netplay started buffered Pokemon cable (English Ruby/Sapphire)");
+        char message[128];
+        std::snprintf(message, sizeof(message), "GBA Netplay started buffered Pokemon cable (%s)",
+                      unverified ? "unverified Japanese profile" : profile->name);
+        logMessage(RETRO_LOG_INFO, message);
         return;
     }
     const auto rfuId = [](uint16_t clientId) {

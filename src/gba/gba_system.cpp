@@ -175,9 +175,7 @@ GbaSystem::GbaSystem(
     {
         using namespace PokemonLink;
         const auto profile = findProfile(cartridgeIdentity(rom_));
-        // English Emerald retains its legacy game-code check.
-        cartridgeSupportsRfu_ = profile && profile->id != POKEMON_EMERALD_US_ROM_FINGERPRINT &&
-            profile->supports(LinkDevice::WirelessAdapter);
+        cartridgeSupportsRfu_ = profile && profile->supports(LinkDevice::WirelessAdapter);
     }
     if (!bios_.empty() && bios_.size() != 0x4000)
         throw std::invalid_argument("GBA BIOS must contain exactly 16 KiB");

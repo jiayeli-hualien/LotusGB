@@ -1,5 +1,6 @@
 // Original synthetic cable guest. No commercial ROM or captured game data.
 // Oracle: the checksum/data phases in pokeemerald's SerialCB/DoRecv/DoSend.
+#include "gba_test_header.hpp"
 #include "gba_system.hpp"
 #include <algorithm>
 #include <array>
@@ -216,7 +217,8 @@ void senderBackpressureRetainsBlock() {
             "blocked block was lost or changed when send credit returned");
 }
 void device() {
-    auto rom = probe(); rom[0xAC] = 'B'; rom[0xAD] = 'P'; rom[0xAE] = 'E'; rom[0xAF] = 'E';
+    auto rom = probe();
+    setTestHeader(rom, "BPEJ");
     GbaSystem wireless(rom), cable(rom);
     cable.setRfuAdapterEnabled(false);
     const auto login = [](GbaSystem &s) {
