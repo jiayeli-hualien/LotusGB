@@ -2728,9 +2728,10 @@ void testLibretroPartyHelloHandshakeIsReliable() {
     expect(capturedNetpacketPackets.size() == 1 &&
                isPartyHello(capturedNetpacketPackets[0], false),
            "client sends one party hello at session start");
+    netpacketInterface->start(1, captureNetpacketSend, mockNetpacketPollReceive);
     netpacketInterface->poll();
     expect(capturedNetpacketPackets.size() == 1,
-           "party hello is not resent before the resend interval");
+           "refreshing callbacks does not restart the Hello handshake");
     std::this_thread::sleep_for(std::chrono::milliseconds(2100));
     netpacketInterface->poll();
     expect(capturedNetpacketPackets.size() == 2 &&
@@ -3080,10 +3081,9 @@ void testSerialCompatibility() {
            "block bytes bypass role arbitration");
 }
 
-enum class BlockCase { Duplicate, Disable, First, Last, Zero, Prefix, WrongPhase };
+enum class BlockCase { Duplicate, Disable, First, Last, Zero, Prefix, WrongPhase, Reset };
 
-void checkSerialBlock(BlockCase scenario) {
-    using namespace LOTUSGB::PartyBlock;
+uint8_t *loadSerialStream() {
     // The guest streams SRAM to SB and records each completion separately.
     // Mutating its source after snapshot tests the real clone and audit paths.
     std::vector<uint8_t> rom(0x8000);
@@ -3101,6 +3101,72 @@ void checkSerialBlock(BlockCase scenario) {
     expect(retro_load_game(&game), "block probe loads");
     auto *source = static_cast<uint8_t *>(retro_get_memory_data(RETRO_MEMORY_SAVE_RAM));
     expect(source && retro_get_memory_size(RETRO_MEMORY_SAVE_RAM) >= 0x800, "block probe SRAM");
+    return source;
+}
+
+void testNetplayStates() {
+    for (uint16_t local = 0; local < 2; ++local) {
+        auto *ram = loadSerialStream();
+        const uint16_t peer = local ? 0 : 1;
+        std::vector<uint8_t> saved(retro_serialize_size()), output(saved.size());
+        ram[0] = 0x31;
+        expect(retro_serialize(saved.data(), saved.size()), "standalone checkpoint");
+        ram[0] = 0x62;
+        auto blocked = [&] {
+            expect(retro_serialize_size() == saved.size() &&
+                   !retro_serialize(output.data(), output.size()) &&
+                   !retro_unserialize(saved.data(), saved.size()) && ram[0] == 0x62,
+                   "Netplay rejects both snapshot operations without restoring SRAM");
+        };
+        netpacketInterface->start(local, captureNetpacketSend, mockNetpacketPollReceive);
+        blocked();
+        if (!local)
+            expect(netpacketInterface->connected(peer), "host accepts peer");
+        auto ack = partyHelloPacket(true);
+        netpacketInterface->receive(ack.data(), ack.size(), peer);
+        retro_reset();
+        capturedNetpacketPackets.clear();
+        retro_run();
+        blocked();
+        expect(capturedNetpacketPackets.size() == 1, "pre-transfer reset preserves session");
+        auto reply = capturedNetpacketPackets.front();
+        expect(reply[4] == 4 && reply[9] == 1 && reply[10] == 0x62, "first request after reset");
+        reply[4] = 5;
+        reply[10] = 0x47;
+        netpacketInterface->receive(reply.data(), reply.size(), peer);
+        retro_run();
+        expect(ram[0x400] == 0x47, "guest receives first reply after reset");
+        if (!local)
+            netpacketInterface->disconnected(peer);
+        else {
+            reply[9] = 9; // Invalid future reply fails the joining player.
+            netpacketInterface->receive(reply.data(), reply.size(), peer);
+        }
+        blocked();
+        netpacketInterface->stop();
+        expect(retro_serialize(output.data(), output.size()) &&
+               retro_unserialize(saved.data(), saved.size()) && ram[0] == 0x31,
+               "stop restores standalone save and load");
+        retro_unload_game();
+    }
+
+    loadSerialStream();
+    netpacketInterface->start(0, captureNetpacketSend, mockNetpacketPollReceive);
+    expect(netpacketInterface->connected(1), "peer connects before unload");
+    retro_run();
+    retro_unload_game();
+    loadSerialStream();
+    checkFailedHostIsolation();
+    std::vector<uint8_t> state(retro_serialize_size());
+    expect(!retro_serialize(state.data(), state.size()), "unload does not imply frontend stop");
+    netpacketInterface->stop();
+    expect(retro_serialize(state.data(), state.size()), "delayed stop releases snapshot gate");
+    retro_unload_game();
+}
+
+void checkSerialBlock(BlockCase scenario) {
+    using namespace LOTUSGB::PartyBlock;
+    auto *source = loadSerialStream();
     auto *received = source + 0x400;
     std::fill_n(received, 0x400, 0xEE);
     std::fill_n(source, 4, 0x60);
@@ -3178,8 +3244,20 @@ void checkSerialBlock(BlockCase scenario) {
             inject(packet);
         std::array<uint8_t, 13> next{'L','G','B','L',4,0,0,0,0,n + 4,0x44};
         inject(next);
+        if (scenario == BlockCase::Reset) {
+            received[0] = 0xEE;
+            retro_reset();
+            inject(packet);
+            inject(next);
+        }
         retro_run();
-        if (wrong || scenario == BlockCase::First || scenario == BlockCase::Last) {
+        if (scenario == BlockCase::Reset) {
+            expect(logged("Reset interrupted serial exchange") &&
+                   received[0] == 0xEE && received[n] == 0xEE &&
+                   capturedNetpacketPackets.size() == n && blocks.size() == 1,
+                   "reset retires queued block and ignores late traffic");
+            checkFailedHostIsolation();
+        } else if (wrong || scenario == BlockCase::First || scenario == BlockCase::Last) {
             const bool last = scenario == BlockCase::Last;
             expect(logged(wrong ? "Unexpected serial block" : "outgoing byte differs"),
                    "bad phase or audit terminates");
@@ -3496,8 +3574,8 @@ void testLibretroNetpacketDisconnectKeepsFrontendResponsive() {
                videoRefreshCount > videoBefore && audioBatchCallCount > audioBefore,
            "a disconnected internal transfer completes with open-line bits without freezing A/V");
     std::vector<uint8_t> state(retro_serialize_size());
-    expect(!state.empty() && retro_serialize(state.data(), state.size()),
-           "a disconnected link core remains usable after the active transfer ends");
+    expect(!state.empty() && !retro_serialize(state.data(), state.size()),
+           "snapshots remain disabled until Netplay stops");
     expect(!netpacketInterface->connected(2),
            "host rejects a new peer after a disconnect instead of reusing a failed serial session");
     expect(std::any_of(logMessages.begin(), logMessages.end(), [](const std::string &message) {
@@ -3633,8 +3711,8 @@ void runNetpacketTimeoutCase(bool cgb, uint8_t sc,
     retro_run();
     expect(saveRam && saveRam[0] == 0x3C, label);
     std::vector<uint8_t> state(retro_serialize_size());
-    expect(!state.empty() && retro_serialize(state.data(), state.size()),
-           "a timed-out but running link core remains usable when its peer recovers");
+    expect(!state.empty() && !retro_serialize(state.data(), state.size()),
+           "snapshots remain disabled until Netplay stops");
     netpacketInterface->stop();
     retro_unload_game();
 }
@@ -4463,6 +4541,29 @@ void testLibretroPublishesBankedWorkRamWindow() {
            "unloading publishes an empty memory map");
 }
 
+void testSerialSession() {
+    testLibretroPartyHelloHandshakeIsReliable();
+    testLibretroNetpacketSerialExchange();
+    testLibretroNetpacketExternalEdgeDiagnostics();
+    testSerialAdmissionFailures();
+    testLibretroNetpacketQueuesPeerByteBeforeLocalStart();
+    testLibretroNetpacketStopAndFatalIsolation();
+    testLibretroNetpacketIgnoresStaleReply();
+}
+
+void testSerialAdapter() {
+    testSerialCompatibility();
+    testSerialRoles();
+    testLibretroNetpacketClockNegotiationUsesCurrentSerialData();
+    testLibretroNetpacketExternalArmDoesNotSampleSentinel();
+}
+
+void testSerialLifecycle() {
+    testNetplayStates();
+    checkSerialBlock(BlockCase::Reset);
+    testMobileInitialization();
+}
+
 int main(int argc, char **argv) {
     retro_set_environment(environmentCallback);
     retro_set_video_refresh(videoRefreshCallback);
@@ -4497,44 +4598,29 @@ int main(int argc, char **argv) {
                                  simultaneous != 0);
     }
 #endif
-    if (argc == 2 && std::string(argv[1]) == "--check-serial-d3") {
-        testSerialBlocks();
-        retro_deinit();
-        return EXIT_SUCCESS;
-    }
-    if (argc == 2 && std::string(argv[1]) == "--check-serial-d2") {
-        testSerialCompatibility();
-        testSerialRoles();
-        testLibretroNetpacketClockNegotiationUsesCurrentSerialData();
-        testLibretroNetpacketExternalArmDoesNotSampleSentinel();
-        expect(checkPausedSerialRequests(), "paused serial exchanges");
-        retro_deinit();
-        return EXIT_SUCCESS;
-    }
-    if (argc == 2 && std::string(argv[1]) == "--check-serial-d1") {
-        testLibretroPartyHelloHandshakeIsReliable();
-        testLibretroNetpacketSerialExchange();
-        testLibretroNetpacketExternalEdgeDiagnostics();
-        testSerialAdmissionFailures();
-        testLibretroNetpacketQueuesPeerByteBeforeLocalStart();
-        testLibretroNetpacketStopAndFatalIsolation();
-        testLibretroNetpacketIgnoresStaleReply();
-        expect(checkPausedSerialRequests(), "paused requests retain their exchange ID");
-        retro_deinit();
-        return EXIT_SUCCESS;
-    }
-    if (argc == 2 && std::string(argv[1]) == "--check-mobile-init") {
-        testMobileInitialization();
-        retro_deinit();
-        return EXIT_SUCCESS;
-    }
-    if (argc == 2 && std::string(argv[1]) == "--check-normal-to-fast") {
-        checkNormalToFastRestart();
-        retro_deinit();
-        return EXIT_SUCCESS;
-    }
-    if (argc == 2 && std::string(argv[1]) == "--check-paused-reply") {
-        const bool ok = checkPausedSerialRequests();
+    if (argc == 2) {
+        const std::string option = argv[1];
+        bool ok = true;
+        if (option == "--check-serial-d1") {
+            testSerialSession();
+            ok = checkPausedSerialRequests();
+        } else if (option == "--check-serial-d2") {
+            testSerialAdapter();
+            ok = checkPausedSerialRequests();
+        } else if (option == "--check-serial-d3") {
+            testSerialBlocks();
+        } else if (option == "--check-serial-d4") {
+            testSerialLifecycle();
+        } else if (option == "--check-mobile-init") {
+            testMobileInitialization();
+        } else if (option == "--check-normal-to-fast") {
+            checkNormalToFastRestart();
+        } else if (option == "--check-paused-reply") {
+            ok = checkPausedSerialRequests();
+        } else {
+            std::cerr << "Unknown test option: " << option << '\n';
+            ok = false;
+        }
         retro_deinit();
         return ok ? EXIT_SUCCESS : EXIT_FAILURE;
     }
@@ -4590,23 +4676,14 @@ int main(int argc, char **argv) {
     testLibretroLinkSubsystem();
     testPartyBlockCodecDetectorAndValidator();
     testSerialBlocks();
-    testLibretroPartyHelloHandshakeIsReliable();
-    testLibretroNetpacketSerialExchange();
-    testLibretroNetpacketExternalEdgeDiagnostics();
-    testSerialAdmissionFailures();
-    testLibretroNetpacketClockNegotiationUsesCurrentSerialData();
-    testSerialCompatibility();
-    testSerialRoles();
-    testLibretroNetpacketQueuesPeerByteBeforeLocalStart();
-    testLibretroNetpacketExternalArmDoesNotSampleSentinel();
+    testSerialLifecycle();
+    testSerialSession();
+    testSerialAdapter();
     testLibretroNetpacketDisconnectKeepsFrontendResponsive();
-    testLibretroNetpacketStopAndFatalIsolation();
-    testMobileInitialization();
     testLibretroNetpacketTimeoutKeepsFramesRunningAndAcceptsLateReply();
     testLibretroNetpacketRearmKeepsPairedStreamRequest();
     expect(checkPausedSerialRequests(),
            "SC pauses preserve the pending request and the next reply ID");
-    testLibretroNetpacketIgnoresStaleReply();
     testLibretroNetpacketMidExchangeStallIsNotIdleCompleted();
     testLibretroNetpacketTwoProcessExchange(64, true, true, NetpacketSerialMode::Dmg);
     testLibretroNetpacketTwoProcessExchange(4096, false, false, NetpacketSerialMode::Dmg);

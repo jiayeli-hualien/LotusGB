@@ -88,6 +88,17 @@ cooperating peer with a challenge byte and a known response byte; an
 unconnected internal-clock transfer reads back `0xFF`. This only proves that a
 peer speaks the probe protocol, not that an arbitrary game is ready to trade.
 
+## Netplay lifecycle
+
+Both players can reset after the Hello handshake and before serial traffic.
+Reset clears local predictions. A pending byte, queued data or a committed
+block ends communication on reset so the new guest cannot consume old work.
+Reset cannot revive a failed session. Unloading content also ends communication.
+
+From Netpacket start until stop, both players' save-state and load-state calls
+fail, including while waiting for a peer or after disconnect. The reported
+buffer size stays fixed. In-game battery saves are unaffected.
+
 ## Snapshots and evidence
 
 Callbacks and peer references are host wiring and are not serialized. Guest

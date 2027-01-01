@@ -349,20 +349,10 @@ std::unique_ptr<PartyClone> partyClone;
 uint32_t partyPhaseId = 0;
 size_t partyAuditOffset = 0;
 LOTUSGB::PartyBlock::PairedWindow partyWindow;
-// Both-on negotiation: acceleration only runs when both peers have
-// the option on. Each side announces its option state in a hello
-// packet at session start; until the peer hello arrives (or if it
-// says off) no clone is generated and nothing is suppressed.
-bool partyHelloSent = false;
-bool partyPeerHelloReceived = false;
-bool partyPeerEnabled = false;
-// partyHelloSent only records an attempt: the first hello can
-// be lost before the peer is ready (a client sends from start(), when
-// the host may not have run its connected callback yet, and the host
-// drops packets from a client id it has not registered), so the hello
-// is resent periodically until the peer hello arrives, and every
-// received hello is answered with an ack hello. Sequence 0 is a hello,
-// sequence 1 is its ack; acks are never answered, so this cannot loop.
+// Missing means no Hello yet. An explicit Off also stops retries.
+// The client may send before the host accepts it, so retry until we
+// hear from the peer. Acknowledge each Hello but never an ACK.
+std::optional<PartyBlockMode> peerPartyMode;
 std::chrono::steady_clock::time_point partyHelloLastSentAt{};
 // Long enough that a hello still in flight over a high-latency relay
 // is not resent needlessly, short enough to recover a lost one before
@@ -440,26 +430,20 @@ void sendLinkPacket(const LinkBytePacket &packet) {
 }
 
 
+bool localPartyEnabled() {
+    return partyBlockMode == PartyBlockMode::On && pokemon.partyGeneration;
+}
+
 bool partyAccelerationEnabled() {
-    return partyBlockMode == PartyBlockMode::On &&
-           partyPeerHelloReceived && partyPeerEnabled;
+    return localPartyEnabled() && peerPartyMode == PartyBlockMode::On && !partyBlockFailed;
 }
 
 void sendPartyHello(bool ack) {
     if (!canCommunicate() || !netpacketSend)
         return;
-    partyHelloSent = true;
     partyHelloLastSentAt = std::chrono::steady_clock::now();
     sendLinkPacket({LinkPacketType::PartyHello, ack ? 1u : 0u,
-                    static_cast<uint8_t>(
-                        partyBlockMode == PartyBlockMode::On &&
-                        pokemon.partyGeneration ? 1 : 0)});
-}
-
-void maybeSendPartyHello() {
-    if (partyHelloSent)
-        return;
-    sendPartyHello(false);
+                    static_cast<uint8_t>(localPartyEnabled())});
 }
 
 void resetPartyBlockPhase() {
@@ -927,8 +911,7 @@ void completeLocalNetworkTransferFromQueue() {
     // sentinel; after confirmation only the ack/clock-sync tail and
     // the bulk segments remain.
     if (pokemon.partyGeneration != 1 && partyDetectorConfirmed() &&
-        partyAccelerationEnabled() && pokemon.partyGeneration &&
-        !partyBlockFailed && !partyClone && !exchange.remaining())
+        partyAccelerationEnabled() && !partyClone && !exchange.remaining())
         partyCloneExternalRole = external;
     // A published offer binds even if a later Hello disables future
     // acceleration. Detector state no longer controls this commitment.
@@ -944,8 +927,7 @@ void completeLocalNetworkTransferFromQueue() {
     } else if ((partyDetectorConfirmed() ||
                 (pokemon.partyGeneration == 1 &&
                  partyGen1Detector.candidate())) &&
-               partyAccelerationEnabled() && pokemon.partyGeneration &&
-               !partyBlockFailed) {
+               partyAccelerationEnabled()) {
         partyWindow.observe(outgoing, incoming);
         // Gen 1 also exchanges 0x60 on room entry, and its sync runs
         // are asymmetric when one player confirms earlier. A sync
@@ -1090,9 +1072,7 @@ void netpacketStart(uint16_t localId, retro_netpacket_send_t send,
     exchange = Serial::Exchange{};
     partyPhaseId = 0;
     partyBlockFailed = false;
-    partyHelloSent = false;
-    partyPeerHelloReceived = false;
-    partyPeerEnabled = false;
+    peerPartyMode.reset();
     partyHelloLastSentAt = {};
     resetPartyBlockPhase();
     netpacketDiagnostics = {};
@@ -1103,7 +1083,7 @@ void netpacketStart(uint16_t localId, retro_netpacket_send_t send,
                   localId == 0 ? "host" : "client",
                   LOTUSGB_NETPACKET_PROTOCOL_VERSION);
     logMessage(RETRO_LOG_INFO, startMessage);
-    maybeSendPartyHello();
+    sendPartyHello(false);
 }
 
 void netpacketStop() {
@@ -1116,7 +1096,7 @@ void netpacketPoll() {
     if (!canCommunicate() || !netpacketSend || !netpacketPollReceive)
         return;
     try {
-        if (!partyPeerHelloReceived &&
+        if (!peerPartyMode &&
             std::chrono::steady_clock::now() - partyHelloLastSentAt >=
                 kPartyHelloResendInterval)
             sendPartyHello(false);
@@ -1172,23 +1152,18 @@ void netpacketReceive(const void *data, size_t size, uint16_t peerId) {
         }
         if (packet->type == LinkPacketType::PartyHello) {
             const bool ack = packet->id != 0;
-            const bool enabled = packet->value != 0;
-            if (!partyPeerHelloReceived || enabled != partyPeerEnabled) {
-                partyPeerHelloReceived = true;
-                partyPeerEnabled = enabled;
+            const auto mode = packet->value ? PartyBlockMode::On : PartyBlockMode::Off;
+            if (peerPartyMode != mode) {
+                peerPartyMode = mode;
                 logMessage(RETRO_LOG_INFO,
-                           partyPeerEnabled
+                           mode == PartyBlockMode::On
                                ? "Peer party block acceleration is on"
                                : "Peer party block acceleration is off; "
                                  "keeping the byte stream");
-                if (!partyPeerEnabled && !exchange.remaining() &&
+                if (mode == PartyBlockMode::Off && !exchange.remaining() &&
                     !(exchange.pending() && exchange.pending()->offer))
                     resetPartyBlockPhase();
             }
-            // Always answer a hello with an ack, even if we already sent
-            // our hello: that first attempt may have been lost before the
-            // peer was ready, and the peer resends until it hears from us.
-            // Acks are not answered, so duplicate hellos stay idempotent.
             if (!ack)
                 sendPartyHello(true);
             return;
@@ -1225,7 +1200,7 @@ bool netpacketConnectedClient(uint16_t peerId) {
     }
     netpacketPeerId = peerId;
     netpacketConnected = true;
-    maybeSendPartyHello();
+    sendPartyHello(false);
     char message[144];
     std::snprintf(message, sizeof(message),
                   "RetroArch serial link peer connected: session_us=%llu",
@@ -1704,7 +1679,7 @@ void retro_deinit(void) {
     emulatorSystem.reset();
     publishWorkRamMap();
     clearLink();
-    resetPartyBlockPhase();
+    endNetworkCommunication(NetworkEnd::Stop);
     loadedRom.clear();
     loadedBootRom.clear();
     loadedCartridgeHasMbc7 = false;
@@ -1746,6 +1721,16 @@ void retro_set_controller_port_device(unsigned, unsigned) {}
 void retro_reset(void) {
     if (initializationFaulted || loadedRom.empty())
         return;
+    // Hello alone survives a guest reset. Outstanding wire work cannot
+    // be rebound to a new guest or safely cancelled by rewinding its ID.
+    if (canCommunicate()) {
+        if (exchange.pending() || exchange.size() || exchange.remaining()) {
+            logMessage(RETRO_LOG_WARN, "Reset interrupted serial exchange; restart Netplay");
+            endNetworkCommunication(NetworkEnd::Fatal);
+        } else {
+            resetPartyBlockPhase();
+        }
+    }
     try {
         const auto saveRam = emulatorSystem
                                  ? emulatorSystem->getSaveRamStorage()
@@ -1881,11 +1866,12 @@ void retro_run(void) {
 }
 
 size_t retro_serialize_size(void) {
+    // libretro forbids increasing this size again after Netplay stops.
     return emulatorSystem && !linkPeer ? GameBoySystem::MAX_STATE_SIZE : 0;
 }
 
 bool retro_serialize(void *data, size_t size) {
-    if (!emulatorSystem || linkPeer || emulationFaulted || !data || size < GameBoySystem::MAX_STATE_SIZE)
+    if (!retro_serialize_size() || netpacketStarted || emulationFaulted || !data || size < GameBoySystem::MAX_STATE_SIZE)
         return false;
     // Snapshot failures are recoverable: the running system is not mutated.
     bool snapshotFailed = false;
@@ -1898,7 +1884,7 @@ bool retro_serialize(void *data, size_t size) {
 }
 
 bool retro_unserialize(const void *data, size_t size) {
-    if (!emulatorSystem || linkPeer || !data)
+    if (!retro_serialize_size() || netpacketStarted || !data)
         return false;
     bool snapshotFailed = false;
     return LOTUSGB::LibretroInternal::invokeCallbackSafely(
@@ -2022,7 +2008,9 @@ void retro_unload_game(void) {
     emulatorSystem.reset();
     publishWorkRamMap();
     clearLink();
-    resetPartyBlockPhase();
+    // A delayed frontend stop still owns the snapshot gate. Never carry
+    // outstanding packets across content loads.
+    endNetworkCommunication(NetworkEnd::Fatal);
     loadedRom.clear();
     loadedBootRom.clear();
     loadedCartridgeHasMbc7 = false;
