@@ -2463,6 +2463,21 @@ void runPairingMatrix() {
             }
         }
     }
+
+    // A future cable-only profile has the same admission policy as existing
+    // cable-only cartridges, independent of its family or validation status.
+    Cartridge synthetic{42};
+    synthetic.profile = CartridgeProfile{42, "Synthetic", Language::English,
+        Family::Kanto, Wireless::No, Rtc::No, Validation::Unverified};
+    for (const Cartridge &peer : {synthetic, Cartridge{RUBY_US_REV0},
+                                  Cartridge{POKEMON_EMERALD_US_ROM_FINGERPRINT}}) {
+        assert(pairing(LinkDevice::WirelessAdapter, synthetic, peer) == Pairing::CableRequired);
+        assert(pairing(LinkDevice::WirelessAdapter, peer, synthetic) == Pairing::CableRequired);
+        assert(pairing(LinkDevice::LinkCable, synthetic, peer) == Pairing::Allowed);
+        assert(pairing(LinkDevice::LinkCable, peer, synthetic) == Pairing::Allowed);
+    }
+    assert(pairing(LinkDevice::WirelessAdapter, synthetic, Cartridge{EMERALD_JP}) ==
+           Pairing::LanguageMismatch);
 }
 
 void runJapaneseUnverifiedCheck() {

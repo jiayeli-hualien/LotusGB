@@ -35,23 +35,36 @@ SUB_FUNC_IMPL(LDRR) {
 
 SUB_FUNC_IMPL(LD_SP_HL) {
     pInstState->memMode = MEM_MODE_SLEEP;
-    pReg->getRefSP() = pReg->getRefHL();
+    pReg->getRefSP() = pReg->getHL();
 }
 
-static uint16_t& _getPushPopReg16(uint8_t op, Reg *pReg) {
-    switch((op >> 4) & 0x03) {
-        case 0: return pReg->getRefBC();
-        case 1: return pReg->getRefDE();
-        case 2: return pReg->getRefHL();
-        case 3:
+// Bits 4–5 select BC, DE, HL or SP. PUSH/POP use AF in place of SP.
+enum class PairGroup { Common, Stack };
+
+static uint16_t readPair(uint8_t opcode, Reg *reg, PairGroup group = PairGroup::Common) {
+    switch ((opcode >> 4) & 3) {
+        case 0: return reg->getBC();
+        case 1: return reg->getDE();
+        case 2: return reg->getHL();
+        default: return group == PairGroup::Stack ? reg->getAF() : reg->getRefSP();
+    }
+}
+
+static void writePair(uint8_t opcode, Reg *reg, uint16_t value,
+                      PairGroup group = PairGroup::Common) {
+    switch ((opcode >> 4) & 3) {
+        case 0: reg->setBC(value); break;
+        case 1: reg->setDE(value); break;
+        case 2: reg->setHL(value); break;
         default:
-            return pReg->getRefAF();
+            if (group == PairGroup::Stack) reg->setAF(value);
+            else reg->getRefSP() = value;
     }
 }
 
 SUB_FUNC_IMPL(PUSH_LD_A16_RR) {
     pInstState->memMode = MEM_MODE_SLEEP;
-    pInstState->a16Addr = _getPushPopReg16(pInstState->opcode, pReg);
+    pInstState->a16Addr = readPair(pInstState->opcode, pReg, PairGroup::Stack);
     // The IDU decrements SP in PUSH's internal M-cycle, before either write.
     pInstState->iduActive = true; pInstState->iduAddress = pReg->getRefSP();
     --pReg->getRefSP();
@@ -59,7 +72,7 @@ SUB_FUNC_IMPL(PUSH_LD_A16_RR) {
 
 SUB_FUNC_IMPL(POP_LD_R16_MEM16) {
     pInstState->memMode = MEM_MODE_FETCH;
-    _getPushPopReg16(pInstState->opcode, pReg) = pInstState->a16Addr;
+    writePair(pInstState->opcode, pReg, pInstState->a16Addr, PairGroup::Stack);
     // The low, unused bits of F are always zero on the Game Boy CPU.
     pReg->getRefF() = pReg->getRefF() & 0xF0;
 }
@@ -71,46 +84,23 @@ SUB_FUNC_IMPL(MemReadPC) {
     pInstState->iduActive = true; pInstState->iduAddress = pInstState->memAddr;
 }
 
-static uint16_t& _getIndreictRegBC_DE(InstState *pInstState, Reg *pReg) {
-    switch(pInstState->opcode) {
-        case 0x02:
-        case 0x0A:
-            return pReg->getRefBC();
-        case 0x12:
-        case 0x1A:
-        default:
-            return pReg->getRefDE();
-    }
-}
-
-static uint16_t& _getCommonReg16(uint8_t opcode, Reg *pReg) {
-    switch((opcode >> 4)&0x3) {
-        case 0: return pReg->getRefBC();
-        case 1: return pReg->getRefDE();
-        case 2: return pReg->getRefHL();
-        case 3:
-        default:
-            return pReg->getRefSP();
-    }
-}
-
-
-
 SUB_FUNC_IMPL(MemReadIndirectHLDec) {
     pInstState->memMode = MEM_MODE_READ;
-    pInstState->memAddr = pReg->getRefHL()--;
+    pInstState->memAddr = pReg->getHL();
+    pReg->setHL(static_cast<uint16_t>(pInstState->memAddr - 1));
     pInstState->iduActive = true; pInstState->iduAddress = pInstState->memAddr;
 }
 
 SUB_FUNC_IMPL(MemReadIndirectHLInc) {
     pInstState->memMode = MEM_MODE_READ;
-    pInstState->memAddr = pReg->getRefHL()++;
+    pInstState->memAddr = pReg->getHL();
+    pReg->setHL(static_cast<uint16_t>(pInstState->memAddr + 1));
     pInstState->iduActive = true; pInstState->iduAddress = pInstState->memAddr;
 }
 
 SUB_FUNC_IMPL(MemReadIndirectBC_DE) {
     pInstState->memMode = MEM_MODE_READ;
-    pInstState->memAddr = _getIndreictRegBC_DE(pInstState, pReg);
+    pInstState->memAddr = readPair(pInstState->opcode, pReg);
 }
 
 SUB_FUNC_IMPL_STATE_ONLY(MemReadIndirectA16) {
@@ -137,7 +127,7 @@ SUB_FUNC_IMPL(ReadA16MSB) {
 
 SUB_FUNC_IMPL(MemWriteIndirectHL) {
     pInstState->memMode = MEM_MODE_WRITE;
-    pInstState->memAddr = pReg->getRefHL();
+    pInstState->memAddr = pReg->getHL();
     uint8_t *rhs = getRegRHS(pInstState->opcode, pReg);
     if (rhs)
         pInstState->memValue = *rhs;
@@ -145,21 +135,23 @@ SUB_FUNC_IMPL(MemWriteIndirectHL) {
 
 SUB_FUNC_IMPL(MemWriteIndirectHLDec) {
     pInstState->memMode = MEM_MODE_WRITE;
-    pInstState->memAddr = pReg->getRefHL()--;
+    pInstState->memAddr = pReg->getHL();
+    pReg->setHL(static_cast<uint16_t>(pInstState->memAddr - 1));
     pInstState->iduActive = true; pInstState->iduAddress = pInstState->memAddr;
     pInstState->memValue = pReg->getRefA();
 }
 
 SUB_FUNC_IMPL(MemWriteIndirectHLInc) {
     pInstState->memMode = MEM_MODE_WRITE;
-    pInstState->memAddr = pReg->getRefHL()++;
+    pInstState->memAddr = pReg->getHL();
+    pReg->setHL(static_cast<uint16_t>(pInstState->memAddr + 1));
     pInstState->iduActive = true; pInstState->iduAddress = pInstState->memAddr;
     pInstState->memValue = pReg->getRefA();
 }
 
 SUB_FUNC_IMPL(MemWriteIndirectBC_DE) {
     pInstState->memMode = MEM_MODE_WRITE;
-    pInstState->memAddr = _getIndreictRegBC_DE(pInstState, pReg);
+    pInstState->memAddr = readPair(pInstState->opcode, pReg);
     pInstState->memValue = pReg->getRefA();
 }
 
@@ -198,7 +190,7 @@ SUB_FUNC_IMPL(LD_A_MEMVAL) {
 }
 
 SUB_FUNC_IMPL(LD_R16_MEM16) {
-    _getCommonReg16(pInstState->opcode, pReg) = pInstState->a16Addr;
+    writePair(pInstState->opcode, pReg, pInstState->a16Addr);
 }
 
 SUB_FUNC_IMPL(PUSH_A16_MSB) {
@@ -358,7 +350,7 @@ SUB_FUNC_IMPL(IncR) {
 SUB_FUNC_IMPL(MemIncWriteIndirectHL) {
     _incUint8Common(&pInstState->memValue, pReg);
     pInstState->memMode = MEM_MODE_WRITE;
-    pInstState->memAddr = pReg->getRefHL();
+    pInstState->memAddr = pReg->getHL();
 }
 
 static inline void _decUint8Common(uint8_t *lhs, Reg *pReg) {
@@ -379,7 +371,7 @@ SUB_FUNC_IMPL(DecR) {
 SUB_FUNC_IMPL(MemDecWriteIndirectHL) {
     _decUint8Common(&pInstState->memValue, pReg);
     pInstState->memMode = MEM_MODE_WRITE;
-    pInstState->memAddr = pReg->getRefHL();
+    pInstState->memAddr = pReg->getHL();
 }
 
 
@@ -499,7 +491,7 @@ SUB_FUNC_IMPL(LD_PC_MEM16) {
 }
 
 SUB_FUNC_IMPL_REG_ONLY(LD_PC_HL) {
-    pReg->getRefPC() = pReg->getRefHL();
+    pReg->getRefPC() = pReg->getHL();
 }
 
 static inline bool _jpConditionTrue(const uint8_t &op, const GB_Flag &flag) {
@@ -586,12 +578,12 @@ SUB_FUNC_IMPL(LD_MEM16_PC) {
     --pReg->getRefSP();
 }
 
-static inline uint8_t __getRstAddr(const uint8_t &op) {
+static inline uint8_t getRstAddr(const uint8_t &op) {
     return GET_LSB(((op>>3)&7)<<3);// id * 8, id = bit[3 ... 5]
 }
 
 SUB_FUNC_IMPL(RST) {
-    pReg->getRefPC() = __getRstAddr(pInstState->opcode);
+    pReg->getRefPC() = getRstAddr(pInstState->opcode);
 }
 
 SUB_FUNC_IMPL_STATE_ONLY(Halt) {
@@ -615,24 +607,24 @@ SUB_FUNC_IMPL_STATE_ONLY(EI) {
 
 SUB_FUNC_IMPL(IncRR) {
     pInstState->iduActive = true;
-    pInstState->iduAddress = _getCommonReg16(pInstState->opcode, pReg);
-    ++_getCommonReg16(pInstState->opcode, pReg);
+    pInstState->iduAddress = readPair(pInstState->opcode, pReg);
+    writePair(pInstState->opcode, pReg, static_cast<uint16_t>(pInstState->iduAddress + 1));
     // The IDU updates the pair during the instruction's internal M-cycle.
     pInstState->memMode = MEM_MODE_SLEEP;
 }
 
 SUB_FUNC_IMPL(DecRR) {
     pInstState->iduActive = true;
-    pInstState->iduAddress = _getCommonReg16(pInstState->opcode, pReg);
-    --_getCommonReg16(pInstState->opcode, pReg);
+    pInstState->iduAddress = readPair(pInstState->opcode, pReg);
+    writePair(pInstState->opcode, pReg, static_cast<uint16_t>(pInstState->iduAddress - 1));
     // The IDU updates the pair during the instruction's internal M-cycle.
     pInstState->memMode = MEM_MODE_SLEEP;
 }
 
 SUB_FUNC_IMPL(Add_HL_RR_LSB) {
-    const uint8_t lhs = static_cast<uint8_t>(pReg->getRefHL());
+    const uint8_t lhs = static_cast<uint8_t>(pReg->getHL());
     const uint8_t rhs = static_cast<uint8_t>(
-        _getCommonReg16(pInstState->opcode, pReg));
+        readPair(pInstState->opcode, pReg));
     const unsigned sum = static_cast<unsigned>(lhs) + rhs;
     GB_Flag flag;
     pReg->getFlag(flag);
@@ -648,7 +640,7 @@ SUB_FUNC_IMPL(Add_HL_RR_MSB) {
     const uint8_t carryIn = pReg->getFlag().C;
     const uint8_t lhs = pReg->getRefH();
     const uint8_t rhs = static_cast<uint8_t>(
-        _getCommonReg16(pInstState->opcode, pReg) >> 8);
+        readPair(pInstState->opcode, pReg) >> 8);
     const unsigned sum = static_cast<unsigned>(lhs) + rhs + carryIn;
     GB_Flag flag;
     pReg->getFlag(flag);

@@ -22,6 +22,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -485,7 +486,7 @@ void logRemoteSioState() {
     char message[160];
     std::snprintf(message, sizeof(message),
                   "GBA Netplay SIO state: mode=%u SIOCNT=%04X RCNT=%04X data=%08X send=%04X",
-                  (control >> 12) & 3, control, rc,
+                  static_cast<unsigned>((control >> 12) & 3), control, rc,
                   gbaSystem->read32(0x04000120),
                   gbaSystem->read16(0x0400012A));
     logMessage(RETRO_LOG_INFO, message);
@@ -818,15 +819,30 @@ constexpr bool emeraldProbeProgressHost(uint64_t id) {
     return id == POKEMON_EMERALD_US_ROM_FINGERPRINT || id == EMERALD_JP;
 }
 
-constexpr char RUBY_SAPPHIRE_WIRELESS_ERROR[] =
-    "Ruby/Sapphire do not support the Wireless Adapter. Use Link Cable.";
+constexpr char GENERIC_WIRELESS_ERROR[] =
+    "A cartridge does not support the Wireless Adapter. Use Link Cable.";
 
-constexpr const char *pairingError(Pairing result) {
+constexpr const char *wirelessError(const std::optional<CartridgeProfile> &profile) {
+    if (!profile || profile->supports(LinkDevice::WirelessAdapter))
+        return nullptr;
+    return profile->wirelessError ? profile->wirelessError : GENERIC_WIRELESS_ERROR;
+}
+
+constexpr const char *pairingError(Pairing result,
+                                   const std::optional<CartridgeProfile> &local,
+                                   const std::optional<CartridgeProfile> &peer) {
     switch (result) {
     case Pairing::Allowed: return nullptr;
     case Pairing::LanguageMismatch:
         return "Japanese and English cartridges cannot link with each other.";
-    case Pairing::CableRequired: return RUBY_SAPPHIRE_WIRELESS_ERROR;
+    case Pairing::CableRequired: {
+        const char *a = wirelessError(local);
+        const char *b = wirelessError(peer);
+        // Both orders must give useful guidance, even with different restrictions.
+        if (a && b && std::string_view(a) != std::string_view(b))
+            return GENERIC_WIRELESS_ERROR;
+        return a ? a : (b ? b : GENERIC_WIRELESS_ERROR);
+    }
     case Pairing::UnknownPair:
         return "Unsupported cartridge compatibility: GBA Netplay requires "
                "identical ROMs or a supported cartridge pair";
@@ -834,16 +850,36 @@ constexpr const char *pairingError(Pairing result) {
     return "Invalid GBA Netplay pairing";
 }
 
-constexpr const char *localAdmissionError(LinkDevice device, const Cartridge &local,
+constexpr const char *localAdmissionError(LinkDevice device,
+                                          const std::optional<CartridgeProfile> &profile,
                                           bool rfuEnabled) {
     if (device == LinkDevice::LinkCable)
-        return local.profile && local.profile->supports(device) ? nullptr :
+        return profile && profile->supports(device) ? nullptr :
             "Unsupported cartridge compatibility: unsupported Pokemon Link Cable cartridge";
-    if (local.profile && !local.profile->supports(device))
-        return RUBY_SAPPHIRE_WIRELESS_ERROR;
-    return local.profile && rfuEnabled ? nullptr :
+    if (const char *error = wirelessError(profile))
+        return error;
+    return profile && rfuEnabled ? nullptr :
         "Unsupported cartridge compatibility: Wireless Adapter requires a supported Pokemon RFU profile";
 }
+
+// A future cable-only profile must not inherit Ruby/Sapphire-specific text.
+static_assert([] {
+    constexpr std::optional<CartridgeProfile> synthetic{CartridgeProfile{
+        42, "Synthetic", Language::English, Family::Kanto, Wireless::No,
+        Rtc::No, Validation::Unverified}};
+    constexpr auto ruby = findProfile(RUBY_US_REV0);
+    constexpr auto emerald = findProfile(POKEMON_EMERALD_US_ROM_FINGERPRINT);
+    constexpr auto device = LinkDevice::WirelessAdapter;
+    const auto genericPairingError = [](const auto &a, const auto &b) {
+        return std::string_view(pairingError(Pairing::CableRequired, a, b)) ==
+            GENERIC_WIRELESS_ERROR;
+    };
+    return std::string_view(localAdmissionError(device, synthetic, false)) ==
+               GENERIC_WIRELESS_ERROR &&
+        genericPairingError(synthetic, synthetic) &&
+        genericPairingError(synthetic, emerald) && genericPairingError(emerald, synthetic) &&
+        genericPairingError(synthetic, ruby) && genericPairingError(ruby, synthetic);
+}());
 
 constexpr std::optional<size_t> expectedRtcSize(const Cartridge &cart) {
     if (!cart.profile) return std::nullopt;
@@ -923,12 +959,14 @@ void receiveStartup(const uint8_t *data, size_t size) {
                       deviceName(data[21]));
         throw std::runtime_error(message);
     }
-    if (const char *error = pairingError(pairing(loadedLinkDevice, local, peer)))
+    if (const char *error = pairingError(pairing(loadedLinkDevice, local, peer),
+                                         local.profile, peer.profile))
         throw std::runtime_error(error);
     if (local.unverified() || peer.unverified()) {
         char message[224];
         std::snprintf(message, sizeof(message),
-                      "GBA Netplay unverified Japanese pairing: %s <-> %s via %s; not a Verified combination, save risk is the player's",
+                      "GBA Netplay unverified%s pairing: %s <-> %s via %s; not a Verified combination, save risk is the player's",
+                      local.profile->language == Language::Japanese ? " Japanese" : "",
                       local.profile->name, peer.profile->name,
                       loadedLinkDevice == LinkDevice::LinkCable
                           ? "Link Cable" : "Wireless Adapter");
@@ -1180,7 +1218,8 @@ void applyPeerReady() {
 void startRemoteEmulation() {
     const bool cable = loadedLinkDevice == LinkDevice::LinkCable;
     const auto &cart = localCartridge();
-    if (const char *error = localAdmissionError(loadedLinkDevice, cart, hasPokemonRfuProfile())) {
+    if (const char *error = localAdmissionError(loadedLinkDevice, cart.profile,
+                                                hasPokemonRfuProfile())) {
         failNetplay(error);
         return;
     }
@@ -1191,9 +1230,10 @@ void startRemoteEmulation() {
     if (unverified) {
         char message[224];
         std::snprintf(message, sizeof(message),
-                      "GBA Netplay unverified Japanese cartridge profile: %s revision %u via %s; not a Verified combination",
+                      "GBA Netplay unverified%s cartridge profile: %s revision %u via %s; not a Verified combination",
+                      profile->language == Language::Japanese ? " Japanese" : "",
                       profile->name,
-                      loadedRom.size() > 0xBC ? loadedRom[0xBC] : 0,
+                      loadedRom.size() > 0xBC ? static_cast<unsigned>(loadedRom[0xBC]) : 0u,
                       cable ? "Link Cable" : "Wireless Adapter");
         logMessage(RETRO_LOG_WARN, message);
     }
@@ -1262,7 +1302,8 @@ void startRemoteEmulation() {
         net.guestFrameMeasurementStarted = true;
         char message[128];
         std::snprintf(message, sizeof(message), "GBA Netplay started buffered Pokemon cable (%s)",
-                      unverified ? "unverified Japanese profile" : profile->name);
+                      unverified ? (profile->language == Language::Japanese
+                          ? "unverified Japanese profile" : "unverified profile") : profile->name);
         logMessage(RETRO_LOG_INFO, message);
         return;
     }
@@ -1381,7 +1422,7 @@ void receiveDataBlock(const uint8_t *data, size_t size) {
         return;
     }
     if (!result.accepted()) {
-        const char *reason = "unknown";
+        const char *reason;
         switch (result.reason) {
         case GbaSystem::RemoteMultiplayerDataBlockRejectReason::None:
             reason = "none";
@@ -1404,6 +1445,9 @@ void receiveDataBlock(const uint8_t *data, size_t size) {
             break;
         case GbaSystem::RemoteMultiplayerDataBlockRejectReason::ChecksumMismatch:
             reason = "payload-checksum-mismatch";
+            break;
+        default:
+            reason = "unknown";
             break;
         }
         char message[256];

@@ -88,13 +88,41 @@ void setFlags(Reg &reg, bool z, bool n, bool h, bool c) {
     reg.setFlag(flags);
 }
 
-uint16_t& commonPairRef(Reg &reg, unsigned pairIndex) {
+uint16_t commonPair(Reg &reg, unsigned pairIndex) {
     switch (pairIndex) {
-        case 0: return reg.getRefBC();
-        case 1: return reg.getRefDE();
-        case 2: return reg.getRefHL();
+        case 0: return reg.getBC();
+        case 1: return reg.getDE();
+        case 2: return reg.getHL();
         default: return reg.getRefSP();
     }
+}
+
+void setCommonPair(Reg &reg, unsigned pairIndex, uint16_t value) {
+    switch (pairIndex) {
+        case 0: reg.setBC(value); break;
+        case 1: reg.setDE(value); break;
+        case 2: reg.setHL(value); break;
+        default: reg.getRefSP() = value;
+    }
+}
+
+void testRegisterPairs() {
+    Reg reg;
+    auto check = [&](auto read, auto write, uint8_t &high, uint8_t &low) {
+        expect((reg.*read)() == 0, "register pair starts at zero");
+        for (unsigned value = 0; value <= 0xFFFF; ++value) {
+            (reg.*write)(static_cast<uint16_t>(value));
+            expect(high == value / 256 && low == value % 256, "pair splits into high and low bytes");
+            high ^= 0xFF;
+            expect((reg.*read)() == (value ^ 0xFF00), "high byte preserves low byte");
+            low ^= 0xFF;
+            expect((reg.*read)() == (value ^ 0xFFFF), "low byte preserves high byte");
+        }
+    };
+    check(&Reg::getAF, &Reg::setAF, reg.getRefA(), reg.getRefF());
+    check(&Reg::getBC, &Reg::setBC, reg.getRefB(), reg.getRefC());
+    check(&Reg::getDE, &Reg::setDE, reg.getRefD(), reg.getRefE());
+    check(&Reg::getHL, &Reg::setHL, reg.getRefH(), reg.getRefL());
 }
 
 uint8_t& byteRegisterRef(Reg &reg, unsigned index) {
@@ -208,7 +236,7 @@ void testBitHlUsesReadAndNextFetchCycles() {
             expect(nextOpcode.success && nextOpcode.fetchedNewInst &&
                        nextOpcode.tCyclesElapsed == T_CYCLES_PER_M_CYCLE &&
                        f.memory.reads == std::vector<uint16_t>{0x0001, 0xC000, 0x0002} &&
-                       f.memory.writes.empty() && reg.getRefHL() == 0xC000,
+                       f.memory.writes.empty() && reg.getHL() == 0xC000,
                    "BIT b,(HL) fetches the next opcode after exactly three M-cycles");
             expect(flags.Z == expectedZero && !flags.N && flags.H && flags.C,
                    "BIT b,(HL) updates Z/N/H and preserves C at the next-fetch boundary");
@@ -514,7 +542,7 @@ void testHlAluReadsBeforeUpdatingAccumulatorAndFlags() {
         expect(nextOpcode.success && nextOpcode.fetchedNewInst &&
                    f.memory.reads == std::vector<uint16_t>{0xC000, 0x0001} &&
                    f.memory.writes.empty() && reg.getRefA() == test.expectedAccumulator &&
-                   reg.getRefHL() == 0xC000 && reg.getRefPC() == 2,
+                   reg.getHL() == 0xC000 && reg.getRefPC() == 2,
                "ALU (HL) updates A with the next-opcode fetch in M3");
         expect(flags.Z == test.z && flags.N == test.n && flags.H == test.h &&
                    flags.C == test.c,
@@ -645,11 +673,11 @@ void testIndirectLoadsReadOldAddressAndUpdateAtCorrectPhase() {
         Reg reg = f.cpu.getReg();
         reg.getRefA() = 0x42;
         if (test.opcode == 0x0A)
-            reg.getRefBC() = test.initialPair;
+            reg.setBC(test.initialPair);
         else if (test.opcode == 0x1A)
-            reg.getRefDE() = test.initialPair;
+            reg.setDE(test.initialPair);
         else
-            reg.getRefHL() = test.initialPair;
+            reg.setHL(test.initialPair);
         setFlags(reg, true, true, true, true);
         f.cpu.setReg(reg);
         f.memory.bytes[test.readAddress] = test.memoryValue;
@@ -663,13 +691,13 @@ void testIndirectLoadsReadOldAddressAndUpdateAtCorrectPhase() {
                    reg.getRefPC() == 1 && flags.Z && flags.N && flags.H && flags.C,
                "indirect A load reads through the old address before committing A");
         if (test.opcode == 0x0A) {
-            expect(reg.getRefBC() == test.expectedPair,
+            expect(reg.getBC() == test.expectedPair,
                    "LD A,(BC) leaves BC unchanged after the data read");
         } else if (test.opcode == 0x1A) {
-            expect(reg.getRefDE() == test.expectedPair,
+            expect(reg.getDE() == test.expectedPair,
                    "LD A,(DE) leaves DE unchanged after the data read");
         } else {
-            expect(reg.getRefHL() == test.expectedPair,
+            expect(reg.getHL() == test.expectedPair,
                    "LD A,(HL+/-) updates HL during the memory-read M-cycle");
         }
 
@@ -683,13 +711,13 @@ void testIndirectLoadsReadOldAddressAndUpdateAtCorrectPhase() {
                    reg.getRefPC() == 2 && flags.Z && flags.N && flags.H && flags.C,
                "indirect A load commits data while fetching the next opcode in M3");
         if (test.opcode == 0x0A) {
-            expect(reg.getRefBC() == test.expectedPair,
+            expect(reg.getBC() == test.expectedPair,
                    "LD A,(BC) preserves BC through completion");
         } else if (test.opcode == 0x1A) {
-            expect(reg.getRefDE() == test.expectedPair,
+            expect(reg.getDE() == test.expectedPair,
                    "LD A,(DE) preserves DE through completion");
         } else {
-            expect(reg.getRefHL() == test.expectedPair,
+            expect(reg.getHL() == test.expectedPair,
                    "LD A,(HL+/-) retains its incremented or decremented HL");
         }
     }
@@ -714,11 +742,11 @@ void testIndirectStoresWriteOldAddressAndUpdateAtCorrectPhase() {
         Reg reg = f.cpu.getReg();
         reg.getRefA() = 0x96;
         if (test.opcode == 0x02)
-            reg.getRefBC() = test.initialPair;
+            reg.setBC(test.initialPair);
         else if (test.opcode == 0x12)
-            reg.getRefDE() = test.initialPair;
+            reg.setDE(test.initialPair);
         else
-            reg.getRefHL() = test.initialPair;
+            reg.setHL(test.initialPair);
         setFlags(reg, true, true, true, true);
         f.cpu.setReg(reg);
 
@@ -734,13 +762,13 @@ void testIndirectStoresWriteOldAddressAndUpdateAtCorrectPhase() {
                    reg.getRefPC() == 1 && flags.Z && flags.N && flags.H && flags.C,
                "indirect A store writes A to the original address in M2 without changing flags");
         if (test.opcode == 0x02) {
-            expect(reg.getRefBC() == test.expectedPair,
+            expect(reg.getBC() == test.expectedPair,
                    "LD (BC),A leaves BC unchanged during its data-write phase");
         } else if (test.opcode == 0x12) {
-            expect(reg.getRefDE() == test.expectedPair,
+            expect(reg.getDE() == test.expectedPair,
                    "LD (DE),A leaves DE unchanged during its data-write phase");
         } else {
-            expect(reg.getRefHL() == test.expectedPair,
+            expect(reg.getHL() == test.expectedPair,
                    "LD (HL+/-),A updates HL in the data-write M-cycle");
         }
 
@@ -754,13 +782,13 @@ void testIndirectStoresWriteOldAddressAndUpdateAtCorrectPhase() {
                    reg.getRefPC() == 2 && flags.Z && flags.N && flags.H && flags.C,
                "indirect A store fetches the next opcode after its M2 write");
         if (test.opcode == 0x02) {
-            expect(reg.getRefBC() == test.expectedPair,
+            expect(reg.getBC() == test.expectedPair,
                    "LD (BC),A preserves BC through completion");
         } else if (test.opcode == 0x12) {
-            expect(reg.getRefDE() == test.expectedPair,
+            expect(reg.getDE() == test.expectedPair,
                    "LD (DE),A preserves DE through completion");
         } else {
-            expect(reg.getRefHL() == test.expectedPair,
+            expect(reg.getHL() == test.expectedPair,
                    "LD (HL+/-),A retains the updated HL through completion");
         }
     }
@@ -862,13 +890,13 @@ void testSpOffsetFlagsAndCycles() {
         CpuFixture f{{0x0000, 0xF8}, {0x0001, test.offset}, {0x0002, 0x00}};
         Reg reg = f.cpu.getReg();
         reg.getRefSP() = test.sp;
-        reg.getRefHL() = 0xBEEF;
+        reg.setHL(0xBEEF);
         setFlags(reg, true, true, false, false);
         f.cpu.setReg(reg);
 
         const auto operandRead = f.cpu.stepOneCycle();
         expect(operandRead.success && !operandRead.fetchedNewInst &&
-                   f.cpu.getReg().getRefHL() == 0xBEEF,
+                   f.cpu.getReg().getHL() == 0xBEEF,
                "LD HL,SP+e8 reads the immediate before changing HL");
         const auto lowByte = f.cpu.stepOneCycle();
         reg = f.cpu.getReg();
@@ -876,7 +904,7 @@ void testSpOffsetFlagsAndCycles() {
         const uint16_t intermediateHL = static_cast<uint16_t>(
             0xBE00 | static_cast<uint8_t>(test.sp + test.offset));
         expect(lowByte.success && !lowByte.fetchedNewInst &&
-                   reg.getRefHL() == intermediateHL && reg.getRefSP() == test.sp,
+                   reg.getHL() == intermediateHL && reg.getRefSP() == test.sp,
                "LD HL,SP+e8 updates L in the low-byte M-cycle");
         expect(!lowFlags.Z && !lowFlags.N && lowFlags.H == test.h &&
                    lowFlags.C == test.c,
@@ -886,7 +914,7 @@ void testSpOffsetFlagsAndCycles() {
         reg = f.cpu.getReg();
         const GB_Flag flags = reg.getFlag();
         expect(highByte.success && highByte.fetchedNewInst &&
-                   reg.getRefHL() == test.result && reg.getRefSP() == test.sp,
+                   reg.getHL() == test.result && reg.getRefSP() == test.sp,
                "LD HL,SP+e8 updates H and fetches in the final M-cycle");
         expect(!flags.Z && !flags.N && flags.H == test.h && flags.C == test.c,
                "LD HL,SP+e8 preserves the low-byte H/C results");
@@ -963,7 +991,7 @@ void testLdSpFromHlMcycle() {
     CpuFixture f{{0x0000, 0xF9}, {0x0001, 0x00}};
     Reg reg = f.cpu.getReg();
     reg.getRefSP() = 0x1234;
-    reg.getRefHL() = 0xABCD;
+    reg.setHL(0xABCD);
     setFlags(reg, true, true, true, true);
     f.cpu.setReg(reg);
 
@@ -971,7 +999,7 @@ void testLdSpFromHlMcycle() {
     reg = f.cpu.getReg();
     const GB_Flag transferFlags = reg.getFlag();
     expect(transfer.success && !transfer.fetchedNewInst &&
-               reg.getRefSP() == 0xABCD && reg.getRefHL() == 0xABCD &&
+               reg.getRefSP() == 0xABCD && reg.getHL() == 0xABCD &&
                reg.getRefPC() == 1 && f.memory.reads.empty(),
            "LD SP,HL transfers the pair during its internal M-cycle without bus access");
     expect(transferFlags.Z && transferFlags.N && transferFlags.H && transferFlags.C,
@@ -991,7 +1019,7 @@ void testLdSpFromHlMcycle() {
 void testJpHlFetchesAtTargetInSameMcycle() {
     CpuFixture f{{0x0000, 0xE9}, {0x1234, 0x00}};
     Reg reg = f.cpu.getReg();
-    reg.getRefHL() = 0x1234;
+    reg.setHL(0x1234);
     setFlags(reg, true, true, true, true);
     f.cpu.setReg(reg);
 
@@ -1000,7 +1028,7 @@ void testJpHlFetchesAtTargetInSameMcycle() {
     const GB_Flag flags = reg.getFlag();
     expect(jump.success && jump.fetchedNewInst &&
                jump.tCyclesElapsed == T_CYCLES_PER_M_CYCLE &&
-               reg.getRefHL() == 0x1234 && reg.getRefPC() == 0x1235 &&
+               reg.getHL() == 0x1234 && reg.getRefPC() == 0x1235 &&
                f.memory.reads == std::vector<uint16_t>{0x1234},
            "JP HL fetches the target opcode in the jump's M-cycle");
     expect(flags.Z && flags.N && flags.H && flags.C,
@@ -1055,21 +1083,21 @@ void testImmediate16BitLoadPhases() {
         CpuFixture f{{0x0000, loadPairOpcodes[pairIndex]},
                      {0x0001, 0x34}, {0x0002, 0x12}, {0x0003, 0x00}};
         Reg reg = f.cpu.getReg();
-        commonPairRef(reg, pairIndex) = 0xA5A5;
+        setCommonPair(reg, pairIndex, 0xA5A5);
         setFlags(reg, true, true, true, true);
         f.cpu.setReg(reg);
 
         const auto lowByte = f.cpu.stepOneCycle();
         reg = f.cpu.getReg();
         expect(lowByte.success && !lowByte.fetchedNewInst &&
-                   commonPairRef(reg, pairIndex) == 0xA5A5 &&
+                   commonPair(reg, pairIndex) == 0xA5A5 &&
                    reg.getRefPC() == 2 && f.memory.reads == std::vector<uint16_t>{1},
                "LD rr,d16 reads the low immediate byte without committing the pair");
 
         const auto highByte = f.cpu.stepOneCycle();
         reg = f.cpu.getReg();
         expect(highByte.success && !highByte.fetchedNewInst &&
-                   commonPairRef(reg, pairIndex) == 0xA5A5 &&
+                   commonPair(reg, pairIndex) == 0xA5A5 &&
                    reg.getRefPC() == 3 &&
                    f.memory.reads == std::vector<uint16_t>({1, 2}),
                "LD rr,d16 reads the high immediate byte before pair commit");
@@ -1078,7 +1106,7 @@ void testImmediate16BitLoadPhases() {
         reg = f.cpu.getReg();
         const GB_Flag flags = reg.getFlag();
         expect(commit.success && commit.fetchedNewInst &&
-                   commonPairRef(reg, pairIndex) == 0x1234 && reg.getRefPC() == 4 &&
+                   commonPair(reg, pairIndex) == 0x1234 && reg.getRefPC() == 4 &&
                    f.memory.reads == std::vector<uint16_t>({1, 2, 3}),
                "LD rr,d16 commits the pair with the next opcode fetch");
         expect(flags.Z && flags.N && flags.H && flags.C,
@@ -1133,14 +1161,14 @@ void testSixteenBitArithmeticMcyclePhases() {
     for (unsigned pairIndex = 0; pairIndex < 4; ++pairIndex) {
         CpuFixture inc{{0x0000, incOpcodes[pairIndex]}, {0x0001, 0x00}};
         Reg reg = inc.cpu.getReg();
-        commonPairRef(reg, pairIndex) = 0xFFFF;
+        setCommonPair(reg, pairIndex, 0xFFFF);
         setFlags(reg, true, true, true, true);
         inc.cpu.setReg(reg);
 
         const auto incInternal = inc.cpu.stepOneCycle();
         reg = inc.cpu.getReg();
         expect(incInternal.success && !incInternal.fetchedNewInst &&
-                   commonPairRef(reg, pairIndex) == 0x0000 && inc.memory.reads.empty(),
+                   commonPair(reg, pairIndex) == 0x0000 && inc.memory.reads.empty(),
                "INC rr updates through the IDU in its first internal M-cycle");
         const GB_Flag incFlags = reg.getFlag();
         expect(incFlags.Z && incFlags.N && incFlags.H && incFlags.C,
@@ -1148,20 +1176,20 @@ void testSixteenBitArithmeticMcyclePhases() {
         const auto incFetch = inc.cpu.stepOneCycle();
         reg = inc.cpu.getReg();
         expect(incFetch.success && incFetch.fetchedNewInst &&
-                   commonPairRef(reg, pairIndex) == 0x0000 &&
+                   commonPair(reg, pairIndex) == 0x0000 &&
                    inc.memory.reads == std::vector<uint16_t>{0x0001},
                "INC rr fetches the next opcode after the IDU cycle");
 
         CpuFixture dec{{0x0000, decOpcodes[pairIndex]}, {0x0001, 0x00}};
         reg = dec.cpu.getReg();
-        commonPairRef(reg, pairIndex) = 0x0000;
+        setCommonPair(reg, pairIndex, 0x0000);
         setFlags(reg, true, true, true, true);
         dec.cpu.setReg(reg);
 
         const auto decInternal = dec.cpu.stepOneCycle();
         reg = dec.cpu.getReg();
         expect(decInternal.success && !decInternal.fetchedNewInst &&
-                   commonPairRef(reg, pairIndex) == 0xFFFF && dec.memory.reads.empty(),
+                   commonPair(reg, pairIndex) == 0xFFFF && dec.memory.reads.empty(),
                "DEC rr updates through the IDU in its first internal M-cycle");
         const GB_Flag decFlags = reg.getFlag();
         expect(decFlags.Z && decFlags.N && decFlags.H && decFlags.C,
@@ -1169,7 +1197,7 @@ void testSixteenBitArithmeticMcyclePhases() {
         const auto decFetch = dec.cpu.stepOneCycle();
         reg = dec.cpu.getReg();
         expect(decFetch.success && decFetch.fetchedNewInst &&
-                   commonPairRef(reg, pairIndex) == 0xFFFF &&
+                   commonPair(reg, pairIndex) == 0xFFFF &&
                    dec.memory.reads == std::vector<uint16_t>{0x0001},
                "DEC rr fetches the next opcode after the IDU cycle");
     }
@@ -1197,9 +1225,9 @@ void testSixteenBitArithmeticMcyclePhases() {
     for (const auto &test : addCases) {
         CpuFixture add{{0x0000, test.opcode}, {0x0001, 0x00}};
         Reg reg = add.cpu.getReg();
-        reg.getRefHL() = test.initialHL;
+        reg.setHL(test.initialHL);
         if (test.sourcePair != 2)
-            commonPairRef(reg, test.sourcePair) = test.source;
+            setCommonPair(reg, test.sourcePair, test.source);
         setFlags(reg, true, true, false, false);
         add.cpu.setReg(reg);
 
@@ -1207,7 +1235,7 @@ void testSixteenBitArithmeticMcyclePhases() {
         reg = add.cpu.getReg();
         const GB_Flag lowFlags = reg.getFlag();
         expect(lowByte.success && !lowByte.fetchedNewInst &&
-                   reg.getRefHL() == test.afterLowByte && add.memory.reads.empty(),
+                   reg.getHL() == test.afterLowByte && add.memory.reads.empty(),
                "ADD HL,rr updates L in its low-byte ALU M-cycle");
         expect(lowFlags.Z && !lowFlags.N && lowFlags.H == test.lowHalfCarry &&
                    lowFlags.C == test.lowCarry,
@@ -1217,7 +1245,7 @@ void testSixteenBitArithmeticMcyclePhases() {
         reg = add.cpu.getReg();
         const GB_Flag finalFlags = reg.getFlag();
         expect(highByte.success && highByte.fetchedNewInst &&
-                   reg.getRefHL() == test.result &&
+                   reg.getHL() == test.result &&
                    add.memory.reads == std::vector<uint16_t>{0x0001},
                "ADD HL,rr updates H and fetches after its high-byte ALU M-cycle");
         expect(finalFlags.Z && !finalFlags.N &&
@@ -1230,7 +1258,7 @@ void testPushBusOrder() {
     CpuFixture f{{0x0000, 0xC5}, {0x0001, 0x00}};
     Reg reg = f.cpu.getReg();
     reg.getRefSP() = 0xC100;
-    reg.getRefBC() = 0x1234;
+    reg.setBC(0x1234);
     f.cpu.setReg(reg);
 
     expect(!f.cpu.stepOneCycle().fetchedNewInst, "PUSH starts with an internal cycle");
@@ -1298,14 +1326,14 @@ void testPopAFMasksUnusedFlagBits() {
     CpuFixture f{{0x0000, 0xF1}, {0x0001, 0x00}, {0xC000, 0x2F}, {0xC001, 0xAB}};
     Reg reg = f.cpu.getReg();
     reg.getRefSP() = 0xC000;
-    reg.getRefAF() = 0x56D0;
+    reg.setAF(0x56D0);
     f.cpu.setReg(reg);
 
     const auto lowByte = f.cpu.stepOneCycle();
     reg = f.cpu.getReg();
     expect(lowByte.success && !lowByte.fetchedNewInst &&
                lowByte.tCyclesElapsed == T_CYCLES_PER_M_CYCLE &&
-               reg.getRefAF() == 0x56D0 && reg.getRefSP() == 0xC001 &&
+               reg.getAF() == 0x56D0 && reg.getRefSP() == 0xC001 &&
                f.memory.reads == std::vector<uint16_t>{0xC000} &&
                f.memory.writes.empty(),
            "POP AF reads the flag byte without committing AF in cycle two");
@@ -1317,7 +1345,7 @@ void testPopAFMasksUnusedFlagBits() {
     reg = f.cpu.getReg();
     expect(highByte.success && !highByte.fetchedNewInst &&
                highByte.tCyclesElapsed == T_CYCLES_PER_M_CYCLE &&
-               reg.getRefAF() == 0x56D0 && reg.getRefSP() == 0xC002 &&
+               reg.getAF() == 0x56D0 && reg.getRefSP() == 0xC002 &&
                f.memory.reads == std::vector<uint16_t>{0xC000, 0xC001} &&
                f.memory.writes.empty(),
            "POP AF reads the accumulator byte before committing AF in cycle three");
@@ -1328,7 +1356,7 @@ void testPopAFMasksUnusedFlagBits() {
     expect(commit.success && commit.fetchedNewInst &&
                commit.tCyclesElapsed == T_CYCLES_PER_M_CYCLE &&
                f.memory.reads == std::vector<uint16_t>{0xC000, 0xC001, 0x0001} &&
-               f.memory.writes.empty() && reg.getRefAF() == 0xAB20 &&
+               f.memory.writes.empty() && reg.getAF() == 0xAB20 &&
                reg.getRefF() == 0x20 && reg.getRefSP() == 0xC002 &&
                reg.getRefPC() == 0x0002,
            "POP AF commits both bytes and masks the flag low nibble with next fetch");
@@ -1350,7 +1378,7 @@ void testPopRetAndJumpBusTiming() {
     expect(pop.cpu.stepOneCycle().fetchedNewInst,
            "POP commits the register pair and fetches the next opcode in cycle three");
     reg = pop.cpu.getReg();
-    expect(reg.getRefBC() == 0x1234 && reg.getRefSP() == 0xC002,
+    expect(reg.getBC() == 0x1234 && reg.getRefSP() == 0xC002,
            "POP reads low byte then high byte and increments SP twice");
     expect(pop.memory.reads == std::vector<uint16_t>{0xC000, 0xC001, 0x0001},
            "POP bus reads occur in stack order before opcode fetch");
@@ -1682,7 +1710,7 @@ void testMemoryAccessesOccurWithinTheirMCycle() {
         expect(dataRead.success && !dataRead.fetchedNewInst &&
                    dataRead.tCyclesElapsed == T_CYCLES_PER_M_CYCLE &&
                    f.memory.reads == std::vector<uint16_t>{0xC000} &&
-                   f.memory.writes.empty() && reg.getRefHL() == 0xC000 &&
+                   f.memory.writes.empty() && reg.getHL() == 0xC000 &&
                    byteRegisterRef(reg, targetIndices[i]) == targetOldValues[i] &&
                    reg.getRefPC() == 1 && flags.Z && flags.N && flags.H && flags.C,
                "LD r,(HL) reads in M2 and leaves its target and flags unchanged during that phase");
@@ -1722,7 +1750,7 @@ void testMemoryAccessesOccurWithinTheirMCycle() {
                    f.memory.reads.empty() &&
                    f.memory.writes == std::vector<std::pair<uint16_t, uint8_t>>{
                        {0xC000, sourceValues[i]}} &&
-                   f.memory.bytes[0xC000] == sourceValues[i] && reg.getRefHL() == 0xC000 &&
+                   f.memory.bytes[0xC000] == sourceValues[i] && reg.getHL() == 0xC000 &&
                    reg.getRefPC() == 1 && flags.Z && flags.N && flags.H && flags.C,
                "LD (HL),r writes the selected register in M2 without changing flags");
 
@@ -1732,7 +1760,7 @@ void testMemoryAccessesOccurWithinTheirMCycle() {
         expect(nextOpcode.success && nextOpcode.fetchedNewInst &&
                    nextOpcode.tCyclesElapsed == T_CYCLES_PER_M_CYCLE &&
                    f.memory.reads == std::vector<uint16_t>{0x0001} &&
-                   f.memory.writes.size() == 1 && reg.getRefHL() == 0xC000 &&
+                   f.memory.writes.size() == 1 && reg.getHL() == 0xC000 &&
                    flags.Z && flags.N && flags.H && flags.C,
                "LD (HL),r fetches the next opcode after its data write");
     }
@@ -1740,7 +1768,7 @@ void testMemoryAccessesOccurWithinTheirMCycle() {
     CpuFixture immediate{{0x0000, 0x36}, {0x0001, 0xB6},
                          {0x0002, 0x00}, {0xC000, 0x00}};
     Reg reg = immediate.cpu.getReg();
-    reg.getRefHL() = 0xC000;
+    reg.setHL(0xC000);
     setFlags(reg, true, true, true, true);
     immediate.cpu.setReg(reg);
 
@@ -1751,7 +1779,7 @@ void testMemoryAccessesOccurWithinTheirMCycle() {
                immediateRead.tCyclesElapsed == T_CYCLES_PER_M_CYCLE &&
                immediate.memory.reads == std::vector<uint16_t>{0x0001} &&
                immediate.memory.writes.empty() && immediate.memory.bytes[0xC000] == 0 &&
-               reg.getRefHL() == 0xC000 && reg.getRefPC() == 2 &&
+               reg.getHL() == 0xC000 && reg.getRefPC() == 2 &&
                flags.Z && flags.N && flags.H && flags.C,
            "LD (HL),n reads the immediate in M2 without writing memory or changing flags");
 
@@ -1771,7 +1799,7 @@ void testMemoryAccessesOccurWithinTheirMCycle() {
     expect(followingOpcode.success && followingOpcode.fetchedNewInst &&
                followingOpcode.tCyclesElapsed == T_CYCLES_PER_M_CYCLE &&
                immediate.memory.reads == std::vector<uint16_t>({0x0001, 0x0002}) &&
-               immediate.memory.writes.size() == 1 && reg.getRefHL() == 0xC000 &&
+               immediate.memory.writes.size() == 1 && reg.getHL() == 0xC000 &&
                reg.getRefPC() == 3 && flags.Z && flags.N && flags.H && flags.C,
            "LD (HL),n fetches the next opcode after its M3 write");
 }
@@ -2312,14 +2340,14 @@ void testCpuIduBusEvents() {
     for (unsigned pair = 0; pair < 4; ++pair) {
         for (bool decrement : {false, true}) {
             CpuFixture f({{0, static_cast<uint8_t>((decrement ? 0x0B : 3) + pair * 16)}});
-            auto reg = f.cpu.getReg(); commonPairRef(reg, pair) = decrement ? 0xFE00 : 0xFEFF; f.cpu.setReg(reg);
+            auto reg = f.cpu.getReg(); setCommonPair(reg, pair, decrement ? 0xFE00 : 0xFEFF); f.cpu.setReg(reg);
             f.memory.events.clear(); f.runUntilNextOpcode();
             expect(oamEvents(f.memory) == std::vector<std::pair<uint16_t, Event>>{{decrement ? uint16_t(0xFE00) : uint16_t(0xFEFF), Event::Idu}},
                    "INC/DEC register pairs emit pre-operation address in their internal M-cycle");
         }
     }
     for (uint8_t opcode : {0x22, 0x32, 0x2A, 0x3A}) {
-        CpuFixture f({{0, opcode}}); auto reg = f.cpu.getReg(); reg.getRefHL() = 0xFEFF; f.cpu.setReg(reg);
+        CpuFixture f({{0, opcode}}); auto reg = f.cpu.getReg(); reg.setHL(0xFEFF); f.cpu.setReg(reg);
         f.memory.events.clear(); f.runUntilNextOpcode();
         expect(oamEvents(f.memory) == std::vector<std::pair<uint16_t, Event>>{{0xFEFF, (opcode & 8) ? Event::ReadIdu : Event::WriteIdu}},
                "HL auto-update emits one combined event rather than two independent corruptions");
@@ -2369,6 +2397,7 @@ void testCpuIduBusEvents() {
 } // namespace
 
 int main() {
+    testRegisterPairs();
     testCpuIduBusEvents();
     testCbRegisterOperationsCompleteAfterPrefixCycle();
     testBitHlUsesReadAndNextFetchCycles();

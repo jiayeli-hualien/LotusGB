@@ -363,10 +363,10 @@ void testDmgPostBootStartupAndFrameStepping() {
            "normal system startup begins at the cartridge entry point");
     expect(registers.getRefSP() == 0xFFFE,
            "DMG post-boot stack pointer is initialized");
-    expect(registers.getRefAF() == 0x01B0,
+    expect(registers.getAF() == 0x01B0,
            "DMG post-boot accumulator and flags match a non-zero header checksum");
-    expect(registers.getRefBC() == 0x0013 && registers.getRefDE() == 0x00D8 &&
-               registers.getRefHL() == 0x014D,
+    expect(registers.getBC() == 0x0013 && registers.getDE() == 0x00D8 &&
+               registers.getHL() == 0x014D,
            "DMG post-boot general register pairs are initialized");
 
     for (unsigned step = 0; step < 100; ++step)
@@ -1545,7 +1545,7 @@ void testCpuIduCorruptsOamAndReplays() {
         unsigned cycles = 0;
         for (; cycles < 5000 && original.getCpuRegisters().getRefPC() != afterInc; ++cycles)
             expect(original.stepOneCycle().success, "CPU OAM probe fills data and fetches mode-two INC BC");
-        expect(cycles < 5000 && original.getCpuRegisters().getRefBC() == 0xFEFF,
+        expect(cycles < 5000 && original.getCpuRegisters().getBC() == 0xFEFF,
                "OAM probe snapshots before the IDU update crosses FEFF to FF00");
         const auto before = original.saveState(); restored.loadState(before.data(), before.size());
         for (unsigned n = 0; n < 25000; ++n)

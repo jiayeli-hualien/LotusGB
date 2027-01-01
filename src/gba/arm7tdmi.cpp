@@ -1394,10 +1394,8 @@ bool Arm7Tdmi::executeThumb(uint16_t instruction, GbaBus &bus,
                     cursor += 4;
                 }
             }
-            if (extra) {
+            if (extra)
                 bus.write32(cursor, registers_[14]);
-                cursor += 4;
-            }
             registers_[13] = address;
         } else {
             uint32_t cursor = address;
