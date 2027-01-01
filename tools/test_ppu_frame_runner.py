@@ -26,16 +26,21 @@ def main():
             path.write_bytes(rom)
             result = subprocess.run([str(args.runner.resolve()), str(path), str(output)],
                                     capture_output=True, text=True, timeout=30)
-            assert result.returncode == code, (name, result.returncode, result.stderr)
-            assert tag in result.stdout + result.stderr, (name, result.stdout, result.stderr)
+            if result.returncode != code:
+                raise AssertionError((name, result.returncode, result.stderr))
+            if tag not in result.stdout + result.stderr:
+                raise AssertionError((name, result.stdout, result.stderr))
             if code == 0:
-                assert output.read_bytes() == bytes(160 * 144), name
+                if output.read_bytes() != bytes(160 * 144):
+                    raise AssertionError(name)
             else:
-                assert not output.exists(), name
+                if output.exists():
+                    raise AssertionError(name)
             if name == 'marker':
                 rejected = subprocess.run([str(args.runner.resolve()), str(path), str(path)],
                                           capture_output=True, text=True, timeout=30)
-                assert rejected.returncode == 2 and path.read_bytes() == rom
+                if rejected.returncode != 2 or path.read_bytes() != rom:
+                    raise AssertionError('runner failed ROM overwrite protection')
             print('PASS visual capture:', name)
 
 

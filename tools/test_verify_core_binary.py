@@ -56,14 +56,17 @@ def expect_fail(data, label):
 
 def main():
     result = check(make_elf())
-    assert result['needed'] == ['libc.so'], result
+    if result['needed'] != ['libc.so']:
+        raise AssertionError(result)
     expect_fail(make_elf(align=0x1000), 'alignment below 16 KiB')
     expect_fail(make_elf(congruent=False), 'non-congruent mapping')
     expect_fail(make_elf(needed=b'libevil.so'), 'disallowed dependency')
     expect_fail(make_elf(dynamic=False), 'missing PT_DYNAMIC')
     expect_fail(make_elf(strtab=False), 'missing DT_STRTAB')
-    assert info_display_version('display_version = "0.1.7"\n') == '0.1.7'
-    assert info_display_version('display_version = "dev"\n') == 'dev'
+    if info_display_version('display_version = "0.1.7"\n') != '0.1.7':
+        raise AssertionError('incorrect numeric display version')
+    if info_display_version('display_version = "dev"\n') != 'dev':
+        raise AssertionError('incorrect development display version')
     for bad in ('', 'display_version = ""\n', 'display_version = 0.1.7\n'):
         try:
             info_display_version(bad)

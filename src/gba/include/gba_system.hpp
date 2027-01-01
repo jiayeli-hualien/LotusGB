@@ -16,47 +16,11 @@
 
 #include "arm7tdmi.hpp"
 #include "gba_audio.hpp"
+#include "gba_cartridge_profile.hpp"
 #include "gba_cartridge_rtc.hpp"
 #include "gba_rfu_protocol.hpp"
 
 namespace LOTUSGBA {
-
-namespace PokemonLink {
-constexpr uint64_t FIRERED_US_REV1 = 0x246db3b71f7cd2b5ull;
-constexpr uint64_t LEAFGREEN_US_REV1 = 0xfe856e8bdb61becaull;
-constexpr uint64_t FIRERED_US_REV0 = 0x7bdb97b2a82343d0ull;
-constexpr uint64_t LEAFGREEN_US_REV0 = 0x952bcbce7525b2e7ull;
-constexpr bool isKantoRom(uint64_t id) {
-    return id == FIRERED_US_REV0 || id == LEAFGREEN_US_REV0 ||
-        id == FIRERED_US_REV1 || id == LEAFGREEN_US_REV1;
-}
-
-// Canonical header identities for Japanese Gen 3 cartridges (game codes
-// AXVJ/AXPJ/BPEJ/BPRJ/BPGJ). These are profile identities, not whole-ROM
-// fingerprints: every revision of a title maps to the same profile, and
-// entering a profile does not by itself claim verified support.
-constexpr uint64_t RUBY_JP = 0x4a50525542590001ull;
-constexpr uint64_t SAPPHIRE_JP = 0x4a50534150500002ull;
-constexpr uint64_t EMERALD_JP = 0x4a50454d45000003ull;
-constexpr uint64_t FIRERED_JP = 0x4a50465245000004ull;
-constexpr uint64_t LEAFGREEN_JP = 0x4a504c4700000005ull;
-constexpr bool isJapaneseHoennRom(uint64_t id) {
-    return id == RUBY_JP || id == SAPPHIRE_JP || id == EMERALD_JP;
-}
-constexpr bool isJapaneseKantoRom(uint64_t id) {
-    return id == FIRERED_JP || id == LEAFGREEN_JP;
-}
-constexpr bool isJapaneseGen3Rom(uint64_t id) {
-    return isJapaneseHoennRom(id) || isJapaneseKantoRom(id);
-}
-// Ruby/Sapphire have no Wireless Adapter support in the original games.
-constexpr bool isJapaneseRfuRom(uint64_t id) {
-    return id == EMERALD_JP || isJapaneseKantoRom(id);
-}
-
-uint64_t romFingerprint(const std::vector<uint8_t>& rom);
-uint64_t cartridgeIdentity(const std::vector<uint8_t>& rom);
-} // namespace PokemonLink
 
 class GbaSystem final : public GbaBus {
 public:
@@ -248,19 +212,12 @@ public:
     bool hasBios() const override { return !bios_.empty(); }
     uint64_t emulatedCycles() const { return emulatedCycles_; }
     bool hasPokemonRfuProfile() const {
-        return rfuAdapterEnabled_ && (kantoRfu_ ||
-            (allowUnverifiedCartridges_ && japaneseRfu_) ||
+        return rfuAdapterEnabled_ && (cartridgeSupportsRfu_ ||
             (rom_.size() > 0xAF && rom_[0xAC] == 'B' &&
             rom_[0xAD] == 'P' && rom_[0xAE] == 'E' &&
             (rom_[0xAF] == 'J' || rom_[0xAF] == 'E')));
     }
     void setRfuAdapterEnabled(bool enabled) { rfuAdapterEnabled_ = enabled; }
-    // Opt-in for unverified cartridge profiles (default off). Permission to
-    // link does not enable game-specific optimizations keyed to verified
-    // ROM fingerprints.
-    void setAllowUnverifiedCartridges(bool enabled) {
-        allowUnverifiedCartridges_ = enabled;
-    }
     void beginCpuStep() override;
     uint32_t endCpuStep(uint32_t baseCycles) override;
 
@@ -551,9 +508,7 @@ private:
     std::optional<uint32_t> rfuPendingConsumedSequence_;
     std::function<void(const std::string &)> rfuDiagnosticLogger_;
     bool rfuDetailedDiagnostics_ = false;
-    bool kantoRfu_ = false;
-    bool japaneseRfu_ = false;
-    bool allowUnverifiedCartridges_ = false;
+    bool cartridgeSupportsRfu_ = false;
     bool rfuAdapterEnabled_ = true;
     std::function<void()> rfuNetworkPump_;
     uint32_t rfuTransferCount_ = 0;

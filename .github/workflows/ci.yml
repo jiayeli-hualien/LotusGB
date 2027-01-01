@@ -28,6 +28,10 @@ jobs:
           tar -xzf actionlint.tar.gz actionlint
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
       - run: make lint
+      - name: Check failed runners under Python optimization
+        run: python3 tools/test_optimized_runners.py
+      - name: Check GBA test assertions under NDEBUG
+        run: make -C src/gba_libretro check-test-assertions
 
   scope:
     runs-on: ubuntu-latest
