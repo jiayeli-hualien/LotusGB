@@ -85,10 +85,10 @@ uint8_t DmgApu::read(uint16_t address) {
         // DAC conversion and the high-pass filter. No extra state is needed.
         case 0xFF76:
             return cgbMode ? static_cast<uint8_t>(channel1DigitalOutput() |
-                               (channel2DigitalOutput() << 4)) : 0xFF;
+                               (channel2DigitalOutput() << 4)) : static_cast<uint8_t>(0xFF);
         case 0xFF77:
             return cgbMode ? static_cast<uint8_t>(channel3DigitalOutput() |
-                               (channel4DigitalOutput() << 4)) : 0xFF;
+                               (channel4DigitalOutput() << 4)) : static_cast<uint8_t>(0xFF);
         case NR10: return static_cast<uint8_t>(0x80 | nr10);
         case NR11: return static_cast<uint8_t>(0x3F | (nr11 & 0xC0));
         case NR12: return nr12;

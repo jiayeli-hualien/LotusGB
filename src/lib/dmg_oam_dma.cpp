@@ -47,7 +47,7 @@ void DmgOamDma::advanceTCycles(uint64_t tCycles) {
             continue;
         }
         const uint16_t source = static_cast<uint16_t>(
-            (static_cast<uint16_t>(activePage) << DMA_SOURCE_PAGE_SHIFT) + byteOffset);
+            (static_cast<unsigned>(activePage) << DMA_SOURCE_PAGE_SHIFT) + byteOffset);
         lastByte = bus.readForDma(source);
         ppu.writeOamFromDma(byteOffset++, lastByte);
     }
@@ -74,7 +74,7 @@ bool DmgOamDma::ownsCpuAddress(uint16_t address) const {
             if (a >= 0xC000 && a < 0xFE00) return 2;
             return 0;
         };
-        return sourceBus(address) == sourceBus(static_cast<uint16_t>(activePage) << 8);
+        return sourceBus(address) == sourceBus(static_cast<uint16_t>(static_cast<uint16_t>(activePage) << 8));
     }
     // DMG shares the cartridge/WRAM bus; VRAM has a separate bus.
     const bool cpuVram = address >= 0x8000 && address < 0xA000;

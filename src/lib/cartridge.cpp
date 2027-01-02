@@ -291,8 +291,8 @@ void Cartridge::write(uint16_t address, uint8_t value) {
         } else if (address <= 0x2FFF) {
             mbc5RomBank = (mbc5RomBank & 0x0100) | value;
         } else if (address <= 0x3FFF) {
-            mbc5RomBank = (mbc5RomBank & 0x00FF) |
-                          ((value & 0x01) << 8);
+            mbc5RomBank = static_cast<uint16_t>((mbc5RomBank & 0x00FF) |
+                                            ((value & 0x01) << 8));
         } else if (address <= 0x5FFF) {
             const uint8_t previous = mbc5RamBank;
             // Rumble cartridges reserve bit 3 for the motor, leaving bits
