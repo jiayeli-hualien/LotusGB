@@ -17,7 +17,7 @@ These guidelines apply to AI-assisted development and review. Human contributors
 ### Verification and scope
 
 - Prefer regression tests that fail before the fix and pass afterward. A test that passes without the fix cannot demonstrate that fix. Require strong empirical evidence for high-risk changes.
-- For low-risk fixes, accept a verifiable explanation when effective testing costs disproportionately more than the risk warrants. Specific test requirements elsewhere in this file still apply.
+- For low-risk fixes, accept a verifiable explanation when effective testing costs disproportionately more than the risk warrants. Specific test requirements in [AGENTS.md](../AGENTS.md) still apply.
 - If scope or cost grows substantially, reassess what is essential, what to defer, and what to drop. Consider a different approach, narrowing scope, or reverting risky changes. Record unresolved nonessential work for follow-up.
 - Focus merge decisions on problems introduced, worsened, or directly relied on by the change. Raise urgent pre-existing problems immediately. Record worthwhile unrelated improvements separately.
 

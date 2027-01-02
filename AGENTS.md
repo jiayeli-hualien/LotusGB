@@ -5,8 +5,8 @@
 LotusGB is a C++ DMG/CGB emulator with a RetroArch libretro core. LotusGBA is a separate GBA core in the same repository. Keep games playable and smooth on modern hosts and networks, protect saves and player progress, and preserve original ROMs whenever possible.
 
 - Identify the requested outcome, verification, and alignment with [the roadmap](docs/roadmap.md). Flag conflicts before editing. For emulator changes, name the system and guest/frontend-visible behavior.
-- Define non-goals when scope could expand. Defer unrelated improvements and P3 findings by default. For blockers, cite evidence and identify the outcome they prevent. Fix current-task blockers and flag future ones separately.
-- Test hardware behavior through public component, system, and frontend interfaces. Document intentional emulator-side compatibility divergences in nearby code and relevant design/evidence docs, with guest-visible regression tests. Keep compatibility claims bounded by evidence.
+- Define non-goals when scope could expand. Defer unrelated improvements and P3 findings by default unless requested or needed for the goal. For blockers, cite evidence and identify the outcome they prevent. Fix current-task blockers and flag future ones separately.
+- Test hardware behavior through public component, system, and frontend interfaces. Favor ROM compatibility and playability when evidence supports a deliberate hardware divergence. Document intentional emulator-side compatibility divergences in nearby code and relevant design/evidence docs, with guest-visible regression tests. Keep compatibility claims bounded by evidence.
 
 ## Locate relevant code and documentation
 
@@ -30,12 +30,12 @@ Read only the relevant sections. Use `rg -n`, `sed -n`, and targeted diffs to ke
 - `make lint` checks Python scripts and GitHub Actions workflows (Ruff 0.17.8 and actionlint 1.7.9). CI runs this independently.
 - `make build` builds the project; `make test` runs the CPU, hardware-component, system, libretro, framebuffer, homebrew and GBA tests without downloaded ROM suites.
 - Follow the [testing guide](docs/testing.md) for the pinned GBIT integration check, platform-specific commands, and targeted optional ROM suites. Keep local instructions consistent with `.github/workflows/ci.yml`.
-- Prefer headless tests, scripted inputs, state assertions, serial counters and filtered logs. Use state transitions to pace inputs when timing varies. Capture screenshots for visual assertions or when diagnostics cannot explain a stall.
-- Report key failure lines, evidence, and conclusions instead of dumping full logs. Split complex tasks into verifiable steps and report at major milestones or blockers. When context grows long, summarize progress, verified results, and open items.
+- Prefer headless tests, scripted inputs, read-only state assertions, serial counters and filtered logs. Use state transitions to pace inputs when timing varies. Capture screenshots for visual assertions or when diagnostics cannot explain a stall.
+- Report key failure lines, evidence, and conclusions instead of dumping full logs. Execute complex tasks autonomously in verifiable steps and report at major milestones, blockers, or decisions. When context grows long, summarize progress, verified results, and open items; suggest a new conversation when needed.
 
 ## ROM test policy
 
-- Public repository and CI tests require ROM redistribution and testing terms; check the binary terms separately from source, tools, and assets. Prefer clearly licensed homebrew ROMs.
+- Public repository and CI tests require clear ROM terms permitting the intended testing and redistribution; check binary terms separately from source, tools, and assets. Use clearly licensed homebrew ROMs for reproducible game-level checks.
 - Private compatibility tests may use private data. Keep unlicensed ROMs, game-derived saves, captures and raw game data out of repository, CI, and public reports. Report bounded game results without overstating coverage.
 
 ## Error handling
