@@ -49,6 +49,12 @@ uint16_t secondJoypad = 0;
 const retro_subsystem_info *linkSubsystem = nullptr;
 const retro_netpacket_callback *netpacket = nullptr;
 std::vector<std::vector<uint8_t>> sentNetpackets;
+// Synthetic peer replies explicitly select a device; real client replies are replayed as-is.
+void receiveStartupReply(std::vector<uint8_t> startup, int selected = -1) {
+    assert(startup.size() == 36 && startup[4] == 0);
+    startup[34] = selected < 0 ? startup.back() : static_cast<uint8_t>(selected);
+    netpacket->receive(startup.data(), startup.size(), 1);
+}
 std::vector<std::string> logMessages;
 std::vector<std::string> frontendMessages;
 bool optionsUpdated = false;
@@ -139,7 +145,8 @@ bool environment(unsigned command, void *data) {
         assert(std::string(link.values[0].value) == "Link Cable");
         assert(std::string(link.values[1].value) == "Wireless Adapter");
         assert(std::string(link.values[1].label) == "Wireless Adapter Only");
-        assert(!link.values[2].value);
+        assert(std::string(link.values[2].value) == "Auto");
+        assert(!link.values[3].value);
         assert(!options[2].key);
         labeledOptionsRegistered = true;
         return true;
@@ -2138,10 +2145,10 @@ void runRemoteNetplaySioCheck() {
     assert(netpacket->connected(1));
     retro_run();
     assert(sentNetpackets.size() == 1); // Startup shares metadata, not SRAM.
-    assert(sentNetpackets.front().size() == 27);
+    assert(sentNetpackets.front().size() == 36);
     assert(sentNetpackets.front()[4] == 0);
     auto startup = sentNetpackets.front();
-    netpacket->receive(startup.data(), startup.size(), 1);
+    receiveStartupReply(startup);
     retro_run(); // Unknown games do not acquire a guessed compatibility profile.
     assert(std::any_of(logMessages.begin(), logMessages.end(), [](const auto &message) {
         return message.find("Wireless Adapter requires") != std::string::npos;
@@ -2195,9 +2202,9 @@ void runNetplayCompletedVideoCheck() {
     }, nullptr);
     assert(netpacket->connected(1));
     retro_run();
-    assert(sentNetpackets.size() == 1 && sentNetpackets.front().size() == 27);
+    assert(sentNetpackets.size() == 1 && sentNetpackets.front().size() == 36);
     const auto startup = sentNetpackets.front();
-    netpacket->receive(startup.data(), startup.size(), 1);
+    receiveStartupReply(startup);
     retro_run();
     const auto redFrame = receivedPixels;
     assert(redFrame.size() == 240 * 160 && redFrame.back() == expectedSolidRedPixel());
@@ -2238,7 +2245,7 @@ void checkHostReconnect(std::vector<uint8_t> peerStartup, const char *expectedLi
     netpacket->disconnected(1);
     sentNetpackets.clear();
     logMessages.clear();
-    netpacket->receive(peerStartup.data(), peerStartup.size(), 1);
+    receiveStartupReply(peerStartup);
     retro_run();
     assert(sentNetpackets.empty());
 
@@ -2249,9 +2256,10 @@ void checkHostReconnect(std::vector<uint8_t> peerStartup, const char *expectedLi
     retro_run();
     assert(sentNetpackets.size() == 1);
     const auto &startup = sentNetpackets.front();
-    assert(startup.size() == 27 && startup[4] == 0);
+    assert(startup.size() == 36 && startup[4] == 0);
     std::copy_n(startup.begin() + 13, 8, peerStartup.begin() + 13);
-    netpacket->receive(peerStartup.data(), peerStartup.size(), 1);
+    std::copy_n(startup.begin() + 26, 8, peerStartup.begin() + 26);
+    receiveStartupReply(peerStartup);
     retro_run();
     assert(std::any_of(logMessages.begin(), logMessages.end(), [expectedLink](const auto &s) {
         return s.find(expectedLink) != std::string::npos;
@@ -2329,12 +2337,12 @@ void runPokemonCableSelectionCheck() {
             sentNetpackets.emplace_back(bytes, bytes + len);
         }, nullptr);
         assert(netpacket->connected(1)); retro_run();
-        assert(sentNetpackets.size() == 1 && sentNetpackets.front().size() == 27);
+        assert(sentNetpackets.size() == 1 && sentNetpackets.front().size() == 36);
         auto startup = sentNetpackets.front(); assert(startup.back() == 1);
         if (mismatch) startup.back() = 0;
-        netpacket->receive(startup.data(), startup.size(), 1); retro_run();
+        receiveStartupReply(startup, mismatch ? 0 : 1); retro_run();
         assert(std::any_of(logMessages.begin(), logMessages.end(), [mismatch](const auto &s) {
-            return s.find(mismatch ? "link device mismatch" : "buffered Pokemon cable") != std::string::npos;
+            return s.find(mismatch ? "independent-clock Emerald RFU link" : "buffered Pokemon cable") != std::string::npos;
         }));
         startup.back() = 1;
         checkHostReconnect(startup, "buffered Pokemon cable");
@@ -2369,7 +2377,7 @@ void runFrlgRev1CableCheck() {
             sentNetpackets.emplace_back(bytes, bytes + len);
         }, nullptr);
         assert(netpacket->connected(1)); retro_run();
-        assert(sentNetpackets.size() == 1 && sentNetpackets.front().size() == 27);
+        assert(sentNetpackets.size() == 1 && sentNetpackets.front().size() == 36);
         auto startup = sentNetpackets.front();
         if (validHeader) {
             // Peer is LeafGreen Rev 1 (canonical identity, no RTC).
@@ -2377,7 +2385,7 @@ void runFrlgRev1CableCheck() {
             for (unsigned i = 0; i < 8; ++i)
                 startup[5 + i] = static_cast<uint8_t>(leafGreenRev1 >> (8 * i));
         }
-        netpacket->receive(startup.data(), startup.size(), 1); retro_run();
+        receiveStartupReply(startup); retro_run();
         assert(std::any_of(logMessages.begin(), logMessages.end(), [validHeader](const auto &s) {
             return s.find(validHeader ? "buffered Pokemon cable (English FireRed/LeafGreen)"
                                       : "Unsupported cartridge compatibility") != std::string::npos;
@@ -2432,7 +2440,7 @@ void runCartridgeStartupCase(const std::vector<uint8_t> &rom, const char *device
     }, nullptr);
     assert(netpacket->connected(1));
     retro_run();
-    assert(sentNetpackets.size() == 1 && sentNetpackets.front().size() == 27);
+    assert(sentNetpackets.size() == 1 && sentNetpackets.front().size() == 36);
     auto startup = sentNetpackets.front();
     for (unsigned i = 0; i < 8; ++i)
         startup[5 + i] = static_cast<uint8_t>(peerIdentity >> (8 * i));
@@ -2441,7 +2449,7 @@ void runCartridgeStartupCase(const std::vector<uint8_t> &rom, const char *device
     startup[25] = peerRtcSize;
     if (peerDevice >= 0)
         startup.back() = static_cast<uint8_t>(peerDevice);
-    netpacket->receive(startup.data(), startup.size(), 1);
+    receiveStartupReply(startup, peerDevice >= 0 ? 1 : -1);
     retro_run();
     netpacket->stop();
     retro_unload_game();
@@ -2648,22 +2656,12 @@ void runJapaneseUnverifiedCheck() {
         assert(!logContains("Use Link Cable"));
         assert(!logContains("RFU link"));
     }
-    // Device mismatch outranks cartridge guidance: the startup
-    // packet carries the peer device (0 Wireless, 1 Link Cable).
-    runCartridgeStartupCase(makeJapaneseHeaderRom("BPEJ", 0),
-                           "Wireless Adapter", FIRERED_JP,
-                           flashSave, 0, 1);
-    assert(logContains("link device mismatch (local Wireless Adapter, "
-                       "peer Link Cable)"));
-    assert(logContains("both players must select the same link device"));
-    assert(!logContains("RFU link"));
-    runCartridgeStartupCase(makeJapaneseHeaderRom("BPEJ", 0),
-                           "Link Cable", FIRERED_JP,
-                           flashSave, 0, 0);
-    assert(logContains("link device mismatch (local Link Cable, "
-                       "peer Wireless Adapter)"));
-    assert(logContains("both players must select the same link device"));
-    assert(!logContains("buffered Pokemon cable"));
+    // Different manual preferences negotiate Cable for the unverified mixed pair.
+    for (const char *device : {"Wireless Adapter", "Link Cable"}) {
+        runCartridgeStartupCase(makeJapaneseHeaderRom("BPEJ", 0), device, FIRERED_JP,
+                               flashSave, 0, std::string(device) == "Link Cable" ? 0 : 1);
+        assert(logContains("buffered Pokemon cable"));
+    }
     runCartridgeStartupCase(makeJapaneseHeaderRom("XXXX", 0), "Link Cable",
                            RUBY_JP, flashSave, 24);
     assert(logContains("Unsupported cartridge compatibility"));
@@ -2697,7 +2695,10 @@ using Packet = std::vector<uint8_t>;
 std::deque<Packet> incoming;
 
 void receive(const Packet &packet, uint16_t peer = 1) {
-    netpacket->receive(packet.data(), packet.size(), peer);
+    if (peer == 1 && packet.size() == 36 && packet[4] == 0 && packet[34] == 0xFF)
+        receiveStartupReply(packet);
+    else
+        netpacket->receive(packet.data(), packet.size(), peer);
 }
 
 Packet packet(uint8_t type, size_t payload) {
@@ -2734,7 +2735,7 @@ Packet begin(bool wireless, bool client = false) {
     if (client) return {};
     assert(netpacket->connected(1));
     netpacket->poll();
-    assert(sent(0) == 1 && sentNetpackets.front().size() == 27);
+    assert(sent(0) == 1 && sentNetpackets.front().size() == 36);
     return sentNetpackets.front();
 }
 
@@ -2748,26 +2749,23 @@ void finish() {
 }
 
 void startupFailureAndOptionReload() {
-    const auto hostStartup = begin(false);
+    auto hostStartup = begin(false);
     finish();
-
-    // The client knows the device mismatch immediately. Its host, which
-    // cannot receive a valid Startup, must also resume its guest after a timeout.
+    // Legacy v16 offer must fail without rebuilding the local guest.
+    hostStartup.erase(hostStartup.begin() + 26, hostStartup.end() - 1);
     begin(true, true);
+    auto *system = &NetplayTest::system();
     receive(hostStartup, 0);
     assert(frontendMessages.size() == 1);
-    assert(frontendMessages.back().find("local Wireless Adapter, peer Link Cable") !=
-           std::string::npos);
-    auto cycles = NetplayTest::system().emulatedCycles();
-    retro_run();
-    assert(NetplayTest::system().emulatedCycles() > cycles);
+    assert(frontendMessages.back().find("protocol mismatch") != std::string::npos);
+    assert(&NetplayTest::system() == system);
     finish();
 
     for (bool client : {false, true}) {
         extendedMessages = !client;
         begin(false, client);
         NetplayTest::expireStartupDeadline();
-        cycles = NetplayTest::system().emulatedCycles();
+        auto cycles = NetplayTest::system().emulatedCycles();
         retro_run();
         assert(frontendMessages.size() == 1);
         assert(frontendMessages.back().find("Startup timed out") != std::string::npos);
@@ -2778,33 +2776,184 @@ void startupFailureAndOptionReload() {
     }
     extendedMessages = true;
 
-    // Changing the frontend value mid-session warns the player, but the
-    // already-established Cable transport continues on the loaded device.
     receive(begin(false));
     netpacket->poll();
+    system = &NetplayTest::system();
+    frontendMessages.clear();
     linkDeviceOption = "Wireless Adapter";
     optionsUpdated = true;
     retro_run();
     assert(frontendMessages.size() == 1);
-    assert(frontendMessages.back().find("Close and reload the game") != std::string::npos);
+    assert(frontendMessages.back().find("next Netplay peer") != std::string::npos);
     assert(!NetplayTest::system().hasPokemonRfuProfile());
-    assert(!logContains("link device mismatch"));
-
-    // Reopening Netplay alone does not apply the option. Reject the stale
-    // loaded device before advertising a misleading Startup.
-    netpacket->stop();
+    assert(&NetplayTest::system() == system);
+    netpacket->disconnected(1);
     sentNetpackets.clear();
-    frontendMessages.clear();
-    netpacket->start(0, [](int, const void *, size_t, uint16_t) {}, [] {});
-    assert(!netpacket->connected(1));
+    assert(netpacket->connected(1));
     netpacket->poll();
-    assert(sentNetpackets.empty() && frontendMessages.size() == 1);
-    assert(frontendMessages.back().find("Close and reload the game") != std::string::npos);
+    assert(sentNetpackets.front().back() == 0);
+    receive(sentNetpackets.front());
+    netpacket->poll();
+    assert(NetplayTest::system().hasPokemonRfuProfile());
+    finish();
+}
+
+// Exercise each endpoint's real callback sequence using its own cartridge and
+// preference. Replaying the captured packets lets one statically linked core
+// stand in for both endpoints while preserving the protocol bytes.
+void autoMatrix() {
+    const char *choices[] = {"Wireless Adapter", "Link Cable", "Auto"};
+    const auto start = [](const char *code, const char *choice, bool client) {
+        auto rom = makeJapaneseHeaderRom(code, 0);
+        linkDeviceOption = choice;
+        biosStartupMode = "Skip BIOS";
+        retro_game_info game{"auto-matrix.gba", rom.data(), rom.size(), nullptr};
+        assert(retro_load_game(&game));
+        sentNetpackets.clear(); logMessages.clear(); frontendMessages.clear();
+        netpacket->start(client ? 1 : 0, [](int, const void *data, size_t size, uint16_t) {
+            const auto *bytes = static_cast<const uint8_t *>(data);
+            sentNetpackets.emplace_back(bytes, bytes + size);
+        }, nullptr);
+        if (!client) {
+            assert(netpacket->connected(1));
+            netpacket->poll();
+        }
+    };
+    struct Storage {
+        uint8_t *save = static_cast<uint8_t *>(retro_get_memory_data(RETRO_MEMORY_SAVE_RAM));
+        uint8_t *rtc = static_cast<uint8_t *>(retro_get_memory_data(RETRO_MEMORY_RTC));
+        LOTUSGBA::GbaSystem *system = &NetplayTest::system();
+        explicit Storage(uint8_t mark) {
+            assert(save && rtc);
+            save[100] = mark;
+        }
+        void check(bool rebuilt, uint8_t mark) const {
+            assert((system != &NetplayTest::system()) == rebuilt);
+            assert(retro_get_memory_data(RETRO_MEMORY_SAVE_RAM) == save && save[100] == mark);
+            assert(retro_get_memory_data(RETRO_MEMORY_RTC) == rtc);
+        }
+    };
+    for (const char *clientCode : {"BPEJ", "AXVJ"}) {
+        for (unsigned host = 0; host < 3; ++host) {
+            for (unsigned client = 0; client < 3; ++client) {
+                const bool ruby = std::string(clientCode) == "AXVJ";
+                const bool rejected = ruby && host == 0 && client == 0;
+                const bool wireless = !ruby && (host != 1 || client != 1);
+                start("BPEJ", choices[host], false);
+                const auto offer = sentNetpackets.front();
+                finish();
+
+                start(clientCode, choices[client], true);
+                Storage clientStorage(0x52);
+                receive(offer, 0);
+                netpacket->poll();
+                clientStorage.check(false, 0x52);
+                if (rejected) {
+                    assert(sent(14) == 1 && logContains("Ruby/Sapphire"));
+                    auto rejection = sentNetpackets.back();
+                    finish();
+                    start("BPEJ", choices[host], false);
+                    Storage hostStorage(0x31);
+                    std::copy_n(sentNetpackets.front().begin() + 26, 8, rejection.begin() + 5);
+                    receive(rejection);
+                    netpacket->poll();
+                    hostStorage.check(false, 0x31);
+                    finish();
+                    continue;
+                }
+                assert(sent(0) == 1);
+                auto reply = sentNetpackets.front();
+                assert(reply[34] == (wireless ? 0 : 1));
+                finish();
+
+                start("BPEJ", choices[host], false);
+                Storage hostStorage(0x31);
+                const auto freshOffer = sentNetpackets.front();
+                std::copy_n(freshOffer.begin() + 13, 8, reply.begin() + 13);
+                std::copy_n(freshOffer.begin() + 26, 8, reply.begin() + 26);
+                receive(reply);
+                hostStorage.check(false, 0x31);
+                assert(sent(13) == 1);
+                const auto confirmation = sentNetpackets.back();
+                netpacket->poll();
+                hostStorage.check(true, 0x31);
+                assert(NetplayTest::system().hasPokemonRfuProfile() == wireless);
+                const auto *hostSystem = &NetplayTest::system();
+                netpacket->poll();
+                assert(&NetplayTest::system() == hostSystem);
+                finish();
+
+                start(clientCode, choices[client], true);
+                Storage confirmedStorage(0x52);
+                receive(freshOffer, 0);
+                netpacket->poll();
+                assert(sentNetpackets.front() == reply);
+                receive(confirmation, 0);
+                confirmedStorage.check(false, 0x52);
+                netpacket->poll();
+                confirmedStorage.check(true, 0x52);
+                assert(logContains(wireless ? "RFU link" : "buffered Pokemon cable"));
+                assert(NetplayTest::system().hasPokemonRfuProfile() == wireless);
+                finish();
+            }
+        }
+    }
+    // Auto still rejects unknown and cross-language peer identities, and a
+    // legacy v16 reply is rejected in the opposite host/client direction.
+    for (uint64_t peer : {LOTUSGBA::PokemonLink::POKEMON_EMERALD_US_ROM_FINGERPRINT,
+                          uint64_t{0x1234}}) {
+        start("BPEJ", "Auto", false);
+        Storage storage(0x32);
+        auto reply = sentNetpackets.front();
+        for (unsigned i = 0; i < 8; ++i)
+            reply[5 + i] = static_cast<uint8_t>(peer >> (8 * i));
+        receiveStartupReply(reply, 1);
+        netpacket->poll();
+        storage.check(false, 0x32);
+        assert(sent(14) == 1);
+        assert(logContains(peer == 0x1234 ? "Unsupported cartridge compatibility" :
+                                           "Japanese and English cartridges cannot link"));
+        finish();
+    }
+    start("BPEJ", "Auto", false);
+    Storage legacyStorage(0x32);
+    auto legacy = sentNetpackets.front();
+    legacy.erase(legacy.begin() + 26, legacy.end() - 1);
+    legacy.back() = 1;
+    receive(legacy);
+    netpacket->poll();
+    legacyStorage.check(false, 0x32);
+    assert(logContains("protocol mismatch"));
     finish();
 
-    // A true reload applies the choice to the new session's Startup.
-    const auto wirelessStartup = begin(true);
-    assert(wirelessStartup.back() == 0);
+    // An old response cannot activate a new peer with the same ID.
+    start("BPEJ", "Auto", false);
+    auto stale = sentNetpackets.front();
+    netpacket->disconnected(1);
+    assert(netpacket->connected(1));
+    netpacket->poll();
+    Storage rejoinStorage(0x33);
+    receiveStartupReply(stale, 0);
+    netpacket->poll();
+    rejoinStorage.check(false, 0x33);
+    assert(logContains("Startup session ID"));
+    finish();
+
+    // A delayed confirmation from a timed-out session cannot rebuild the guest.
+    start("BPEJ", "Auto", false);
+    const auto offer = sentNetpackets.front();
+    finish();
+    start("BPEJ", "Auto", true);
+    Storage storage(0x53);
+    receive(offer, 0);
+    netpacket->poll();
+    auto confirmation = packet(13, 9);
+    std::copy_n(offer.begin() + 26, 8, confirmation.begin() + 5);
+    NetplayTest::expireStartupDeadline();
+    receive(confirmation, 0);
+    netpacket->poll();
+    storage.check(false, 0x53);
+    assert(logContains("Startup timed out"));
     finish();
 }
 
@@ -2814,14 +2963,20 @@ void startupOrdering() {
     finish();
     begin(false, true);
     receive(host, 0);
+    netpacket->poll();
+    auto confirmation = packet(13, 9);
+    std::copy_n(host.begin() + 26, 8, confirmation.begin() + 5);
+    confirmation[13] = 1;
+    receive(confirmation, 0);
     pressedJoypad = 1u << RETRO_DEVICE_ID_JOYPAD_A;
     retro_run();
     auto client = sentNetpackets;
-    assert(client.at(0).size() == 27 && client[0][4] == 0 && sent(1) == 1 && sent(4));
+    assert(client.at(0).size() == 36 && client[0][4] == 0 && sent(1) == 1 && sent(4));
     finish();
     for (bool batch : {false, true}) {
         const auto startup = begin(false);
         std::copy_n(startup.begin() + 13, 8, client[0].begin() + 13);
+        std::copy_n(startup.begin() + 26, 8, client[0].begin() + 26);
         incoming.push_back(client.front());
         if (!batch) netpacket->poll();
         incoming.insert(incoming.end(), client.begin() + 1, client.end());
@@ -2959,7 +3114,7 @@ void runRemoteRfuNetpacketCheck(const char *kanto = nullptr) {
     retro_run();
     assert(sentNetpackets.size() == 1);
     auto startup = sentNetpackets.front();
-    assert(startup.size() == 27 && startup[4] == 0 && startup.back() == 0);
+    assert(startup.size() == 36 && startup[4] == 0 && startup.back() == 0);
     if (kanto) {
         // Model the peer's English Emerald startup, including its own RTC.
         constexpr uint64_t peer = 0xf2380811e03f0662ull;
@@ -2967,7 +3122,7 @@ void runRemoteRfuNetpacketCheck(const char *kanto = nullptr) {
             startup[5 + i] = static_cast<uint8_t>(peer >> (8 * i));
         startup[25] = 24;
     }
-    netpacket->receive(startup.data(), startup.size(), 1);
+    receiveStartupReply(startup);
     retro_run();
     assert(std::any_of(logMessages.begin(), logMessages.end(), [kanto](const auto &message) {
         return message.find(kanto ? "FireRed/LeafGreen RFU link" : "independent-clock Emerald RFU link") != std::string::npos;
@@ -3134,7 +3289,7 @@ void runOptionalBiosCheck() {
     retro_run();
     assert(sentNetpackets.size() == 1);
     const auto startup = sentNetpackets.front();
-    netpacket->receive(startup.data(), startup.size(), 1);
+    receiveStartupReply(startup);
     retro_run();
     assert(retro_get_memory_data(RETRO_MEMORY_SAVE_RAM) == save);
     assert(save[16] == 0x5A);
@@ -3779,6 +3934,7 @@ int main() {
     runLocalLinkSubsystemCheck();
     runRemoteNetplaySioCheck();
     runNetplayCompletedVideoCheck();
+    SessionChecks::autoMatrix();
     SessionChecks::startupOrdering();
     SessionChecks::startupFailureAndOptionReload();
     SessionChecks::failureBoundary();
@@ -3801,6 +3957,7 @@ int main() {
     runMode0TileSpriteHomebrewAndCheck();
     runLocalLinkSubsystemCheck();
     runNetplayCompletedVideoCheck();
+    SessionChecks::autoMatrix();
     SessionChecks::startupOrdering();
     SessionChecks::startupFailureAndOptionReload();
     SessionChecks::failureBoundary();

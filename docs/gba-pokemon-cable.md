@@ -21,7 +21,7 @@ Link Cable and RFU Wireless Adapter use different in-game protocols and are test
 
 The core option `lotusgba_link_device` selects `Link Cable` (the default) or `Wireless Adapter` (displayed as **Wireless Adapter Only** on frontends with option labels). Reload the game after changing it. ROM identification selects the compatible game profile; it does not override the selected device. Cable mode does not answer the Wireless Adapter bootstrap.
 
-At Netplay startup, the endpoints exchange ROM identity, session clock, cartridge storage sizes and device choice, but not SRAM contents. Both players need compatible ROMs and the same device, and each keeps their own save. A device mismatch is rejected. Starting Netplay currently restarts the game.
+At Netplay startup, the endpoints exchange ROM identity, session clock, cartridge storage sizes and device choice, but not SRAM contents. Both players need compatible ROMs and each keeps their own save. The v17 developer build negotiates a shared device for Auto or different choices and verifies agreement before restarting. Starting Netplay currently restarts the game.
 
 ## How game data is transferred
 
