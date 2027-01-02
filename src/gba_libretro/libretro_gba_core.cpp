@@ -135,6 +135,9 @@ enum class BiosStartupMode {
 
 constexpr const char *BIOS_MODE_OPTION = "lotusgba_bios_mode";
 constexpr const char *LINK_DEVICE_OPTION = "lotusgba_link_device";
+constexpr const char *LINK_DEVICE_RELOAD_MESSAGE =
+    "GBA link device changed. Close and reload the game on both players before starting Netplay.";
+constexpr auto STARTUP_TIMEOUT = std::chrono::seconds(10);
 using LOTUSGBA::PokemonLink::LinkDevice;
 LinkDevice loadedLinkDevice = LinkDevice::LinkCable;
 
@@ -171,6 +174,18 @@ void logMessage(retro_log_level level, const char *message) {
         logCallback(level, "[LotusGBA] %s\n", message);
     else
         std::fprintf(stderr, "[LotusGBA] %s\n", message);
+}
+
+void showMessage(const char *message, retro_log_level level) {
+    if (!environmentCallback)
+        return;
+    retro_message_ext notification{message, 8000, 3, level,
+                                   RETRO_MESSAGE_TARGET_OSD,
+                                   RETRO_MESSAGE_TYPE_NOTIFICATION, -1};
+    if (!environmentCallback(RETRO_ENVIRONMENT_SET_MESSAGE_EXT, &notification)) {
+        retro_message fallback{message, 480};
+        environmentCallback(RETRO_ENVIRONMENT_SET_MESSAGE, &fallback);
+    }
 }
 
 BiosStartupMode readBiosStartupMode() {
@@ -376,6 +391,7 @@ struct RemoteNetplay {
     bool failed = false;
     bool sentStartup = false;
     bool receivedStartup = false;
+    std::chrono::steady_clock::time_point startupDeadline{};
     std::optional<LinkDevice> activeDevice;
     std::optional<LOTUSGBA::PokemonLink::Cartridge> localCartridge;
     bool peerReadyKnown = false;
@@ -792,6 +808,7 @@ void failNetplay(const char *reason) {
         return;
     net.failed = true;
     logMessage(RETRO_LOG_ERROR, reason);
+    showMessage(reason, RETRO_LOG_ERROR);
     logNetplayStatistics("failed");
     net.deferredDataBlocks.clear();
     net.deferredRfuData.clear();
@@ -1633,11 +1650,15 @@ void netpacketStart(uint16_t clientId, retro_netpacket_send_t send,
     net.send = send;
     net.pollReceive = pollReceive;
     net.connected = !net.host();
+    if (net.connected)
+        net.startupDeadline = std::chrono::steady_clock::now() + STARTUP_TIMEOUT;
     logMessage(RETRO_LOG_INFO,
                net.host() ? "GBA Netplay packet transport started as host"
                           : "GBA Netplay packet transport started as client");
     if (linkChild)
         failNetplay("Start GBA Netplay with one ROM per device");
+    else if (gbaSystem && readLinkDevice() != loadedLinkDevice)
+        failNetplay(LINK_DEVICE_RELOAD_MESSAGE);
 } catch (...) {
     failNetplay("Could not start GBA Netplay");
 }
@@ -1771,19 +1792,29 @@ void netpacketPoll() try {
             sendStartup();
         if (net.sentStartup && net.receivedStartup && !net.activeDevice)
             startRemoteEmulation();
+        else if (!net.activeDevice && std::chrono::steady_clock::now() >= net.startupDeadline)
+            failNetplay("GBA Netplay Startup timed out. Check both link devices, reload both games, and reconnect.");
     }
 } catch (...) {
     failNetplay("Could not poll GBA Netplay");
 }
 
-bool netpacketConnected(uint16_t clientId) {
+bool netpacketConnected(uint16_t clientId) try {
     if (!net.send || !net.host() || !gbaSystem || linkChild ||
         net.connected || net.failed)
         return false;
+    if (readLinkDevice() != loadedLinkDevice) {
+        failNetplay(LINK_DEVICE_RELOAD_MESSAGE);
+        return false;
+    }
     net.peerId = clientId;
     net.epoch = static_cast<int64_t>(std::time(nullptr));
     net.connected = true;
+    net.startupDeadline = std::chrono::steady_clock::now() + STARTUP_TIMEOUT;
     return true;
+} catch (...) {
+    failNetplay("Could not start GBA Netplay peer session");
+    return false;
 }
 
 void netpacketDisconnected(uint16_t clientId) try {
@@ -1816,6 +1847,7 @@ const retro_netpacket_callback NETPACKET_CALLBACKS = {
 namespace NetplayTest {
 LOTUSGBA::GbaSystem &system() { return *gbaSystem; }
 size_t pending() { return net.deferredRfuData.size() + net.deferredDataBlocks.size(); }
+void expireStartupDeadline() { net.startupDeadline = std::chrono::steady_clock::now(); }
 }
 #endif
 
@@ -1920,6 +1952,11 @@ void retro_run(void) {
     if (!gbaSystem || coreFaulted)
         return;
     try {
+        bool optionsUpdated = false;
+        if (environmentCallback &&
+            environmentCallback(RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE, &optionsUpdated) &&
+            optionsUpdated && readLinkDevice() != loadedLinkDevice)
+            showMessage(LINK_DEVICE_RELOAD_MESSAGE, RETRO_LOG_WARN);
         netpacketPoll();
         if (inputPollCallback)
             inputPollCallback();

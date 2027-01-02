@@ -74,6 +74,12 @@ If Link Cable repeatedly disconnects during setup, try **Wireless Adapter** when
 Both players select **Quick Menu → Core Options → Link device → Wireless
 Adapter Only** (**Wireless Adapter** on some frontends), then close and reload
 the game. Switch both players back to **Link Cable** and reload for the Cable Club.
+After reloading, verify both players' **Link device** options before hosting or
+joining Netplay. Resetting the game or reopening only the Netplay room does
+not apply a device change. If Startup fails, check both devices, close and
+reload both games, and reconnect. The frontend displays a device mismatch or
+Startup timeout message when it detects a failed handshake.
+
 
 
 For wireless trades involving English FireRed or LeafGreen, go to **Wireless Club Direct Corner →

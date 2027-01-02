@@ -31,6 +31,7 @@
 namespace NetplayTest {
 LOTUSGBA::GbaSystem &system();
 size_t pending();
+void expireStartupDeadline();
 }
 
 namespace {
@@ -49,6 +50,9 @@ const retro_subsystem_info *linkSubsystem = nullptr;
 const retro_netpacket_callback *netpacket = nullptr;
 std::vector<std::vector<uint8_t>> sentNetpackets;
 std::vector<std::string> logMessages;
+std::vector<std::string> frontendMessages;
+bool optionsUpdated = false;
+bool extendedMessages = true;
 std::string systemDirectoryPath;
 std::string biosStartupMode = "Automatic";
 bool biosOptionRegistered = false;
@@ -154,6 +158,21 @@ bool environment(unsigned command, void *data) {
     }
     if (command == RETRO_ENVIRONMENT_GET_LOG_INTERFACE) {
         static_cast<retro_log_callback *>(data)->log = testLog;
+        return true;
+    }
+    if (command == RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE) {
+        *static_cast<bool *>(data) = optionsUpdated;
+        optionsUpdated = false;
+        return true;
+    }
+    if (command == RETRO_ENVIRONMENT_SET_MESSAGE_EXT) {
+        if (!extendedMessages)
+            return false;
+        frontendMessages.emplace_back(static_cast<const retro_message_ext *>(data)->msg);
+        return true;
+    }
+    if (command == RETRO_ENVIRONMENT_SET_MESSAGE) {
+        frontendMessages.emplace_back(static_cast<const retro_message *>(data)->msg);
         return true;
     }
     if (command == RETRO_ENVIRONMENT_GET_VARIABLE) {
@@ -2702,6 +2721,7 @@ Packet begin(bool wireless, bool client = false) {
     assert(retro_load_game(&game));
     sentNetpackets.clear();
     logMessages.clear();
+    frontendMessages.clear();
     netpacket->start(client ? 1 : 0, [](int, const void *data, size_t len, uint16_t) {
         const auto *bytes = static_cast<const uint8_t *>(data);
         sentNetpackets.emplace_back(bytes, bytes + len);
@@ -2725,6 +2745,67 @@ void finish() {
     retro_unload_game();
     biosStartupMode = "Automatic";
     linkDeviceOption = "Wireless Adapter";
+}
+
+void startupFailureAndOptionReload() {
+    const auto hostStartup = begin(false);
+    finish();
+
+    // The client knows the device mismatch immediately. Its host, which
+    // cannot receive a valid Startup, must also resume its guest after a timeout.
+    begin(true, true);
+    receive(hostStartup, 0);
+    assert(frontendMessages.size() == 1);
+    assert(frontendMessages.back().find("local Wireless Adapter, peer Link Cable") !=
+           std::string::npos);
+    auto cycles = NetplayTest::system().emulatedCycles();
+    retro_run();
+    assert(NetplayTest::system().emulatedCycles() > cycles);
+    finish();
+
+    for (bool client : {false, true}) {
+        extendedMessages = !client;
+        begin(false, client);
+        NetplayTest::expireStartupDeadline();
+        cycles = NetplayTest::system().emulatedCycles();
+        retro_run();
+        assert(frontendMessages.size() == 1);
+        assert(frontendMessages.back().find("Startup timed out") != std::string::npos);
+        assert(NetplayTest::system().emulatedCycles() > cycles);
+        retro_run();
+        assert(frontendMessages.size() == 1);
+        finish();
+    }
+    extendedMessages = true;
+
+    // Changing the frontend value mid-session warns the player, but the
+    // already-established Cable transport continues on the loaded device.
+    receive(begin(false));
+    netpacket->poll();
+    linkDeviceOption = "Wireless Adapter";
+    optionsUpdated = true;
+    retro_run();
+    assert(frontendMessages.size() == 1);
+    assert(frontendMessages.back().find("Close and reload the game") != std::string::npos);
+    assert(!NetplayTest::system().hasPokemonRfuProfile());
+    assert(!logContains("link device mismatch"));
+
+    // Reopening Netplay alone does not apply the option. Reject the stale
+    // loaded device before advertising a misleading Startup.
+    netpacket->stop();
+    sentNetpackets.clear();
+    frontendMessages.clear();
+    netpacket->start(0, [](int, const void *, size_t, uint16_t) {}, [] {});
+    assert(!netpacket->connected(1));
+    netpacket->poll();
+    assert(sentNetpackets.empty() && frontendMessages.size() == 1);
+    assert(frontendMessages.back().find("Close and reload the game") != std::string::npos);
+    finish();
+
+    // A true reload applies the choice to the new session's Startup.
+    const auto wirelessStartup = begin(true);
+    assert(wirelessStartup.back() == 0);
+    finish();
 }
 
 void startupOrdering() {
@@ -3699,6 +3780,7 @@ int main() {
     runRemoteNetplaySioCheck();
     runNetplayCompletedVideoCheck();
     SessionChecks::startupOrdering();
+    SessionChecks::startupFailureAndOptionReload();
     SessionChecks::failureBoundary();
     SessionChecks::deviceRouting();
     runPokemonCableSelectionCheck();
@@ -3720,6 +3802,7 @@ int main() {
     runLocalLinkSubsystemCheck();
     runNetplayCompletedVideoCheck();
     SessionChecks::startupOrdering();
+    SessionChecks::startupFailureAndOptionReload();
     SessionChecks::failureBoundary();
     SessionChecks::deviceRouting();
     retro_deinit();
