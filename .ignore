@@ -1,0 +1,5 @@
+# Keep broad ripgrep searches focused; use explicit paths or rg --no-ignore
+# when investigating local logs or generated website output.
+*.log
+/docs/index.html
+/docs/en/index.html
