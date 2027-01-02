@@ -10,10 +10,12 @@ Both players must use the same language and select the same device.
 Recognized English and Japanese Ruby, Sapphire, Emerald, FireRed and LeafGreen
 can use Link Cable; only Emerald, FireRed and LeafGreen can use Wireless
 Adapter. Japanese games need no extra core option. Representative Japanese pairs
-are verified below; unlisted same-language pairs are expected to work —
-please open an issue if one does not. Back up your saves. LotusGBA blocks
-English/Japanese cross-language pairs because mixing languages can
-corrupt save data.
+are verified below; same-language pairs that pass the core
+compatibility checks are expected to connect normally, within the
+supported generations, cartridge revisions and link devices — please
+open an issue if one does not. Back up your saves. The original Generation 3 games support
+cross-language trades, but LotusGBA blocks English/Japanese
+cross-language pairs for now because validation is not yet sufficient.
 
 Before trading between Kanto and Hoenn, obtain the National Pokédex and
 repair [Celio](https://bulbapedia.bulbagarden.net/wiki/Celio)’s Network Machine
@@ -133,8 +135,10 @@ Wireless Adapter, including LAN and relay sessions, with saves reopened
 after trading. Local automated trades also passed for Japanese
 Ruby ↔ Sapphire, FireRed ↔ LeafGreen (Cable and Wireless) and
 Ruby ↔ Emerald. Other Japanese pairs, other host orders, battles and
-some revisions are not yet verified and are expected to work at the
-protocol level; report problems as issues. Trades and battles are
+some revisions are not yet verified;
+same-language pairs that pass the core compatibility checks are
+expected to connect normally, within the supported generations,
+cartridge revisions and link devices. Report problems as issues. Trades and battles are
 verified separately.
 
 When reporting issues, include core and RetroArch versions, device, LAN or

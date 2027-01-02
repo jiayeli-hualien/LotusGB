@@ -4,13 +4,14 @@
 
 LotusGB lets two players trade and battle over RetroArch Netplay using their
 own ROMs and saves. English and Japanese Pokémon games are supported.
-Representative pairs in both languages are verified below; unlisted
-same-language pairs are expected to work — please open an issue if one
-does not. Compatible cross-version pairs may use different ROMs. Both
+Representative pairs in both languages are verified below; same-language pairs that pass the core
+compatibility checks are expected to connect normally, within the
+supported generations, cartridge revisions and link devices — please
+open an issue if one does not. Compatible cross-version pairs may use different ROMs. Both
 players must use the same LotusGB build; the v7 protocol is incompatible
-with earlier versions. Use games in the same language: mixing Japanese
-and English games can corrupt save data, so cross-language pairs are
-blocked.
+with earlier versions. Use games in the same language: in Generations 1–2,
+mixing Japanese and English games can corrupt save data, so
+cross-language pairs are blocked.
 
 GBC infrared (Mystery Gift) is not supported over the network; use the link
 cable mode for trades and battles.
@@ -82,9 +83,10 @@ those on `auto` or `cgb`.
 ## Which games can connect?
 
 These results are from RetroArch Netplay sessions with English games. LAN
-tests used two Windows PCs. A dash means no verified result yet. Unlisted
-same-language combinations are expected to work; report problems as
-issues with both logs.
+tests used two Windows PCs. A dash means no verified result yet. Same-language combinations that pass the core
+compatibility checks are expected to connect normally, within the
+supported generations, cartridge revisions and link devices; report
+problems as issues with both logs.
 
 | Game pair | Direct LAN | Relay server |
 | --- | --- | --- |
@@ -120,8 +122,10 @@ Representative Japanese trades are verified with the 0.4.0 protocol:
 Crystal (rev 0) ↔ Gold (Rev 1) in both host directions, Red ↔ Green,
 Gold ↔ Gold and Crystal ↔ Crystal, each with checksum and cold-reload
 checks. Silver trades passed with a prepared save copy; native-progress
-Silver, Blue and Yellow saves are still being prepared, so those pairs
-are expected to work but not yet listed as verified. Japanese battles
+Silver, Blue and Yellow saves are still being prepared, so those pairs are not yet listed as verified;
+same-language pairs that pass the core compatibility checks are
+expected to connect normally, within the supported generations,
+cartridge revisions and link devices. Japanese battles
 and Japanese Gen 1/2 LAN/relay sessions are not yet verified. Trades and
 battles are verified separately; a verified trade does not imply a
 verified battle.

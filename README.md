@@ -88,9 +88,13 @@ Since 0.4.0, Japanese games are supported at the protocol level across
 Generations 1–3, the same as English games. Representative Japanese pairs
 are verified — Crystal ↔ Gold in both host directions, Red ↔ Green, and
 Emerald ↔ Emerald over Link Cable and Wireless Adapter, including LAN and
-relay trades. Unlisted same-language pairs are expected to work; if one
-does not, please open an issue. Japanese ↔ English pairs stay blocked:
-mixing languages can corrupt save data. Japanese battles and some
+relay trades. Same-language pairs that pass the core compatibility checks are
+expected to connect normally, within the supported generations,
+cartridge revisions and link devices; if one does not, please open an
+issue. Japanese ↔ English pairs stay blocked: in
+Generations 1–2 mixing languages can corrupt save data; in Generation 3
+the original games support cross-language trades, but LotusGBA blocks
+them for now because validation is not yet sufficient. Japanese battles and some
 revisions are not yet verified; see the [GB guide](docs/gb-link-play.md)
 and [GBA guide](docs/gba-link-play.md) for the exact scope.
 
