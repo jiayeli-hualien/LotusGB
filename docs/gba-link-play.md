@@ -87,8 +87,9 @@ An incompatible cartridge or protocol version fails startup with an on-screen
 error. After roughly 600 frontend polls waiting for the peer, a reminder
 appears once. The session can complete normally when the peer confirms.
 Use the same updated core on both sides. This v18 feature is in development.
-For the released 0.4.0 core, both players must select the same device, close
-and reload content before connecting.
+For the released 0.4.0 core, wireless is labeled Wireless Adapter Only
+(Wireless Adapter on older frontends). Both players must select the same
+device, close and reload content before connecting.
 
 For wireless trades involving English FireRed or LeafGreen, go to **Wireless Club Direct Corner →
 Trade Center**. One player chooses **Become Leader** and the other chooses

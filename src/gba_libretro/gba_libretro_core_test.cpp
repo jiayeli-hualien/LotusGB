@@ -125,6 +125,7 @@ bool environment(unsigned command, void *data) {
     }
     if (command == RETRO_ENVIRONMENT_SET_NETPACKET_INTERFACE) {
         netpacket = static_cast<const retro_netpacket_callback *>(data);
+        assert(std::string(netpacket->protocol_version) == "LotusGBA-pokemon-link-v18");
         return true;
     }
     if (command == RETRO_ENVIRONMENT_SET_SUBSYSTEM_INFO) {
@@ -2304,7 +2305,7 @@ void runPokemonCableSelectionCheck() {
         {"adapter-presence.gba", adapterProbe.data(), adapterProbe.size(), nullptr},
         {"adapter-presence.gba", adapterProbe.data(), adapterProbe.size(), nullptr}};
     biosStartupMode = "Skip BIOS";
-    const char *devices[] = {nullptr, "Link Cable", "Wireless Adapter"};
+    const char *devices[] = {nullptr, "Link Cable", "Wireless Adapter", "Wireless Adapter First", "Auto"};
     for (const char *device : devices) {
         linkDeviceOption = device;
         assert(retro_load_game_special(linkSubsystem->id, pair, 2));
@@ -2317,7 +2318,9 @@ void runPokemonCableSelectionCheck() {
             for (unsigned frame = 0; frame < 3; ++frame) retro_run();
             for (unsigned player = 0; player < 2; ++player) {
                 const auto *save = static_cast<uint8_t *>(retro_get_memory_data(linkSubsystem->roms[player].memory[0].type));
-                assert(save[0] == (device && std::string(device) == "Wireless Adapter" ? 0 : 0xFF));
+                const bool wireless = device && (std::string(device) == "Wireless Adapter" ||
+                                                 std::string(device) == "Wireless Adapter First");
+                assert(save[0] == (wireless ? 0 : 0xFF));
             }
         }
         retro_unload_game();
