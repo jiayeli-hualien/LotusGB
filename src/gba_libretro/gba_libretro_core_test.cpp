@@ -31,7 +31,7 @@
 namespace NetplayTest {
 LOTUSGBA::GbaSystem &system();
 size_t pending();
-void expireStartupDeadline();
+void advanceStartupWaitToWarning();
 }
 
 namespace {
@@ -2761,15 +2761,19 @@ void startupFailureAndOptionReload() {
     assert(&NetplayTest::system() == system);
     finish();
 
+    // A long Startup wait warns once (frame-counted, warn-only) and keeps
+    // the session alive: no rejection, no guest rebuild, no repeated
+    // message. A peer in a menu or a paused frontend must not fail setup.
     for (bool client : {false, true}) {
         extendedMessages = !client;
         begin(false, client);
-        NetplayTest::expireStartupDeadline();
-        auto cycles = NetplayTest::system().emulatedCycles();
+        auto *waitingSystem = &NetplayTest::system();
+        NetplayTest::advanceStartupWaitToWarning();
         retro_run();
         assert(frontendMessages.size() == 1);
-        assert(frontendMessages.back().find("Startup timed out") != std::string::npos);
-        assert(NetplayTest::system().emulatedCycles() > cycles);
+        assert(frontendMessages.back().find("still waiting") != std::string::npos);
+        assert(sent(14) == 0);
+        assert(&NetplayTest::system() == waitingSystem);
         retro_run();
         assert(frontendMessages.size() == 1);
         finish();
@@ -2939,7 +2943,8 @@ void autoMatrix() {
     assert(logContains("Startup session ID"));
     finish();
 
-    // A delayed confirmation from a timed-out session cannot rebuild the guest.
+    // A confirmation arriving after the long-wait warning still completes
+    // Startup and rebuilds the guest with its save and RTC storage.
     start("BPEJ", "Auto", false);
     const auto offer = sentNetpackets.front();
     finish();
@@ -2949,11 +2954,15 @@ void autoMatrix() {
     netpacket->poll();
     auto confirmation = packet(13, 9);
     std::copy_n(offer.begin() + 26, 8, confirmation.begin() + 5);
-    NetplayTest::expireStartupDeadline();
+    NetplayTest::advanceStartupWaitToWarning();
+    netpacket->poll();
+    assert(frontendMessages.size() == 1);
+    assert(frontendMessages.back().find("still waiting") != std::string::npos);
+    storage.check(false, 0x53);
     receive(confirmation, 0);
     netpacket->poll();
-    storage.check(false, 0x53);
-    assert(logContains("Startup timed out"));
+    storage.check(true, 0x53);
+    assert(sent(14) == 0);
     finish();
 }
 

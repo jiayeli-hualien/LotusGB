@@ -137,7 +137,14 @@ constexpr const char *BIOS_MODE_OPTION = "lotusgba_bios_mode";
 constexpr const char *LINK_DEVICE_OPTION = "lotusgba_link_device";
 constexpr const char *LINK_DEVICE_NEXT_SESSION_MESSAGE =
     "GBA link preference changed. It applies to the next Netplay peer; save in-game before reconnecting.";
-constexpr auto STARTUP_TIMEOUT = std::chrono::seconds(10);
+// Frame-based Startup wait warning, mirroring the GB core's peer-byte
+// timeout: counted in netpacketPoll calls, deterministic and independent of
+// frontend pacing, and warn-only. A peer sitting in a menu or a paused
+// frontend must not fail an otherwise correct setup; incompatible pairs are
+// rejected explicitly and version mismatches fail the protocol check, so a
+// hard timeout would only kill valid waits. 600 polls is about ten seconds
+// at the GBA frame rate.
+constexpr uint64_t STARTUP_WAIT_WARN_POLLS = 600;
 using LOTUSGBA::PokemonLink::LinkDevice;
 enum class LinkPreference : uint8_t { WirelessAdapter, LinkCable, Auto };
 LinkPreference loadedLinkPreference = LinkPreference::LinkCable;
@@ -400,7 +407,8 @@ struct RemoteNetplay {
     bool confirmedStartup = false;
     std::optional<LinkPreference> preference;
     std::optional<LinkDevice> negotiatedDevice;
-    std::chrono::steady_clock::time_point startupDeadline{};
+    uint64_t startupWaitPolls = 0;
+    bool startupWaitWarned = false;
     std::optional<LinkDevice> activeDevice;
     std::optional<LOTUSGBA::PokemonLink::Cartridge> localCartridge;
     bool peerReadyKnown = false;
@@ -828,7 +836,7 @@ void failNetplay(const char *reason) {
 }
 
 // Rejection is tied to the current offer when one has been received. Zero
-// is reserved for a version mismatch or a timeout before seeing an offer.
+// is reserved for a version mismatch before seeing an offer.
 void rejectStartup(const char *reason) {
     if (!net.failed && net.send && net.connected) {
         try {
@@ -842,8 +850,9 @@ void rejectStartup(const char *reason) {
     failNetplay(reason);
 }
 
-constexpr const char *STARTUP_TIMEOUT_MESSAGE =
-    "GBA Netplay Startup timed out. Check cartridge compatibility and core versions, then reconnect.";
+constexpr const char *STARTUP_WAITING_MESSAGE =
+    "GBA Netplay is still waiting for the peer to confirm the link device. "
+    "Check both core versions and cartridge compatibility.";
 
 void sendStartup() {
     const auto save = gbaSystem->getSaveRamStorage();
@@ -1728,8 +1737,6 @@ void netpacketStart(uint16_t clientId, retro_netpacket_send_t send,
     net.send = send;
     net.pollReceive = pollReceive;
     net.connected = !net.host();
-    if (net.connected)
-        net.startupDeadline = std::chrono::steady_clock::now() + STARTUP_TIMEOUT;
     logMessage(RETRO_LOG_INFO,
                net.host() ? "GBA Netplay packet transport started as host"
                           : "GBA Netplay packet transport started as client");
@@ -1779,10 +1786,6 @@ std::optional<LinkDevice> packetDevice(PacketType type) {
 void netpacketReceive(const void *data, size_t size, uint16_t clientId) try {
     if (!net.send || !net.connected || net.failed || !gbaSystem || clientId != net.peerId)
         return;
-    if (!net.activeDevice && std::chrono::steady_clock::now() >= net.startupDeadline) {
-        rejectStartup(STARTUP_TIMEOUT_MESSAGE);
-        return;
-    }
     ++net.packetsReceived;
     net.bytesReceived += size;
     const auto *bytes = static_cast<const uint8_t *>(data);
@@ -1892,12 +1895,17 @@ void pollActiveLink() try {
 void netpacketPoll() try {
     // The in-frame event pumps only service the active link. A new
     // handshake can replace gbaSystem, so run it outside GbaSystem::runFrame.
-    if (net.connected && !net.activeDevice && !net.failed &&
-        std::chrono::steady_clock::now() >= net.startupDeadline) {
-        rejectStartup(STARTUP_TIMEOUT_MESSAGE);
-        return;
-    }
     pollActiveLink();
+    // Warn once about a long Startup wait; never fail it. Counting polls
+    // (not wall-clock) keeps menus and paused frontends from accumulating
+    // wait time, and confirmation stops the warning.
+    if (net.connected && !net.activeDevice && !net.failed &&
+        !net.confirmedStartup && !net.startupWaitWarned &&
+        ++net.startupWaitPolls >= STARTUP_WAIT_WARN_POLLS) {
+        net.startupWaitWarned = true;
+        logMessage(RETRO_LOG_WARN, STARTUP_WAITING_MESSAGE);
+        showMessage(STARTUP_WAITING_MESSAGE, RETRO_LOG_WARN);
+    }
     if (net.send && net.connected && !net.failed) {
         if (!net.sentStartup && (net.host() || net.receivedStartup))
             sendStartup();
@@ -1921,7 +1929,6 @@ bool netpacketConnected(uint16_t clientId) try {
         std::chrono::steady_clock::now().time_since_epoch().count());
     net.startupId = ++nextStartupId;
     net.connected = true;
-    net.startupDeadline = std::chrono::steady_clock::now() + STARTUP_TIMEOUT;
     return true;
 } catch (...) {
     failNetplay("Could not start GBA Netplay peer session");
@@ -1958,7 +1965,7 @@ const retro_netpacket_callback NETPACKET_CALLBACKS = {
 namespace NetplayTest {
 LOTUSGBA::GbaSystem &system() { return *gbaSystem; }
 size_t pending() { return net.deferredRfuData.size() + net.deferredDataBlocks.size(); }
-void expireStartupDeadline() { net.startupDeadline = std::chrono::steady_clock::now(); }
+void advanceStartupWaitToWarning() { net.startupWaitPolls = STARTUP_WAIT_WARN_POLLS - 1; }
 }
 #endif
 
