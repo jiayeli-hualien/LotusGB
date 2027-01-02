@@ -17,6 +17,18 @@ open an issue if one does not. Back up your saves. The original Generation 3 gam
 cross-language trades, but LotusGBA blocks English/Japanese
 cross-language pairs for now because validation is not yet sufficient.
 
+## Choosing a link device
+
+| Game | Link Cable | Wireless Adapter |
+| --- | --- | --- |
+| Ruby / Sapphire | Supported | Not supported |
+| Emerald | Supported | Supported |
+| FireRed / LeafGreen | Supported | Supported |
+
+Both players must select the same device, then reload the game after
+switching. For relay sessions, or if Link Cable repeatedly stutters or
+disconnects, prefer Wireless Adapter when both games support it.
+
 Before trading between Kanto and Hoenn, obtain the National Pokédex and
 repair [Celio](https://bulbapedia.bulbagarden.net/wiki/Celio)’s Network Machine
 in FireRed or LeafGreen. In Emerald, enter the Hall of Fame and obtain the
@@ -94,8 +106,11 @@ were reopened and checked after each of the ten trades. The test saves
 already met the trade requirements below. LAN and relay trades with these
 pairs remain unverified.
 
-One side has reportedly frozen when connecting in wireless mode through the
-RetroArch GUI. The cause is unconfirmed.
+Known connection issues: with Link Cable, network latency can briefly
+stutter the picture and audio, especially while the in-game connection is
+being set up; if both games support Wireless Adapter, try switching to it.
+Wireless mode has also had reports of one side's picture freezing; the
+cause is unconfirmed.
 
 ## Which games can connect?
 
@@ -131,8 +146,10 @@ or relay reliability. Mixed pairs have no confirmed relay results.
 ### Japanese games
 
 Japanese Emerald ↔ Emerald trades are verified over Link Cable and
-Wireless Adapter, including LAN and relay sessions, with saves reopened
-after trading. Local automated trades also passed for Japanese
+Wireless Adapter, including LAN and relay sessions. Save persistence for
+these Japanese pairs is verified by headless cold-reload checks; reopening
+both saves in a frontend (for example on Windows) after a manual session
+is not yet confirmed, so that is not claimed yet. Local automated trades also passed for Japanese
 Ruby ↔ Sapphire, FireRed ↔ LeafGreen (Cable and Wireless) and
 Ruby ↔ Emerald. Other Japanese pairs, other host orders, battles and
 some revisions are not yet verified;
