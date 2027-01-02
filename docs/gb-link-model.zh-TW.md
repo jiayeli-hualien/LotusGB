@@ -146,9 +146,10 @@ T-cycles 的取樣門檻讓遊戲先替換中斷處理常式暫寫的值。
 
 macOS v7 開發版回歸涵蓋 D1～D4、Mobile 初始化、普通轉高速及暫停回覆，兩種
 前端步進模式均驗過。先前 v7 的 headless 英文紅藍、金銀交換在零新增延遲下通過
-雙端冷開，早於最終候選版。[GB 玩家指南](gb-link-play.zh-TW.md)記錄較廣的歷史
-遊戲結果。候選版的 LAN／Relay、對戰、日版水晶與金版啟動交換、其他日版、跨平台
-回歸及實際前端混版行為仍待驗。遊戲結果不代表實體連接線時序精確或全面相容。
+雙端冷開，早於最終候選版。[GB 玩家指南](gb-link-play.zh-TW.md)記錄目前的驗證
+範圍與較廣的歷史遊戲結果。日版水晶 ↔ 金雙方向啟動交換、赤 ↔ 緑交換已在
+0.4.0 候選版驗證。候選版的 LAN／Relay、對戰、其他日版（包括原生進度的青、
+ピカチュウ、銀存檔）、跨平台回歸及實際前端混版行為仍待驗。遊戲結果不代表實體連接線時序精確或全面相容。
 
 測試入口見 [`serial_exchange_test.cpp`](../src/libretro/serial_exchange_test.cpp)、
 [`libretro_core_test.cpp`](../src/libretro/libretro_core_test.cpp) 與
