@@ -171,10 +171,12 @@ The macOS v7 development regressions cover D1–D4, Mobile initialization,
 normal-to-fast and paused reply in both frontend stepping modes. Earlier v7
 headless tests completed English Red/Blue and Gold/Silver trades with
 both saves reopened at zero added delay. They precede the final candidate.
-The [GB player guide](gb-link-play.md) records the broader historical game
-results. Candidate LAN/relay, battle, Japanese Crystal/Gold startup and
-trade, other Japanese titles, cross-platform regressions and mixed-version
-frontend behavior remain to be verified. No game-level result establishes
+The [GB player guide](gb-link-play.md) records the current verified scope
+and the broader historical game results. Japanese Crystal ↔ Gold startup
+and trade in both host directions and Red ↔ Green trades are verified on
+the 0.4.0 candidate. Candidate LAN/relay, battles, other Japanese titles
+(including native-progress Blue, Yellow and Silver saves), cross-platform
+regressions and mixed-version frontend behavior remain to be verified. No game-level result establishes
 cycle-accurate cable timing or broad compatibility.
 
 See [`serial_exchange_test.cpp`](../src/libretro/serial_exchange_test.cpp),

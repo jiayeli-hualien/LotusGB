@@ -146,9 +146,8 @@ or relay reliability. Mixed pairs have no confirmed relay results.
 
 Japanese Emerald ↔ Emerald trades are verified over Link Cable and
 Wireless Adapter, including LAN and relay sessions. Save persistence for
-these Japanese pairs is verified by headless cold-reload checks; reopening
-both saves in a frontend (for example on Windows) after a manual session
-is not yet confirmed, so that is not claimed yet. Local automated trades also passed for Japanese
+these Japanese pairs is verified by headless cold-reload checks, and both
+saves were also reopened and checked after a manual frontend session. Local automated trades also passed for Japanese
 Ruby ↔ Sapphire, FireRed ↔ LeafGreen (Cable and Wireless) and
 Ruby ↔ Emerald. Other Japanese pairs, other host orders, battles and
 some revisions are not yet verified;
