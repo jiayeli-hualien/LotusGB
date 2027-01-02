@@ -63,18 +63,17 @@ in [the RFU inventory](gba-rfu-protocol.md#scope-and-evidence).
 
 ### Device choice and session setup
 
-`lotusgba_link_device` selects `Link Cable` (default), `Wireless Adapter` or
-`Auto` in the v17 development build. The network preference is read for each
+`lotusgba_link_device` selects `Link Cable` (default), or `Wireless Adapter First` in the v18 development build. The network preference is read for each
 new peer and fixed until that peer leaves. The local two-ROM subsystem reads
-it at content load; Auto uses Cable locally. Cable mode does not answer RFU
+it at content load. Cable mode does not answer RFU
 adapter bootstrap, including after system reset.
 
-Startup v17 carries identity, session clock, storage sizes, session ID,
+Startup v18 carries identity, session clock, storage sizes, session ID,
 selection and preference (31-byte payload). The host offer uses selection
 0xFF, the client replies with 0 (RFU) or 1 (Cable). The host independently
 checks that selection and sends StartupConfirm (session ID and selection).
 SRAM contents are never exchanged. The old 22-byte v16 payload cannot pass
-validation. A successful handshake restarts each guest once with the same
+validation. The frontend protocol identifier excludes v17 development peers. A successful handshake restarts each guest once with the same
 local save and RTC storage. See [the link model](gba-link-model.md).
 
 ### Complete commands cross the network

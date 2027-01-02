@@ -2,7 +2,7 @@
 
 [繁體中文](gba-link-play.zh-TW.md) | English
 
-For the development build with v17 Netplay, **Link Cable** remains the default.
+For the development build with v18 Netplay, **Link Cable** remains the default.
 Both players must use the same language and core protocol version. Save in-game
 before connecting and follow the device notification to the appropriate club.
 
@@ -70,28 +70,23 @@ With the current rejoin behavior introduced by [PR #29](https://github.com/jiaye
 
 Set **Quick Menu → Core Options → Link device** before the next peer joins.
 
-| Host / Client | Cable | Wireless | Auto |
-| --- | --- | --- | --- |
-| Cable | Cable | Negotiate | Negotiate |
-| Wireless | Negotiate | Wireless | Negotiate |
-| Auto | Negotiate | Negotiate | Negotiate |
+| Host / Client | Link Cable | Wireless Adapter First |
+| --- | --- | --- |
+| Link Cable | Cable | Cable |
+| Wireless Adapter First | Cable | Wireless if both cartridges support it, otherwise Cable |
 
-Matching manual choices must be supported by both cartridges. Negotiation
-prefers Wireless for English Emerald pairs, English Emerald hosting English
-FireRed/LeafGreen, English FireRed versus LeafGreen in either host direction,
-and recognized Japanese Emerald pairs.
-Other compatible pairs use Cable. To require Cable, both players select Link
-Cable. To request explicit wireless play, both select Wireless Adapter Only.
+Both players should select Wireless Adapter First for wireless play.
+A compatible pair falls back to Cable if either player selects Link Cable or
+either cartridge lacks Wireless Adapter support (such as Ruby or Sapphire).
+Both screens show the selected device and the club to enter.
 
-The selected device is shown on both screens after agreement. Changes while
-connected apply to the next peer, including rejoining the same room. The local
-two-ROM subsystem still uses the preference loaded with content (Auto uses
-Cable). A successful network startup restarts each guest with its own save and
-clock. An incompatible cartridge or protocol version fails startup with an
-on-screen error. Waiting itself never fails startup: after about ten seconds
-of waiting, the frontend shows a one-time still-waiting reminder, and the
-session completes normally once the peer confirms.
-Use the same updated core on both sides. The v17 feature is in development.
+Changes while connected apply to the next peer, including rejoining the same
+room. The local two-ROM subsystem still uses the preference loaded with content.
+A successful network startup restarts each guest with its own save and clock.
+An incompatible cartridge or protocol version fails startup with an on-screen
+error. After roughly 600 frontend polls waiting for the peer, a reminder
+appears once. The session can complete normally when the peer confirms.
+Use the same updated core on both sides. This v18 feature is in development.
 For the released 0.4.0 core, both players must select the same device, close
 and reload content before connecting.
 

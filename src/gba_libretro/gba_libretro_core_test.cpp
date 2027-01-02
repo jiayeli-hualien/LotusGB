@@ -144,9 +144,8 @@ bool environment(unsigned command, void *data) {
         assert(std::string(link.default_value) == "Link Cable");
         assert(std::string(link.values[0].value) == "Link Cable");
         assert(std::string(link.values[1].value) == "Wireless Adapter");
-        assert(std::string(link.values[1].label) == "Wireless Adapter Only");
-        assert(std::string(link.values[2].value) == "Auto");
-        assert(!link.values[3].value);
+        assert(std::string(link.values[1].label) == "Wireless Adapter First");
+        assert(!link.values[2].value);
         assert(!options[2].key);
         labeledOptionsRegistered = true;
         return true;
@@ -157,7 +156,7 @@ bool environment(unsigned command, void *data) {
             biosOptionRegistered |=
                 std::string(options[index].key) == "lotusgba_bios_mode";
             if (std::string(options[index].key) == "lotusgba_link_device") {
-                assert(std::string(options[index].value).find("; Link Cable|Wireless Adapter") != std::string::npos);
+                assert(std::string(options[index].value) == "Link device (next Netplay peer); Link Cable|Wireless Adapter First");
                 linkDeviceOptionRegistered = true;
             }
         }
@@ -2151,7 +2150,7 @@ void runRemoteNetplaySioCheck() {
     receiveStartupReply(startup);
     retro_run(); // Unknown games do not acquire a guessed compatibility profile.
     assert(std::any_of(logMessages.begin(), logMessages.end(), [](const auto &message) {
-        return message.find("Wireless Adapter requires") != std::string::npos;
+        return message.find("unsupported Pokemon Link Cable cartridge") != std::string::npos;
     }));
     netpacket->stop();
     retro_unload_game();
@@ -2327,7 +2326,7 @@ void runPokemonCableSelectionCheck() {
     setTestHeader(rom, "BPEJ");
     const retro_game_info game{"original-cable-profile-probe.gba", rom.data(), rom.size(), nullptr};
     for (bool mismatch : {false, true}) {
-        // A fresh install must advertise Cable and reject a saved wireless peer.
+        // A fresh install must advertise Cable and select it despite a wireless peer.
         linkDeviceOption = nullptr;
         biosStartupMode = "Skip BIOS";
         assert(retro_load_game(&game));
@@ -2340,9 +2339,9 @@ void runPokemonCableSelectionCheck() {
         assert(sentNetpackets.size() == 1 && sentNetpackets.front().size() == 36);
         auto startup = sentNetpackets.front(); assert(startup.back() == 1);
         if (mismatch) startup.back() = 0;
-        receiveStartupReply(startup, mismatch ? 0 : 1); retro_run();
-        assert(std::any_of(logMessages.begin(), logMessages.end(), [mismatch](const auto &s) {
-            return s.find(mismatch ? "independent-clock Emerald RFU link" : "buffered Pokemon cable") != std::string::npos;
+        receiveStartupReply(startup, 1); retro_run();
+        assert(std::any_of(logMessages.begin(), logMessages.end(), [](const auto &s) {
+            return s.find("buffered Pokemon cable") != std::string::npos;
         }));
         startup.back() = 1;
         checkHostReconnect(startup, "buffered Pokemon cable");
@@ -2449,7 +2448,14 @@ void runCartridgeStartupCase(const std::vector<uint8_t> &rom, const char *device
     startup[25] = peerRtcSize;
     if (peerDevice >= 0)
         startup.back() = static_cast<uint8_t>(peerDevice);
-    receiveStartupReply(startup, peerDevice >= 0 ? 1 : -1);
+    const auto localProfile = LOTUSGBA::PokemonLink::findProfile(
+        LOTUSGBA::PokemonLink::cartridgeIdentity(rom));
+    const auto peerProfile = LOTUSGBA::PokemonLink::findProfile(peerIdentity);
+    const bool wireless = std::string(device) == "Wireless Adapter" &&
+        startup.back() == 0 && localProfile && peerProfile &&
+        localProfile->supports(LOTUSGBA::PokemonLink::LinkDevice::WirelessAdapter) &&
+        peerProfile->supports(LOTUSGBA::PokemonLink::LinkDevice::WirelessAdapter);
+    receiveStartupReply(startup, wireless ? 0 : 1);
     retro_run();
     netpacket->stop();
     retro_unload_game();
@@ -2520,7 +2526,7 @@ void runJapaneseUnverifiedCheck() {
         runCartridgeStartupCase(rom, "Link Cable", id, 0, 0);
         assert(logContains("unsupported Pokemon Link Cable cartridge"));
         runCartridgeStartupCase(rom, "Wireless Adapter", id, 0, 0);
-        assert(logContains("Wireless Adapter requires a supported Pokemon RFU profile"));
+        assert(logContains("unsupported Pokemon Link Cable cartridge"));
     }
     // Canonical identities across revisions; bad complement stays unknown.
     assert(cartridgeIdentity(makeJapaneseHeaderRom("AXVJ", 0)) == RUBY_JP);
@@ -2621,7 +2627,7 @@ void runJapaneseUnverifiedCheck() {
                           SAPPHIRE_US_REV0, SAPPHIRE_EN_REV1, SAPPHIRE_EN_REV2}) {
         runCartridgeStartupCase(makeJapaneseHeaderRom("BPRE", 1),
                                "Wireless Adapter", peer, flashSave, 24);
-        assert(logContains("Ruby/Sapphire do not support the Wireless Adapter. Use Link Cable."));
+        assert(logContains("buffered Pokemon cable"));
         assert(!logContains("Japanese Ruby/Sapphire"));
         assert(!logContains("RFU link"));
     }
@@ -2629,15 +2635,13 @@ void runJapaneseUnverifiedCheck() {
                            "Wireless Adapter", RUBY_JP,
                            flashSave, 24);
     assert(!logContains("Japanese Ruby/Sapphire"));
-    assert(logContains("Ruby/Sapphire do not support the "
-                       "Wireless Adapter. Use Link Cable."));
+    assert(logContains("buffered Pokemon cable"));
     assert(!logContains("RFU link"));
     runCartridgeStartupCase(makeJapaneseHeaderRom("BPEJ", 0),
                            "Wireless Adapter", SAPPHIRE_JP,
                            flashSave, 24);
     assert(!logContains("Japanese Ruby/Sapphire"));
-    assert(logContains("Ruby/Sapphire do not support the "
-                       "Wireless Adapter. Use Link Cable."));
+    assert(logContains("buffered Pokemon cable"));
     assert(!logContains("RFU link"));
     runCartridgeStartupCase(makeJapaneseHeaderRom("AXVJ", 0), "Link Cable",
                            0xf2380811e03f0662ull, flashSave, 24);
@@ -2805,13 +2809,13 @@ void startupFailureAndOptionReload() {
 // Exercise each endpoint's real callback sequence using its own cartridge and
 // preference. Replaying the captured packets lets one statically linked core
 // stand in for both endpoints while preserving the protocol bytes.
-void autoMatrix() {
-    const char *choices[] = {"Wireless Adapter", "Link Cable", "Auto"};
+void cablePriorityMatrix() {
+    const char *choices[] = {"Wireless Adapter First", "Link Cable"};
     const auto start = [](const char *code, const char *choice, bool client) {
         auto rom = makeJapaneseHeaderRom(code, 0);
         linkDeviceOption = choice;
         biosStartupMode = "Skip BIOS";
-        retro_game_info game{"auto-matrix.gba", rom.data(), rom.size(), nullptr};
+        retro_game_info game{"cable-priority-matrix.gba", rom.data(), rom.size(), nullptr};
         assert(retro_load_game(&game));
         sentNetpackets.clear(); logMessages.clear(); frontendMessages.clear();
         netpacket->start(client ? 1 : 0, [](int, const void *data, size_t size, uint16_t) {
@@ -2837,13 +2841,13 @@ void autoMatrix() {
             assert(retro_get_memory_data(RETRO_MEMORY_RTC) == rtc);
         }
     };
-    for (const char *clientCode : {"BPEJ", "AXVJ"}) {
-        for (unsigned host = 0; host < 3; ++host) {
-            for (unsigned client = 0; client < 3; ++client) {
-                const bool ruby = std::string(clientCode) == "AXVJ";
-                const bool rejected = ruby && host == 0 && client == 0;
-                const bool wireless = !ruby && (host != 1 || client != 1);
-                start("BPEJ", choices[host], false);
+    for (const auto &[hostCode, clientCode] : std::array<std::pair<const char *, const char *>, 3>{{
+             {"BPEJ", "BPEJ"}, {"BPEJ", "AXVJ"}, {"AXVJ", "BPEJ"}}}) {
+        for (unsigned host = 0; host < 2; ++host) {
+            for (unsigned client = 0; client < 2; ++client) {
+                const bool ruby = std::string(hostCode) == "AXVJ" || std::string(clientCode) == "AXVJ";
+                const bool wireless = !ruby && host == 0 && client == 0;
+                start(hostCode, choices[host], false);
                 const auto offer = sentNetpackets.front();
                 finish();
 
@@ -2852,25 +2856,12 @@ void autoMatrix() {
                 receive(offer, 0);
                 netpacket->poll();
                 clientStorage.check(false, 0x52);
-                if (rejected) {
-                    assert(sent(14) == 1 && logContains("Ruby/Sapphire"));
-                    auto rejection = sentNetpackets.back();
-                    finish();
-                    start("BPEJ", choices[host], false);
-                    Storage hostStorage(0x31);
-                    std::copy_n(sentNetpackets.front().begin() + 26, 8, rejection.begin() + 5);
-                    receive(rejection);
-                    netpacket->poll();
-                    hostStorage.check(false, 0x31);
-                    finish();
-                    continue;
-                }
                 assert(sent(0) == 1);
                 auto reply = sentNetpackets.front();
                 assert(reply[34] == (wireless ? 0 : 1));
                 finish();
 
-                start("BPEJ", choices[host], false);
+                start(hostCode, choices[host], false);
                 Storage hostStorage(0x31);
                 const auto freshOffer = sentNetpackets.front();
                 std::copy_n(freshOffer.begin() + 13, 8, reply.begin() + 13);
@@ -2882,6 +2873,9 @@ void autoMatrix() {
                 netpacket->poll();
                 hostStorage.check(true, 0x31);
                 assert(NetplayTest::system().hasPokemonRfuProfile() == wireless);
+                assert(std::any_of(frontendMessages.begin(), frontendMessages.end(), [wireless](const auto &message) {
+                    return message.find(wireless ? "selected Wireless Adapter" : "selected Link Cable") != std::string::npos;
+                }));
                 const auto *hostSystem = &NetplayTest::system();
                 netpacket->poll();
                 assert(&NetplayTest::system() == hostSystem);
@@ -2898,15 +2892,18 @@ void autoMatrix() {
                 confirmedStorage.check(true, 0x52);
                 assert(logContains(wireless ? "RFU link" : "buffered Pokemon cable"));
                 assert(NetplayTest::system().hasPokemonRfuProfile() == wireless);
+                assert(std::any_of(frontendMessages.begin(), frontendMessages.end(), [wireless](const auto &message) {
+                    return message.find(wireless ? "selected Wireless Adapter" : "selected Link Cable") != std::string::npos;
+                }));
                 finish();
             }
         }
     }
-    // Auto still rejects unknown and cross-language peer identities, and a
+    // The two-choice protocol still rejects unknown and cross-language peer identities, and a
     // legacy v16 reply is rejected in the opposite host/client direction.
     for (uint64_t peer : {LOTUSGBA::PokemonLink::POKEMON_EMERALD_US_ROM_FINGERPRINT,
                           uint64_t{0x1234}}) {
-        start("BPEJ", "Auto", false);
+        start("BPEJ", "Link Cable", false);
         Storage storage(0x32);
         auto reply = sentNetpackets.front();
         for (unsigned i = 0; i < 8; ++i)
@@ -2919,7 +2916,7 @@ void autoMatrix() {
                                            "Japanese and English cartridges cannot link"));
         finish();
     }
-    start("BPEJ", "Auto", false);
+    start("BPEJ", "Link Cable", false);
     Storage legacyStorage(0x32);
     auto legacy = sentNetpackets.front();
     legacy.erase(legacy.begin() + 26, legacy.end() - 1);
@@ -2931,7 +2928,7 @@ void autoMatrix() {
     finish();
 
     // An old response cannot activate a new peer with the same ID.
-    start("BPEJ", "Auto", false);
+    start("BPEJ", "Link Cable", false);
     auto stale = sentNetpackets.front();
     netpacket->disconnected(1);
     assert(netpacket->connected(1));
@@ -2945,15 +2942,16 @@ void autoMatrix() {
 
     // A confirmation arriving after the long-wait warning still completes
     // Startup and rebuilds the guest with its save and RTC storage.
-    start("BPEJ", "Auto", false);
+    start("BPEJ", "Link Cable", false);
     const auto offer = sentNetpackets.front();
     finish();
-    start("BPEJ", "Auto", true);
+    start("BPEJ", "Link Cable", true);
     Storage storage(0x53);
     receive(offer, 0);
     netpacket->poll();
     auto confirmation = packet(13, 9);
     std::copy_n(offer.begin() + 26, 8, confirmation.begin() + 5);
+    confirmation[13] = 1;
     NetplayTest::advanceStartupWaitToWarning();
     netpacket->poll();
     assert(frontendMessages.size() == 1);
@@ -3943,7 +3941,7 @@ int main() {
     runLocalLinkSubsystemCheck();
     runRemoteNetplaySioCheck();
     runNetplayCompletedVideoCheck();
-    SessionChecks::autoMatrix();
+    SessionChecks::cablePriorityMatrix();
     SessionChecks::startupOrdering();
     SessionChecks::startupFailureAndOptionReload();
     SessionChecks::failureBoundary();
@@ -3966,7 +3964,7 @@ int main() {
     runMode0TileSpriteHomebrewAndCheck();
     runLocalLinkSubsystemCheck();
     runNetplayCompletedVideoCheck();
-    SessionChecks::autoMatrix();
+    SessionChecks::cablePriorityMatrix();
     SessionChecks::startupOrdering();
     SessionChecks::startupFailureAndOptionReload();
     SessionChecks::failureBoundary();

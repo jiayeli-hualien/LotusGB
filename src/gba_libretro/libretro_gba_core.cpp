@@ -146,7 +146,7 @@ constexpr const char *LINK_DEVICE_NEXT_SESSION_MESSAGE =
 // at the GBA frame rate.
 constexpr uint64_t STARTUP_WAIT_WARN_POLLS = 600;
 using LOTUSGBA::PokemonLink::LinkDevice;
-enum class LinkPreference : uint8_t { WirelessAdapter, LinkCable, Auto };
+enum class LinkPreference : uint8_t { WirelessAdapter, LinkCable };
 LinkPreference loadedLinkPreference = LinkPreference::LinkCable;
 LinkDevice offlineDevice(LinkPreference preference) {
     return preference == LinkPreference::WirelessAdapter ? LinkDevice::WirelessAdapter : LinkDevice::LinkCable;
@@ -163,8 +163,8 @@ void registerCoreOptions() {
             {BIOS_MODE_OPTION, "GBA BIOS startup (restart content to apply)", nullptr,
              {{"Automatic", nullptr}, {"Use BIOS", nullptr}, {"Skip BIOS", nullptr}}, "Automatic"},
             {LINK_DEVICE_OPTION, "Link device (next Netplay peer)",
-             "Matching manual choices are honored. Auto or different choices negotiate a common device.",
-             {{"Link Cable", nullptr}, {"Wireless Adapter", "Wireless Adapter Only"}, {"Auto", nullptr}}, "Link Cable"},
+             "Wireless is used when both players prefer it and both cartridges support it. Otherwise Link Cable is selected.",
+             {{"Link Cable", nullptr}, {"Wireless Adapter", "Wireless Adapter First"}}, "Link Cable"},
             {},
         };
         if (environmentCallback(RETRO_ENVIRONMENT_SET_CORE_OPTIONS, definitions))
@@ -174,7 +174,7 @@ void registerCoreOptions() {
         {BIOS_MODE_OPTION,
          "GBA BIOS startup (restart content to apply); Automatic|Use BIOS|Skip BIOS"},
         {LINK_DEVICE_OPTION,
-         "Link device (next Netplay peer); Link Cable|Wireless Adapter|Auto"},
+         "Link device (next Netplay peer); Link Cable|Wireless Adapter First"},
         {nullptr, nullptr},
     };
     environmentCallback(RETRO_ENVIRONMENT_SET_VARIABLES, options);
@@ -222,10 +222,12 @@ LinkPreference readLinkDevice() {
     if (!environmentCallback || !environmentCallback(RETRO_ENVIRONMENT_GET_VARIABLE, &option) ||
         !option.value || std::string(option.value) == "Link Cable")
         return LinkPreference::LinkCable;
-    if (std::string(option.value) == "Wireless Adapter")
+    if (std::string(option.value) == "Wireless Adapter" ||
+        std::string(option.value) == "Wireless Adapter First")
         return LinkPreference::WirelessAdapter;
+    // Migrate the removed experimental option to the default Cable preference.
     if (std::string(option.value) == "Auto")
-        return LinkPreference::Auto;
+        return LinkPreference::LinkCable;
     throw std::runtime_error("Unknown GBA link device option");
 }
 
@@ -377,7 +379,7 @@ uint16_t readPressedButtons(unsigned port) {
     return pressed;
 }
 
-constexpr char NETPACKET_PROTOCOL_VERSION[] = "LotusGBA-pokemon-link-v17";
+constexpr char NETPACKET_PROTOCOL_VERSION[] = "LotusGBA-pokemon-link-v18";
 constexpr uint8_t PACKET_MAGIC[] = {'L', 'G', 'B', 'A'};
 enum class PacketType : uint8_t {
     Startup, Ready, TransferStart, TransferWord, FrameProgress, DataBlock,
@@ -863,7 +865,7 @@ void sendStartup() {
     appendInteger(packet, save ? save->size() : 0, 4);
     appendInteger(packet, rtc ? rtc->size() : 0, 1);
     appendInteger(packet, net.startupId, 8);
-    // v17 offer has no selection; the client reply explicitly confirms its choice.
+    // v18 offer has no selection; the client reply explicitly confirms its choice.
     packet.push_back(net.host() ? 0xFF : static_cast<uint8_t>(*net.negotiatedDevice));
     packet.push_back(static_cast<uint8_t>(*net.preference));
     net.sentStartup = true;
@@ -993,34 +995,8 @@ static_assert(!emeraldProbeProgressHost(SAPPHIRE_JP));
 static_assert(!emeraldProbeProgressHost(FIRERED_JP));
 static_assert(!emeraldProbeProgressHost(LEAFGREEN_JP));
 
-// Only measured transport-host directions qualify for automatic RFU.
-constexpr bool englishFireRed(uint64_t id) {
-    return id == FIRERED_US_REV0 || id == FIRERED_US_REV1;
-}
-constexpr bool englishLeafGreen(uint64_t id) {
-    return id == LEAFGREEN_US_REV0 || id == LEAFGREEN_US_REV1;
-}
-constexpr bool recommendWireless(const Cartridge &host, const Cartridge &client) {
-    if ((englishFireRed(host.id) && englishLeafGreen(client.id)) ||
-        (englishLeafGreen(host.id) && englishFireRed(client.id)))
-        return true;
-    return (host.id == POKEMON_EMERALD_US_ROM_FINGERPRINT && client.profile &&
-            client.profile->language == Language::English &&
-            (client.id == host.id || client.profile->family == Family::Kanto)) ||
-           (host.id == EMERALD_JP && client.id == EMERALD_JP);
-}
-
-static_assert(recommendWireless(Cartridge{POKEMON_EMERALD_US_ROM_FINGERPRINT}, Cartridge{FIRERED_US_REV0}));
-static_assert(recommendWireless(Cartridge{POKEMON_EMERALD_US_ROM_FINGERPRINT}, Cartridge{POKEMON_EMERALD_US_ROM_FINGERPRINT}));
-static_assert(recommendWireless(Cartridge{FIRERED_US_REV1}, Cartridge{LEAFGREEN_US_REV0}));
-static_assert(recommendWireless(Cartridge{LEAFGREEN_US_REV1}, Cartridge{FIRERED_US_REV0}));
-static_assert(!recommendWireless(Cartridge{FIRERED_US_REV1}, Cartridge{FIRERED_US_REV0}));
-static_assert(!recommendWireless(Cartridge{FIRERED_US_REV0}, Cartridge{POKEMON_EMERALD_US_ROM_FINGERPRINT}));
-static_assert(!recommendWireless(Cartridge{EMERALD_JP}, Cartridge{FIRERED_JP}));
-static_assert(!recommendWireless(Cartridge{POKEMON_EMERALD_US_ROM_FINGERPRINT}, Cartridge{RUBY_US_REV0}));
-
 LinkDevice negotiateDevice(LinkPreference localPreference, LinkPreference peerPreference,
-                           const Cartridge &local, const Cartridge &peer, bool host) {
+                           const Cartridge &local, const Cartridge &peer) {
     const auto validate = [&](LinkDevice device) {
         if (const auto error = pairingError(pairing(device, local, peer), local.profile,
                                             peer.profile); !error.empty())
@@ -1032,11 +1008,10 @@ LinkDevice negotiateDevice(LinkPreference localPreference, LinkPreference peerPr
         }
         return device;
     };
-    if (localPreference == peerPreference && localPreference != LinkPreference::Auto)
-        return validate(offlineDevice(localPreference));
     // Cable admission also checks shared language and known cartridge identity.
     validate(LinkDevice::LinkCable);
-    if (recommendWireless(host ? local : peer, host ? peer : local) &&
+    if (localPreference == LinkPreference::WirelessAdapter &&
+        peerPreference == LinkPreference::WirelessAdapter &&
         pairing(LinkDevice::WirelessAdapter, local, peer) == Pairing::Allowed)
         return validate(LinkDevice::WirelessAdapter);
     return LinkDevice::LinkCable;
@@ -1051,12 +1026,12 @@ void receiveStartup(const uint8_t *data, size_t size) {
     if (!startupId || (net.host() && startupId != net.startupId))
         throw std::runtime_error("Invalid GBA Netplay Startup session ID");
     net.startupId = startupId;
-    if (data[30] > static_cast<uint8_t>(LinkPreference::Auto))
+    if (data[30] > static_cast<uint8_t>(LinkPreference::LinkCable))
         throw std::runtime_error("Invalid GBA Netplay link preference");
     const auto &local = localCartridge();
     const Cartridge peer{readInteger(data, 8)};
     const auto selected = negotiateDevice(*net.preference, static_cast<LinkPreference>(data[30]),
-                                          local, peer, net.host());
+                                          local, peer);
     if (data[29] != (net.host() ? static_cast<uint8_t>(selected) : 0xFF))
         throw std::runtime_error("GBA Netplay device negotiation disagreement");
     net.negotiatedDevice = selected;

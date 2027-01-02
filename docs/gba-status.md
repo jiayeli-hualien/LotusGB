@@ -27,7 +27,7 @@ Local two-ROM multiplayer SIO and remote RFU use separate paths. Both remote
 devices require a recognized local cartridge profile. English Emerald Rev 0
 uses a full ROM fingerprint. Japanese Emerald uses a validated header
 with game code `BPEJ`. A game code alone cannot enable either device.
-Both players must use compatible cartridges in the same language. In v17 development builds, matching manual preferences are honored and differing preferences or Auto negotiate a common device.
+Both players must use compatible cartridges in the same language. In v18 development builds, Wireless is chosen only when both players select Wireless Adapter First and both cartridges support it. Compatible pairs otherwise use Link Cable.
 Ruby and Sapphire support Link Cable only.
 The network preference is read for each new peer. Starting the confirmed remote session
 recreates the guest using its current battery memory and BIOS selection.
