@@ -190,6 +190,14 @@ data outside the repository unless the ROM's own license and attribution allow
 distribution. Private test data and detailed results stay outside the
 repository and CI; only aggregate results are published.
 
+For local Blargg CH3 checks, `make test-roms` uses the available ROMs from
+`../test-roms/dmg_sound` and writes adapted copies, screenshots, logs, and a
+report under `build/test-roms/`. Inspect screenshots for the on-screen result
+when checking that visual diagnostic. Selected Mooneye PPU/interrupt checks
+can be run with `make test-mooneye MOONEYE_SUITE_DIR=/path/to/extracted-suite`;
+logs and a report go under `build/test-roms/mooneye/`. These optional workflows
+are outside GitHub CI and use external ROMs.
+
 ## What is not part of the routine gate
 
 - Do not run `MOONEYE_GROUP=all`, every homebrew game, Blargg, and visual
