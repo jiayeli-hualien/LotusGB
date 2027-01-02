@@ -8,7 +8,6 @@ CPPFLAGS := $(filter-out -O3 -flto,$(CPPFLAGS)) -O1 -g -fsanitize=address,undefi
 endif
 build_dir ?= build
 
-test_source := cpu_cycle_test.cpp
 test_headers := $(wildcard ../lib/include/*.hpp)
 cpu_objects := $(build_dir)/unit-GBCPU.o $(build_dir)/unit-decoder.o $(build_dir)/unit-instruction.o \
 	$(build_dir)/unit-instSubFunc.o $(build_dir)/unit-instSubFuncCB.o $(build_dir)/unit-instSubFuncCommon.o \

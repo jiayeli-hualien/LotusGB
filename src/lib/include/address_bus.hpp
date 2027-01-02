@@ -44,7 +44,6 @@ public:
     uint8_t readForDma(uint16_t address);
     uint8_t read(uint16_t address) override;
     void write(uint16_t address, uint8_t value) override;
-    void resize(size_t) override {}
 
 private:
     struct Mapping {

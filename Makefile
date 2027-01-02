@@ -156,6 +156,12 @@ test-gb: $(build_dir)
 	$(MAKE) -C $(src_dir)/lib ppu-frame-runner build_dir=$(build_dir)
 	python3 tools/test_ppu_frame_runner.py --runner "$(build_dir)/ppu_frame_runner$(test_exe_suffix)"
 
+# Individually runnable GB libretro two-process groups (used by sanitizer CI).
+.PHONY: test-gb-pair-dmg test-gb-pair-cgb test-gb-pair-long
+test-gb-pair-dmg test-gb-pair-cgb test-gb-pair-long: test-gb-pair-%: $(build_dir)
+	@test "$(TARGET)" = "$(HOST_TARGET)" || { echo 'GB tests require a native build.' >&2; exit 1; }
+	$(MAKE) -C $(src_dir)/libretro test-pair-$* build_dir=$(build_dir)
+
 test-gbit: $(build_dir)
 	@test "$(TARGET)" = "$(HOST_TARGET)" || { echo 'GBIT tests require a native build.' >&2; exit 1; }
 	@test -d "$(GBIT_DIR)" || { echo 'GBIT repository not found; set GBIT_DIR.' >&2; exit 1; }

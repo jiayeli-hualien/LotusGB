@@ -20,7 +20,6 @@ public:
     virtual uint8_t readWithIdu(uint16_t addr) { return read(addr); }
     virtual void writeWithIdu(uint16_t addr, uint8_t value) { write(addr, value); }
     virtual void notifyIdu(uint16_t) {} // Internal cycle, no data read/write.
-    virtual void resize(size_t size) = 0;
 };
 
 }

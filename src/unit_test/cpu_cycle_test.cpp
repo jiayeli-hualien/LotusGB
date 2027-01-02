@@ -29,7 +29,6 @@ public:
         bytes[addr] = value;
     }
 
-    void resize(size_t) override {}
 
     std::array<uint8_t, 65536> bytes{};
     std::vector<uint16_t> reads;

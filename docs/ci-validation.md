@@ -12,7 +12,21 @@ Main, manual CI and release tags run both suites independently. Reproduce
 with `make -j4 test-gb`, `make -j4 test-gba` and `make test-gbit` with the
 pinned sibling checkout. CI also tests GBIT itself. The compiler cache stores
 individual translation units per suite. Look at each job summary for hit
-rates. PRs run five platform builds for changes to build rules, workflows,
+rates. Sanitizer jobs run GB core and runner tests, GB DMG and CGB
+short two-process exchanges, the GB 4096-byte exchange, and GBA tests in
+separate runners according to the selected suites. Each job has its own
+compiler cache. Reproduce the GB split with these commands, running them
+sequentially because they share the sanitizer build directory:
+
+```sh
+make -j4 test-gb SANITIZE=1 GB_LIBRETRO_TEST_ARGS=--core
+make -j4 test-gb-pair-dmg SANITIZE=1
+make -j4 test-gb-pair-cgb SANITIZE=1
+make -j4 test-gb-pair-long SANITIZE=1
+```
+
+Ordinary `make test-gb SANITIZE=1` still runs all GB tests.
+PRs run five platform builds for changes to build rules, workflows,
 libretro adapters, platform paths, GBA RTC, decoder generation, packaging
 tools or smoke ROMs. Adapter test files ending in `_test.cpp` still run
 regressions without platform builds. Maintain the rules in

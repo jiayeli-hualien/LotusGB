@@ -1,6 +1,6 @@
 import unittest
 
-from ci_matrix import needs_platform, suites
+from ci_matrix import needs_platform, sanitizer_suites, suites
 
 
 class Scope(unittest.TestCase):
@@ -14,6 +14,13 @@ class Scope(unittest.TestCase):
         for path in ("docs/testing.md", "src/gba/gba_system.cpp", "src/lib/GBCPU.cpp",
                      "src/gba_libretro/gba_video_test.cpp", "src/libretro/libretro_core_test.cpp"):
             self.assertFalse(needs_platform(path), path)
+
+    def test_sanitizers(self):
+        gb = ["gb", "gb-pair-dmg", "gb-pair-cgb", "gb-pair-long"]
+        self.assertEqual(sanitizer_suites(["docs"]), [])
+        self.assertEqual(sanitizer_suites(["gb"]), gb)
+        self.assertEqual(sanitizer_suites(["gba"]), ["gba"])
+        self.assertEqual(sanitizer_suites(["gb", "gba"]), gb + ["gba"])
 
     def test_paths(self):
         for path, expected in [

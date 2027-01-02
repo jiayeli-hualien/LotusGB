@@ -1,7 +1,7 @@
 #include "include/memoryGBIT.hpp"
 #include "include/IMemoryAccess.hpp"
-#include <iostream>
-#include<cstring>
+#include <algorithm>
+#include <cstring>
 
 namespace LOTUSGB {
 
@@ -20,10 +20,6 @@ void MemoryGBIT::write(uint16_t addr, uint8_t value) {
     rec.type = GBIT_MEM_ACCESS_WRITE;
     rec.address = addr;
     rec.value = value;
-}
-
-void MemoryGBIT::resize(size_t) {
-    // This adapter uses a fixed ROM view and a fixed-size memory-access log.
 }
 
 int MemoryGBIT::getMemoryState(LotusGBMemAccess accessRec[LOTUSGB_GBIT_MEM_ACCESS_NUM]) {
