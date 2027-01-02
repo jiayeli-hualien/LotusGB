@@ -106,11 +106,10 @@ were reopened and checked after each of the ten trades. The test saves
 already met the trade requirements below. LAN and relay trades with these
 pairs remain unverified.
 
-Known connection issues: with Link Cable, network latency can briefly
-stutter the picture and audio, especially while the in-game connection is
-being set up; if both games support Wireless Adapter, try switching to it.
-Wireless mode has also had reports of one side's picture freezing; the
-cause is unconfirmed.
+While the in-game connection is being set up, network latency and device
+performance can cause brief frame drops or audio stutter. If both games
+support Wireless Adapter, you can also try wireless mode. Wireless mode
+has had reports of one side's picture freezing; the cause is unconfirmed.
 
 ## Which games can connect?
 
