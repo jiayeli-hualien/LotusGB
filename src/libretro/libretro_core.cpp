@@ -1291,7 +1291,7 @@ public:
         const size_t remainingSamples = MAX_CAPTURE_SAMPLES - pcmSamples.size();
         const size_t capturedSamples = std::min(remainingSamples, samples.size());
         pcmSamples.insert(pcmSamples.end(), samples.begin(),
-                          samples.begin() + capturedSamples);
+                          samples.begin() + static_cast<std::ptrdiff_t>(capturedSamples));
         batches.emplace_back(submittedFrames, processedFrames,
                              capturedSamples / 2);
     }
