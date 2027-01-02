@@ -23,7 +23,7 @@ Start in the active checkout at the paths named in the task. Use `git ls-files <
 | Review and issue triage | [contributor workflow](docs/contributor-workflow.md) |
 | Documentation or website | [writing guide](docs/documentation-guide.md), [website maintenance](docs/README.md) |
 
-Read only the relevant sections. Use `rg -n`, `sed -n`, and targeted diffs to keep output bounded. Avoid searching sibling checkouts, build products, generated pages, logs, or historical records by default. For generated pages, search the templates and data first; inspect generated output explicitly when validating it.
+Read only the relevant sections. Use `rg -n`, `sed -n`, and targeted diffs to keep output bounded. Avoid searching sibling checkouts, build products, generated pages, logs, or historical records by default. For website updates, search the templates and data first. After generation, inspect both `docs/index.html` and `docs/en/index.html` explicitly (for example, `rg -n '<title>' docs/index.html docs/en/index.html`); `.ignore` excludes these generated pages from broad searches only.
 
 ## Build and checks
 
