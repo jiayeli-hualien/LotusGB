@@ -15,13 +15,13 @@ import threading
 
 
 class Worker:
-    def __init__(self, stack, runner, core, rom, player, save):
+    def __init__(self, stack, runner, core, rom, player, save, *, env=None, stderr=None):
         args = [str(runner.resolve()), "--net-worker", str(core.resolve()),
                 str(rom.resolve()), str(player)]
         if save is not None:
             args.append(str(save.resolve()))
         self.process = subprocess.Popen(args, stdin=subprocess.PIPE,
-                                        stdout=subprocess.PIPE, text=True)
+                                        stdout=subprocess.PIPE, text=True, env=env, stderr=stderr)
         stack.callback(self.close)
         self.lines = queue.Queue()
         self.player = player

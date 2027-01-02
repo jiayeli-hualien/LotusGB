@@ -63,22 +63,19 @@ in [the RFU inventory](gba-rfu-protocol.md#scope-and-evidence).
 
 ### Device choice and session setup
 
-`lotusgba_link_device` selects `Link Cable` (default) or `Wireless Adapter`.
-The **Wireless Adapter Only** label retains the stored value `Wireless Adapter`.
-The v16 Startup device byte is unchanged. Older builds may default to wireless,
-so confirm both peers use the same device before connecting.
-Restart content to apply a device change. Cable mode does not answer the RFU
-adapter bootstrap, including after a system reset. ROM identification selects
-the compatible protocol, not the user's device preference.
-The local two-ROM subsystem applies this device choice to both guests as well;
-frontend fixtures probe adapter presence on each cartridge before and after reset.
+`lotusgba_link_device` selects `Link Cable` (default), `Wireless Adapter` or
+`Auto` in the v17 development build. The network preference is read for each
+new peer and fixed until that peer leaves. The local two-ROM subsystem reads
+it at content load; Auto uses Cable locally. Cable mode does not answer RFU
+adapter bootstrap, including after system reset.
 
-Netpacket startup exchanges ROM identity, session clock, cartridge storage
-sizes and device choice. It does not exchange SRAM contents. Different device
-choices are rejected explicitly. Each endpoint runs one guest and keeps its
-own save. Connecting
-retains the existing guest-restart behavior; removing that restart is separate
-frontend work.
+Startup v17 carries identity, session clock, storage sizes, session ID,
+selection and preference (31-byte payload). The host offer uses selection
+0xFF, the client replies with 0 (RFU) or 1 (Cable). The host independently
+checks that selection and sends StartupConfirm (session ID and selection).
+SRAM contents are never exchanged. The old 22-byte v16 payload cannot pass
+validation. A successful handshake restarts each guest once with the same
+local save and RTC storage. See [the link model](gba-link-model.md).
 
 ### Complete commands cross the network
 

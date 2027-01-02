@@ -12,10 +12,10 @@
 <text x="148" y="251" text-anchor="middle" font-size="19" fill="#19374e" font-weight="600">Client starts</text>
 <text x="148" y="276" text-anchor="middle" font-size="15" fill="#40576a" font-weight="400">Wait for host Startup</text>
 <rect x="315.0" y="93" width="230" height="72" rx="12" fill="#e4f1ff" stroke="#88b3df" stroke-width="1.5"/>
-<text x="430" y="125" text-anchor="middle" font-size="19" fill="#19374e" font-weight="600">Exchange Startup</text>
-<text x="430" y="150" text-anchor="middle" font-size="15" fill="#40576a" font-weight="400">Device, identity and clock</text>
+<text x="430" y="125" text-anchor="middle" font-size="19" fill="#19374e" font-weight="600">Negotiate Startup</text>
+<text x="430" y="150" text-anchor="middle" font-size="15" fill="#40576a" font-weight="400">Preference, identity and clock</text>
 <rect x="590.0" y="93" width="340" height="72" rx="12" fill="#e4f1ff" stroke="#88b3df" stroke-width="1.5"/>
-<text x="760" y="125" text-anchor="middle" font-size="19" fill="#19374e" font-weight="600">Await device setup</text>
+<text x="760" y="125" text-anchor="middle" font-size="19" fill="#19374e" font-weight="600">Confirm device and set up</text>
 <text x="760" y="150" text-anchor="middle" font-size="15" fill="#40576a" font-weight="400">Cable retains Ready and frame progress</text>
 <path d="M248 129 H315" fill="none" stroke="#5c7088" stroke-width="2" stroke-linejoin="round" marker-end="url(#end)"/>
 <text x="282" y="113" text-anchor="middle" font-size="15" fill="#19374e" font-weight="400">Join</text>

@@ -2,11 +2,10 @@
 
 [繁體中文](gba-link-play.zh-TW.md) | English
 
-For regular trades, keep **Link Cable** (the default) and enter the **Cable
-Club** after connecting. Upgrades may keep older settings, so check that both
-players have the same device selected.
+For the development build with v17 Netplay, **Link Cable** remains the default.
+Both players must use the same language and core protocol version. Save in-game
+before connecting and follow the device notification to the appropriate club.
 
-Both players must use the same language and select the same device.
 Recognized English and Japanese Ruby, Sapphire, Emerald, FireRed and LeafGreen
 can use Link Cable; only Emerald, FireRed and LeafGreen can use Wireless
 Adapter. Japanese games require no extra core option but remain outside the
@@ -53,18 +52,30 @@ With the current rejoin behavior introduced by [PR #29](https://github.com/jiaye
 
 ## Wireless Adapter
 
-If Link Cable repeatedly disconnects during setup, try **Wireless Adapter** when both games support it. Both players must switch devices and reload the game before starting a new session.
+Set **Quick Menu → Core Options → Link device** before the next peer joins.
 
-Both players select **Quick Menu → Core Options → Link device → Wireless
-Adapter Only** (**Wireless Adapter** on some frontends), then close and reload
-the game. Switch both players back to **Link Cable** and reload for the Cable Club.
-After reloading, verify both players' **Link device** options before hosting or
-joining Netplay. Resetting the game or reopening only the Netplay room does
-not apply a device change. If Startup fails, check both devices, close and
-reload both games, and reconnect. The frontend displays a device mismatch or
-Startup timeout message when it detects a failed handshake.
+| Host / Client | Cable | Wireless | Auto |
+| --- | --- | --- | --- |
+| Cable | Cable | Negotiate | Negotiate |
+| Wireless | Negotiate | Wireless | Negotiate |
+| Auto | Negotiate | Negotiate | Negotiate |
 
+Matching manual choices must be supported by both cartridges. Negotiation
+prefers Wireless for English Emerald pairs, English Emerald hosting English
+FireRed/LeafGreen, English FireRed versus LeafGreen in either host direction,
+and recognized Japanese Emerald pairs (still experimental).
+Other compatible pairs use Cable. To require Cable, both players select Link
+Cable. To request explicit wireless play, both select Wireless Adapter Only.
 
+The selected device is shown on both screens after agreement. Changes while
+connected apply to the next peer, including rejoining the same room. The local
+two-ROM subsystem still uses the preference loaded with content (Auto uses
+Cable). A successful network startup restarts each guest with its own save and
+clock. An incompatible cartridge or protocol version fails startup; the
+frontend displays an error or a timeout within 10 seconds of waiting for Startup.
+Use the same updated core on both sides. The v17 feature is in development.
+For the released 0.4.0 core, both players must select the same device, close
+and reload content before connecting.
 
 For wireless trades involving English FireRed or LeafGreen, go to **Wireless Club Direct Corner →
 Trade Center**. One player chooses **Become Leader** and the other chooses
