@@ -43,6 +43,8 @@
 如果使用 Link Cable 建立連線時反覆斷線，且雙方遊戲都支援無線通訊，可以改用 **Wireless Adapter**。雙方都要切換裝置並重新載入遊戲，再建立新連線。
 
 雙方在 **快速選單 → 核心選項 → Link device** 選 **Wireless Adapter Only**（部分前端顯示 **Wireless Adapter**），關閉並重新載入遊戲。回到 Cable Club 前請雙方切回 **Link Cable** 並重新載入。
+重新載入後，請確認雙方的 **Link device** 選項一致，再建立或加入 Netplay。Reset 遊戲或只重開 Netplay 房間不會套用裝置變更。若 Startup 握手失敗，請核對雙方裝置、關閉並重新載入兩邊遊戲，再重新連線。核心偵測到裝置不一致或 Startup 逾時時，會在前端畫面顯示提示。
+
 
 
 英文版火紅、葉綠請到無線俱樂部的 **Direct Corner → Trade Center**，一人選 **Become Leader**，另一人選 **Join Group**。綠寶石選 **Join Group** 後，還要在名單中選取隊長，再按一次 **A**。
