@@ -803,8 +803,8 @@ uint8_t DmgPpu::getTileMapPixel(uint16_t tileMapOffset, uint8_t x, uint8_t y) co
         const uint8_t bit = (attr & 0x20) ? (x & 7) : 7 - (x & 7);
         const int tile = (lcdControl & TILE_DATA_SELECT_MASK) ? tileIndex * 16
             : 0x1000 + (tileIndex < 0x80 ? tileIndex : tileIndex - 0x100) * 16;
-        const auto low = readVideoBank((attr >> 3) & 1, tile + row * 2);
-        const auto high = readVideoBank((attr >> 3) & 1, tile + row * 2 + 1);
+        const auto low = readVideoBank((attr >> 3) & 1, static_cast<size_t>(tile + row * 2));
+        const auto high = readVideoBank((attr >> 3) & 1, static_cast<size_t>(tile + row * 2 + 1));
         return static_cast<uint8_t>(((low >> bit) & 1) | (((high >> bit) & 1) << 1)
             | ((attr & 7) << 2) | ((attr & 0x80) ? 0x20 : 0));
     }

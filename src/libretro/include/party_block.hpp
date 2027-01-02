@@ -372,7 +372,8 @@ struct PairedWindow {
             ++begin;
         const size_t count = prefix.size() - first;
         if (count < 12 || begin + count + 1 >= end ||
-            !std::equal(prefix.begin() + first, prefix.end(), stream.begin() + begin) ||
+            !std::equal(prefix.begin() + static_cast<std::ptrdiff_t>(first), prefix.end(),
+                        stream.begin() + static_cast<std::ptrdiff_t>(begin)) ||
             stream[begin + count] != outgoing)
             return 0;
         offset = begin + count + 1;

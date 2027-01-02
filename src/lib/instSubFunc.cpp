@@ -482,7 +482,7 @@ SUB_FUNC_IMPL_REG_ONLY(CPL) {
     flag.N = true;
     flag.H = true;
     pReg->setFlag(flag);
-    pReg->getRefA() = ~pReg->getRefA();
+    pReg->getRefA() = static_cast<uint8_t>(~pReg->getRefA());
 }
 
 SUB_FUNC_IMPL(LD_PC_MEM16) {
