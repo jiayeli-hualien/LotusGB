@@ -13,7 +13,7 @@
 <text x="148" y="276" text-anchor="middle" font-size="15" fill="#40576a" font-weight="400">等待主機 Startup</text>
 <rect x="315.0" y="93" width="230" height="72" rx="12" fill="#e4f1ff" stroke="#88b3df" stroke-width="1.5"/>
 <text x="430" y="125" text-anchor="middle" font-size="19" fill="#19374e" font-weight="600">協商 Startup</text>
-<text x="430" y="150" text-anchor="middle" font-size="15" fill="#40576a" font-weight="400">驗收裝置、身分與時鐘</text>
+<text x="430" y="150" text-anchor="middle" font-size="15" fill="#40576a" font-weight="400">交換偏好、身分與時鐘</text>
 <rect x="590.0" y="93" width="340" height="72" rx="12" fill="#e4f1ff" stroke="#88b3df" stroke-width="1.5"/>
 <text x="760" y="125" text-anchor="middle" font-size="19" fill="#19374e" font-weight="600">等待設定裝置</text>
 <text x="760" y="150" text-anchor="middle" font-size="15" fill="#40576a" font-weight="400">Cable 暫存 Ready 與幀進度</text>

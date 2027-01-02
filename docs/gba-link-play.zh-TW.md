@@ -2,9 +2,9 @@
 
 [繁體中文](gba-link-play.zh-TW.md) | [English](gba-link-play.md)
 
-一般交換請保留預設的 **Link Cable**，連上 Netplay 後進入 **Cable Club**。升級可能保留舊設定，請確認雙方選用相同裝置。
+一般交換請保留預設的 **Link Cable**，連上 Netplay 後進入 **Cable Club**。雙方皆選 **Wireless Adapter First** 且卡匣支援無線時，可使用無線俱樂部。
 
-雙方須使用同一語言的遊戲並選擇相同裝置。已辨識的日英版紅寶石、藍寶石、
+雙方須使用同一語言的遊戲。已辨識的日英版紅寶石、藍寶石、
 綠寶石、火紅、葉綠都可選 Link Cable；Wireless Adapter 僅適用綠寶石、火紅、葉綠。
 日文版無須額外核心選項。日版代表組合已驗證（見下方）；通過核心相容性檢查的同語言組合，預期可
 正常連線（仍受支援世代、卡匣版本及連線裝置限制），若遇到不能連的請開
@@ -18,8 +18,9 @@ issue。請備份存檔。第三世代跨語言連線驗證中，LotusGBA 目前
 | 綠寶石 | 支援 | 支援 |
 | 火紅／葉綠 | 支援 | 支援 |
 
-雙方須選擇相同裝置，切換後重新載入遊戲。中繼連線，或 Link Cable
-反覆卡頓／斷線時，若雙方遊戲都支援，優先建議改用 Wireless Adapter。
+採用新 Startup 協商流程的開發版，可在 **快速選單 → 核心選項 → Link device** 設定偏好。每次建立新連線（含原房重連）都會讀取目前設定。任一方選 Link Cable 就使用連接線；只有雙方皆選 Wireless Adapter First 且卡匣皆支援無線才使用無線，否則退回 Cable。連線成功後會顯示實際裝置及應進入的俱樂部。連線中變更設定會在下一場生效。
+
+**已發布的 core-v0.4.0 及更早版本：** 雙方須選擇相同裝置，切換後須重新載入遊戲。
 
 跨地區交換時，火紅／葉綠需取得全國圖鑑並修好[錦輝](https://wiki.52poke.com/zh-hant/%E9%8C%A6%E8%BC%9D)（Celio）的網路機器。綠寶石需進入名人堂並取得全國圖鑑。
 
@@ -52,9 +53,7 @@ issue。請備份存檔。第三世代跨語言連線驗證中，LotusGBA 目前
 
 ## 無線通訊（Wireless Adapter）
 
-如果使用 Link Cable 建立連線時反覆斷線，且雙方遊戲都支援無線通訊，可以改用 **Wireless Adapter**。雙方都要切換裝置並重新載入遊戲，再建立新連線。
-
-雙方在 **快速選單 → 核心選項 → Link device** 選 **Wireless Adapter Only**（部分前端顯示 **Wireless Adapter**），關閉並重新載入遊戲。回到 Cable Club 前請雙方切回 **Link Cable** 並重新載入。
+如果使用 Link Cable 建立連線時反覆斷線，且雙方遊戲都支援無線通訊，雙方可在下一次連線前改選 **Wireless Adapter First**。使用 core-v0.4.0 時，雙方須選 **Wireless Adapter Only**（部分前端顯示 **Wireless Adapter**）並重新載入遊戲。
 
 
 英文版火紅、葉綠請到無線俱樂部的 **Direct Corner → Trade Center**，一人選 **Become Leader**，另一人選 **Join Group**。綠寶石選 **Join Group** 後，還要在名單中選取隊長，再按一次 **A**。
