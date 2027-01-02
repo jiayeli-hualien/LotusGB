@@ -1170,6 +1170,8 @@ void startRemoteEmulation() {
     const auto &cart = localCartridge();
     const auto id = cart.id;
     const auto &profile = cart.profile;
+    if (!profile)
+        throw std::runtime_error("Unsupported cartridge compatibility: GBA Netplay requires supported Pokemon cartridges");
     const bool unverified = cart.unverified();
     const bool kanto = profile->family == Family::Kanto;
     if (unverified) {
