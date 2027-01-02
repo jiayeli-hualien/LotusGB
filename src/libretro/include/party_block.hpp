@@ -128,7 +128,6 @@ public:
     bool confirmed() const {
         return state_ == State::Confirmed || state_ == State::InPhase;
     }
-    size_t phaseBytes() const { return phaseBytes_; }
     Mode mode() const {
         return syncBase_ == 0x80 ? Mode::Battle : Mode::Trade;
     }

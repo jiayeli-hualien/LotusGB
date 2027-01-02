@@ -1,6 +1,5 @@
 #include "include/decoder.hpp"
 #include "include/generated_decode_tables.hpp"
-#include <iostream>
 #include <string>
 #include <vector>
 
@@ -48,11 +47,7 @@ IInstruction* Decoder::decode(const uint8_t &opcode) {
         // TODO: verbose level
         return nullptr;
     }
-    auto ret = &(instList[lutInstIdx[opcode]]);
-    if (!ret) {
-        std::cerr << "faild to get instruction of opcode" << std::hex << (int) opcode << std::endl;
-    }
-    return ret;
+    return &instList[lutInstIdx[opcode]];
 }
 
 

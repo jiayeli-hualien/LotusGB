@@ -11,11 +11,9 @@ namespace LOTUSGB {
 class Instruction : public IInstruction {
     friend class StateCodec;
 public:
-    Instruction();
     Instruction(std::string name, int memCycle,
                 std::vector<IInstruction::FUNC_TYPE> &&funcList);
     bool stepOneMemCycle(SUB_FUNC_PARAMS);
-    std::string getName();
 private:
     std::string name = std::string();
     int memCycles = 0;

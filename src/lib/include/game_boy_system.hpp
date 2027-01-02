@@ -131,7 +131,6 @@ public:
     void setSerialClockCallback(
         std::function<std::optional<bool>(bool)> callback);
     void setSerialExternalArmCallback(std::function<void()> callback);
-    void setSerialTransferCancelCallback(std::function<void()> callback);
     // CGB IR is level-based: the callback reports whether an external light
     // source is detected when the guest samples FF56. Host wiring is not state.
     bool getInfraredLedState() const;

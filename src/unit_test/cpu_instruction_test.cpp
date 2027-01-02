@@ -43,7 +43,6 @@ public:
     void writeWithIdu(uint16_t addr, uint8_t value) override { write(addr, value); events.back().second = CpuBusEvent::WriteIdu; }
     void notifyIdu(uint16_t addr) override { events.emplace_back(addr, CpuBusEvent::Idu); }
     std::vector<std::pair<uint16_t, CpuBusEvent>> events;
-    void resize(size_t) override {}
 
     std::array<uint8_t, 65536> bytes{};
     std::vector<uint16_t> reads;
