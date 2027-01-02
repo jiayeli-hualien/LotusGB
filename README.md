@@ -91,10 +91,9 @@ Emerald ↔ Emerald over Link Cable and Wireless Adapter, including LAN and
 relay trades. Same-language pairs that pass the core compatibility checks are
 expected to connect normally, within the supported generations,
 cartridge revisions and link devices; if one does not, please open an
-issue. Japanese ↔ English pairs stay blocked: in
-Generations 1–2 mixing languages can corrupt save data; in Generation 3
-the original games support cross-language trades, but LotusGBA blocks
-them for now because validation is not yet sufficient. Japanese battles and some
+issue. Cross-language pairs in Generations 1–2 can corrupt save data and are
+not supported; Generation 3 cross-language play is still being
+validated and stays blocked for now. Japanese battles and some
 revisions are not yet verified; see the [GB guide](docs/gb-link-play.md)
 and [GBA guide](docs/gba-link-play.md) for the exact scope.
 

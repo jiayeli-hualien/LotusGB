@@ -9,8 +9,8 @@ compatibility checks are expected to connect normally, within the
 supported generations, cartridge revisions and link devices — please
 open an issue if one does not. Compatible cross-version pairs may use different ROMs. Both
 players must use the same LotusGB build; the v7 protocol is incompatible
-with earlier versions. Use games in the same language: in Generations 1–2,
-mixing Japanese and English games can corrupt save data, so
+with earlier versions. Use games in the same language: cross-language play in
+Generations 1–2 can corrupt save data and is not supported, so
 cross-language pairs are blocked.
 
 GBC infrared (Mystery Gift) is not supported over the network; use the link

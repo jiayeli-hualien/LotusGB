@@ -14,8 +14,8 @@ are verified below; same-language pairs that pass the core
 compatibility checks are expected to connect normally, within the
 supported generations, cartridge revisions and link devices — please
 open an issue if one does not. Back up your saves. The original Generation 3 games support
-cross-language trades, but LotusGBA blocks English/Japanese
-cross-language pairs for now because validation is not yet sufficient.
+cross-language trades; Generation 3 cross-language play is still
+being validated, so LotusGBA blocks English/Japanese pairs for now.
 
 ## Choosing a link device
 
