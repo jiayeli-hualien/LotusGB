@@ -203,7 +203,7 @@
   .classics{border:1px solid var(--line);border-radius:var(--radius);overflow:hidden;background:var(--surface);box-shadow:var(--shadow)}
   .classic-row{display:grid;grid-template-columns:118px 1fr auto;gap:14px;align-items:center;padding:20px;border-top:1px solid var(--line)}
   .classic-row:first-child{border-top:none}
-  .classic-row .pair-name{font-family:"Noto Serif TC",serif;font-weight:900;font-size:1.22rem;line-height:1.35}
+  .classic-row .pair-name{display:block;font-family:"Noto Serif TC",serif;font-weight:900;font-size:1.22rem;line-height:1.35}
   .classic-row .pair-name .arrow{color:var(--lotus);font-family:"Noto Sans TC",sans-serif;font-weight:700;padding:0 2px}
   .classic-row .pair-sub{display:block;font-weight:400;color:var(--ink-2);font-size:.9rem;margin-top:3px}
   @media (max-width:680px){
@@ -437,9 +437,9 @@
 <section class="block wrap" id="verified">
 <div class="sec-head"><h2>Verified game combinations</h2><p>Here are the representative combinations we’ve tested for each platform. See the documentation on GitHub for the full results.</p></div>
 <div class="classics" aria-label="Representative classic pairings">
-<div class="classic-row"><span class="plat">GB</span><div class="pair-main"><span class="pair-name">English Red <span class="arrow">↔</span> Blue / Yellow · Japanese Red <span class="arrow">↔</span> Green</span><span class="pair-sub">English trading and battling; Japanese trading</span></div><span class="status pass">Verified Pass</span></div>
-<div class="classic-row"><span class="plat">GBC</span><div class="pair-main"><span class="pair-name">English Gold <span class="arrow">↔</span> Crystal · Japanese Crystal <span class="arrow">↔</span> Gold</span><span class="pair-sub">English trading (battling verified for representative pairings); Japanese trading in both directions</span></div><span class="status pass">Verified Pass</span></div>
-<div class="classic-row"><span class="plat">GBA</span><div class="pair-main"><span class="pair-name">English FireRed / LeafGreen <span class="arrow">↔</span> Emerald · Japanese Emerald <span class="arrow">↔</span> Emerald</span><span class="pair-sub">Wired and wireless trading; Japanese verified over LAN and relay</span></div><span class="status pass">Verified Pass</span></div>
+<div class="classic-row"><span class="plat">GB</span><div class="pair-main"><span class="pair-name">English Red <span class="arrow">↔</span> Blue / Yellow</span><span class="pair-name">Japanese Red <span class="arrow">↔</span> Green</span></div><span class="status pass">Verified Pass</span></div>
+<div class="classic-row"><span class="plat">GBC</span><div class="pair-main"><span class="pair-name">English Gold <span class="arrow">↔</span> Crystal</span><span class="pair-name">Japanese Crystal <span class="arrow">↔</span> Gold</span></div><span class="status pass">Verified Pass</span></div>
+<div class="classic-row"><span class="plat">GBA</span><div class="pair-main"><span class="pair-name">English FireRed / LeafGreen <span class="arrow">↔</span> Emerald</span><span class="pair-name">Japanese Emerald <span class="arrow">↔</span> Emerald</span></div><span class="status pass">Verified Pass</span></div>
 </div>
 <p class="table-note">For detailed conditions, see the <a href="{{repo_url}}" target="_blank" rel="noopener">repository documentation</a>; the repository is the latest source.</p>
 </section>
