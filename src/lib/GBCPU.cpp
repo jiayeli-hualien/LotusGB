@@ -152,7 +152,7 @@ void GBCPU::doMemReadAddrLSB(InstState &instStat) {
 }
 void GBCPU::doMemReadAddrMSB(InstState &instStat) {
     const uint8_t tmp = instStat.iduActive ? memory.readWithIdu(instStat.memAddr) : memory.read(instStat.memAddr);
-    instStat.a16Addr = (tmp << 8U) | (instStat.a16Addr & 0xFF);
+    instStat.a16Addr = static_cast<uint16_t>((tmp << 8U) | (instStat.a16Addr & 0xFF));
 }
 void GBCPU::doMemWrite(InstState &instStat) {
     if (instStat.iduActive) memory.writeWithIdu(instStat.memAddr, instStat.memValue);

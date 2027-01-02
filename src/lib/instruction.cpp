@@ -21,7 +21,7 @@ bool Instruction::stepOneMemCycle(SUB_FUNC_PARAMS) {
                   << pInstState->memCycleCnt << std::endl;
         return false;
     }
-    funcPerMemCycle[pInstState->memCycleCnt++](SUB_FUNC_ARGS);
+    funcPerMemCycle[static_cast<size_t>(pInstState->memCycleCnt++)](SUB_FUNC_ARGS);
     const bool stoppedAtInstructionEnd =
         pInstState->clockAction == CLOCK_ACTION_STOP ||
         pInstState->clockAction == CLOCK_ACTION_LOCKUP;
