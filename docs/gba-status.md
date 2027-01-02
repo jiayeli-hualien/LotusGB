@@ -27,10 +27,11 @@ Local two-ROM multiplayer SIO and remote RFU use separate paths. Both remote
 devices require a recognized local cartridge profile. English Emerald Rev 0
 uses a full ROM fingerprint. Japanese Emerald uses a validated header
 with game code `BPEJ`. A game code alone cannot enable either device.
-Both players must select the same device and use the same language.
-Ruby and Sapphire support Link Cable only.
-Players select the device in a core option and reload content to apply it. Starting the remote session
-recreates the guest using its current battery memory and BIOS selection.
+Both players must use the same language. The core selects Wireless Adapter
+only when both players prefer it and both cartridges support it; other
+compatible pairs use Link Cable. Preferences apply at the next peer session.
+Starting the remote session recreates the guest using its current battery
+memory and BIOS selection.
 See the [link play guide](gba-link-play.md) for player-facing setup and
 bounded compatibility, the [RFU protocol](gba-rfu-protocol.md) for radio
 and NI tests, and the [cable protocol](gba-pokemon-cable.md) for cable

@@ -3,10 +3,10 @@
 [繁體中文](gba-link-play.zh-TW.md) | English
 
 For regular trades, keep **Link Cable** (the default) and enter the **Cable
-Club** after connecting. Upgrades may keep older settings, so check that both
-players have the same device selected.
+Club** after connecting. Wireless is available when both players choose
+**Wireless Adapter First** and both cartridges support it.
 
-Both players must use the same language and select the same device.
+Both players must use the same language.
 Recognized English and Japanese Ruby, Sapphire, Emerald, FireRed and LeafGreen
 can use Link Cable; only Emerald, FireRed and LeafGreen can use Wireless
 Adapter. Japanese games need no extra core option. Representative Japanese pairs
@@ -25,9 +25,17 @@ being validated, so LotusGBA blocks English/Japanese pairs for now.
 | Emerald | Supported | Supported |
 | FireRed / LeafGreen | Supported | Supported |
 
-Both players must select the same device, then reload the game after
-switching. For relay sessions, or if Link Cable repeatedly stutters or
-disconnects, prefer Wireless Adapter when both games support it.
+In development builds with the new Startup negotiation, open **Quick Menu →
+Core Options → Link device** and set your preference. Each new Netplay
+session reads the current setting, including when rejoining the same room.
+Either player's Link Cable preference selects Cable. Two Wireless Adapter
+First preferences select Wireless when both cartridges support it, and
+Cable otherwise. After connecting, the core displays the selected device
+and the matching in-game club. Changing the option during a session takes
+effect on the next connection.
+
+**Released core-v0.4.0 and earlier:** both players must select the same
+device and reload content after changing the option.
 
 Before trading between Kanto and Hoenn, obtain the National Pokédex and
 repair [Celio](https://bulbapedia.bulbagarden.net/wiki/Celio)’s Network Machine
@@ -69,11 +77,10 @@ With the current rejoin behavior introduced by [PR #29](https://github.com/jiaye
 
 ## Wireless Adapter
 
-If Link Cable repeatedly disconnects during setup, try **Wireless Adapter** when both games support it. Both players must switch devices and reload the game before starting a new session.
-
-Both players select **Quick Menu → Core Options → Link device → Wireless
-Adapter Only** (**Wireless Adapter** on some frontends), then close and reload
-the game. Switch both players back to **Link Cable** and reload for the Cable Club.
+If Link Cable repeatedly disconnects during setup, both players can select
+**Wireless Adapter First** before connecting when both games support it.
+In core-v0.4.0, select **Wireless Adapter Only** (or **Wireless Adapter**)
+and reload content on both sides.
 
 
 For wireless trades involving English FireRed or LeafGreen, go to **Wireless Club Direct Corner →

@@ -36,9 +36,6 @@ enum class Wireless { No, Yes };
 enum class Rtc { No, Yes };
 enum class Validation { Unverified, Verified };
 
-inline constexpr std::string_view RUBY_SAPPHIRE_WIRELESS_ERROR =
-    "Ruby/Sapphire do not support the Wireless Adapter. Use Link Cable.";
-
 struct CartridgeProfile {
     uint64_t id;
     const char *name;
@@ -47,7 +44,6 @@ struct CartridgeProfile {
     Wireless wireless;
     Rtc rtc;
     Validation validation;
-    std::string_view wirelessError{};
 
     constexpr bool supports(LinkDevice device) const {
         return device == LinkDevice::LinkCable ||
@@ -57,23 +53,17 @@ struct CartridgeProfile {
 
 inline constexpr CartridgeProfile CARTRIDGE_PROFILES[] = {
     {RUBY_US_REV0, "English Ruby/Sapphire",
-     Language::English, Family::Hoenn, Wireless::No, Rtc::Yes, Validation::Verified,
-     RUBY_SAPPHIRE_WIRELESS_ERROR},
+     Language::English, Family::Hoenn, Wireless::No, Rtc::Yes, Validation::Verified},
     {RUBY_EN_REV1, "English Ruby/Sapphire",
-     Language::English, Family::Hoenn, Wireless::No, Rtc::Yes, Validation::Verified,
-     RUBY_SAPPHIRE_WIRELESS_ERROR},
+     Language::English, Family::Hoenn, Wireless::No, Rtc::Yes, Validation::Verified},
     {RUBY_EN_REV2, "English Ruby/Sapphire",
-     Language::English, Family::Hoenn, Wireless::No, Rtc::Yes, Validation::Verified,
-     RUBY_SAPPHIRE_WIRELESS_ERROR},
+     Language::English, Family::Hoenn, Wireless::No, Rtc::Yes, Validation::Verified},
     {SAPPHIRE_US_REV0, "English Ruby/Sapphire",
-     Language::English, Family::Hoenn, Wireless::No, Rtc::Yes, Validation::Verified,
-     RUBY_SAPPHIRE_WIRELESS_ERROR},
+     Language::English, Family::Hoenn, Wireless::No, Rtc::Yes, Validation::Verified},
     {SAPPHIRE_EN_REV1, "English Ruby/Sapphire",
-     Language::English, Family::Hoenn, Wireless::No, Rtc::Yes, Validation::Verified,
-     RUBY_SAPPHIRE_WIRELESS_ERROR},
+     Language::English, Family::Hoenn, Wireless::No, Rtc::Yes, Validation::Verified},
     {SAPPHIRE_EN_REV2, "English Ruby/Sapphire",
-     Language::English, Family::Hoenn, Wireless::No, Rtc::Yes, Validation::Verified,
-     RUBY_SAPPHIRE_WIRELESS_ERROR},
+     Language::English, Family::Hoenn, Wireless::No, Rtc::Yes, Validation::Verified},
     {POKEMON_EMERALD_US_ROM_FINGERPRINT, "English Emerald",
      Language::English, Family::Hoenn, Wireless::Yes, Rtc::Yes, Validation::Verified},
     {FIRERED_US_REV0, "English FireRed/LeafGreen",
@@ -85,11 +75,9 @@ inline constexpr CartridgeProfile CARTRIDGE_PROFILES[] = {
     {LEAFGREEN_US_REV1, "English FireRed/LeafGreen",
      Language::English, Family::Kanto, Wireless::Yes, Rtc::No, Validation::Verified},
     {RUBY_JP, "Japanese Ruby (AXVJ)",
-     Language::Japanese, Family::Hoenn, Wireless::No, Rtc::Yes, Validation::Unverified,
-     RUBY_SAPPHIRE_WIRELESS_ERROR},
+     Language::Japanese, Family::Hoenn, Wireless::No, Rtc::Yes, Validation::Unverified},
     {SAPPHIRE_JP, "Japanese Sapphire (AXPJ)",
-     Language::Japanese, Family::Hoenn, Wireless::No, Rtc::Yes, Validation::Unverified,
-     RUBY_SAPPHIRE_WIRELESS_ERROR},
+     Language::Japanese, Family::Hoenn, Wireless::No, Rtc::Yes, Validation::Unverified},
     {EMERALD_JP, "Japanese Emerald (BPEJ)",
      Language::Japanese, Family::Hoenn, Wireless::Yes, Rtc::Yes, Validation::Unverified},
     {FIRERED_JP, "Japanese FireRed (BPRJ)",

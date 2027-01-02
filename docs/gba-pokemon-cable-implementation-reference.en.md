@@ -46,9 +46,8 @@ These are compatibility choices for cross-device English Emerald play. They do
 not reproduce the physical cable's electrical timing exactly or guarantee
 operation for arbitrary games or network conditions.
 
-The frontend can select Wireless Adapter or Link Cable before loading
-content. Cable mode checks both ROM fingerprints against the supported
-profiles before accepting a mixed pair.
+The frontend selects a link preference for each new Netplay peer. The core
+checks both cartridge identities against the supported profiles.
 Synthetic system and frontend tests are implemented. A bounded English Emerald
 compatibility check reached the trade room on both guests through the direct local two-system
 subsystem. After preserving child receive results until guest consumption, two
@@ -63,22 +62,26 @@ in [the RFU inventory](gba-rfu-protocol.md#scope-and-evidence).
 
 ### Device choice and session setup
 
-`lotusgba_link_device` selects `Link Cable` (default) or `Wireless Adapter`.
-The **Wireless Adapter Only** label retains the stored value `Wireless Adapter`.
-The v16 Startup device byte is unchanged. Older builds may default to wireless,
-so confirm both peers use the same device before connecting.
-Restart content to apply a device change. Cable mode does not answer the RFU
-adapter bootstrap, including after a system reset. ROM identification selects
-the compatible protocol, not the user's device preference.
-The local two-ROM subsystem applies this device choice to both guests as well;
-frontend fixtures probe adapter presence on each cartridge before and after reset.
+`lotusgba_link_device` provides **Link Cable** (default) and **Wireless
+Adapter First**. The latter retains the stored value `Wireless Adapter` on
+frontends with option labels. The local two-ROM subsystem applies the
+preference at content load. Cable mode does not answer the RFU adapter
+bootstrap.
 
-Netpacket startup exchanges ROM identity, session clock, cartridge storage
-sizes and device choice. It does not exchange SRAM contents. Different device
-choices are rejected explicitly. Each endpoint runs one guest and keeps its
-own save. Connecting
-retains the existing guest-restart behavior; removing that restart is separate
-frontend work.
+For Netpacket v19, the host and client each snapshot their preference when
+the peer session starts. The existing two reliable, ordered Startup packets
+exchange ROM identity, session clock, cartridge storage sizes and preference.
+The 27-byte Startup uses preference values 2 (Wireless First) and 3 (Cable)
+to distinguish it from v16 device values. Both endpoints derive the same
+device from the two preferences and supported cartridge profiles. Either
+Cable preference or a cable-only cartridge selects Cable. Unknown profiles
+and cross-language pairs are rejected on both endpoints. The client replies
+after validating the Startup format and clock, before cartridge admission.
+
+Startup waits prompt once after 600 frontend frames, with no time limit.
+Connecting still rebuilds each guest outside its frame using the existing
+local save and RTC storage, and updates the frontend memory map. The
+selected device and in-game club are reported after configuration.
 
 ### Complete commands cross the network
 

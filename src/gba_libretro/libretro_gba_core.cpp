@@ -136,7 +136,8 @@ enum class BiosStartupMode {
 constexpr const char *BIOS_MODE_OPTION = "lotusgba_bios_mode";
 constexpr const char *LINK_DEVICE_OPTION = "lotusgba_link_device";
 using LOTUSGBA::PokemonLink::LinkDevice;
-LinkDevice loadedLinkDevice = LinkDevice::LinkCable;
+// Startup uses preference values distinct from v16's fixed device values.
+enum class LinkPreference : uint8_t { WirelessFirst = 2, Cable = 3 };
 
 void registerCoreOptions() {
     if (!environmentCallback)
@@ -148,9 +149,9 @@ void registerCoreOptions() {
         static retro_core_option_definition definitions[] = {
             {BIOS_MODE_OPTION, "GBA BIOS startup (restart content to apply)", nullptr,
              {{"Automatic", nullptr}, {"Use BIOS", nullptr}, {"Skip BIOS", nullptr}}, "Automatic"},
-            {LINK_DEVICE_OPTION, "Link device (restart content to apply)",
-             "Both players must use the same device. Choose Wireless Adapter Only for wireless play.",
-             {{"Link Cable", nullptr}, {"Wireless Adapter", "Wireless Adapter Only"}}, "Link Cable"},
+            {LINK_DEVICE_OPTION, "Link device (next Netplay peer)",
+             "Wireless is selected only when both players prefer it and both cartridges support it.",
+             {{"Link Cable", nullptr}, {"Wireless Adapter", "Wireless Adapter First"}}, "Link Cable"},
             {},
         };
         if (environmentCallback(RETRO_ENVIRONMENT_SET_CORE_OPTIONS, definitions))
@@ -160,7 +161,7 @@ void registerCoreOptions() {
         {BIOS_MODE_OPTION,
          "GBA BIOS startup (restart content to apply); Automatic|Use BIOS|Skip BIOS"},
         {LINK_DEVICE_OPTION,
-         "Link device (restart content to apply); Link Cable|Wireless Adapter"},
+         "Link device (next Netplay peer); Link Cable|Wireless Adapter First"},
         {nullptr, nullptr},
     };
     environmentCallback(RETRO_ENVIRONMENT_SET_VARIABLES, options);
@@ -171,6 +172,19 @@ void logMessage(retro_log_level level, const char *message) {
         logCallback(level, "[LotusGBA] %s\n", message);
     else
         std::fprintf(stderr, "[LotusGBA] %s\n", message);
+}
+
+void showMessage(const char *message, retro_log_level level) {
+    logMessage(level, message);
+    if (!environmentCallback)
+        return;
+    retro_message_ext notification{message, 8000, 3, level,
+                                   RETRO_MESSAGE_TARGET_OSD,
+                                   RETRO_MESSAGE_TYPE_NOTIFICATION, -1};
+    if (!environmentCallback(RETRO_ENVIRONMENT_SET_MESSAGE_EXT, &notification)) {
+        retro_message fallback{message, 480};
+        environmentCallback(RETRO_ENVIRONMENT_SET_MESSAGE, &fallback);
+    }
 }
 
 BiosStartupMode readBiosStartupMode() {
@@ -191,14 +205,16 @@ BiosStartupMode readBiosStartupMode() {
     return BiosStartupMode::Automatic;
 }
 
-LinkDevice readLinkDevice() {
+LinkPreference readLinkPreference() {
     retro_variable option{LINK_DEVICE_OPTION, nullptr};
     if (!environmentCallback || !environmentCallback(RETRO_ENVIRONMENT_GET_VARIABLE, &option) ||
-        !option.value || std::string(option.value) == "Link Cable")
-        return LinkDevice::LinkCable;
-    if (std::string(option.value) == "Wireless Adapter")
-        return LinkDevice::WirelessAdapter;
-    throw std::runtime_error("Unknown GBA link device option");
+        !option.value || std::string_view(option.value) == "Link Cable")
+        return LinkPreference::Cable;
+    if (std::string_view(option.value) == "Wireless Adapter" ||
+        std::string_view(option.value) == "Wireless Adapter First")
+        return LinkPreference::WirelessFirst;
+    logMessage(RETRO_LOG_WARN, "Unknown GBA link device option; using Link Cable");
+    return LinkPreference::Cable;
 }
 
 std::vector<uint8_t> loadBios(BiosStartupMode mode) {
@@ -349,7 +365,7 @@ uint16_t readPressedButtons(unsigned port) {
     return pressed;
 }
 
-constexpr char NETPACKET_PROTOCOL_VERSION[] = "LotusGBA-pokemon-link-v16";
+constexpr char NETPACKET_PROTOCOL_VERSION[] = "LotusGBA-pokemon-link-v19";
 constexpr uint8_t PACKET_MAGIC[] = {'L', 'G', 'B', 'A'};
 enum class PacketType : uint8_t {
     Startup, Ready, TransferStart, TransferWord, FrameProgress, DataBlock,
@@ -375,7 +391,9 @@ struct RemoteNetplay {
     bool connected = false;
     bool failed = false;
     bool sentStartup = false;
-    bool receivedStartup = false;
+    LinkPreference preference = LinkPreference::Cable;
+    std::optional<LinkDevice> selectedDevice;
+    unsigned startupWaitFrames = 0;
     std::optional<LinkDevice> activeDevice;
     std::optional<LOTUSGBA::PokemonLink::Cartridge> localCartridge;
     bool peerReadyKnown = false;
@@ -791,7 +809,7 @@ void failNetplay(const char *reason) {
     if (net.failed)
         return;
     net.failed = true;
-    logMessage(RETRO_LOG_ERROR, reason);
+    showMessage(reason, RETRO_LOG_ERROR);
     logNetplayStatistics("failed");
     net.deferredDataBlocks.clear();
     net.deferredRfuData.clear();
@@ -808,7 +826,7 @@ void sendStartup() {
     appendInteger(packet, static_cast<uint64_t>(net.epoch), 8);
     appendInteger(packet, save ? save->size() : 0, 4);
     appendInteger(packet, rtc ? rtc->size() : 0, 1);
-    packet.push_back(static_cast<uint8_t>(loadedLinkDevice));
+    packet.push_back(static_cast<uint8_t>(net.preference));
     sendPacket(packet);
     net.sentStartup = true;
 }
@@ -818,68 +836,6 @@ void sendStartup() {
 constexpr bool emeraldProbeProgressHost(uint64_t id) {
     return id == POKEMON_EMERALD_US_ROM_FINGERPRINT || id == EMERALD_JP;
 }
-
-constexpr std::string_view GENERIC_WIRELESS_ERROR =
-    "A cartridge does not support the Wireless Adapter. Use Link Cable.";
-
-constexpr std::string_view wirelessError(const std::optional<CartridgeProfile> &profile) {
-    if (!profile || profile->supports(LinkDevice::WirelessAdapter))
-        return {};
-    return profile->wirelessError.empty() ? GENERIC_WIRELESS_ERROR : profile->wirelessError;
-}
-
-constexpr std::string_view pairingError(Pairing result,
-                                        const std::optional<CartridgeProfile> &local,
-                                        const std::optional<CartridgeProfile> &peer) {
-    switch (result) {
-    case Pairing::Allowed: return {};
-    case Pairing::LanguageMismatch:
-        return "Japanese and English cartridges cannot link with each other.";
-    case Pairing::CableRequired: {
-        const auto a = wirelessError(local);
-        const auto b = wirelessError(peer);
-        // Both orders must give useful guidance, even with different restrictions.
-        if (!a.empty() && !b.empty() && a != b)
-            return GENERIC_WIRELESS_ERROR;
-        return !a.empty() ? a : (!b.empty() ? b : GENERIC_WIRELESS_ERROR);
-    }
-    case Pairing::UnknownPair:
-        return "Unsupported cartridge compatibility: GBA Netplay requires "
-               "identical ROMs or a supported cartridge pair";
-    }
-    return "Invalid GBA Netplay pairing";
-}
-
-constexpr std::string_view localAdmissionError(LinkDevice device,
-                                               const std::optional<CartridgeProfile> &profile,
-                                               bool rfuEnabled) {
-    if (device == LinkDevice::LinkCable)
-        return profile && profile->supports(device) ? std::string_view{} :
-            "Unsupported cartridge compatibility: unsupported Pokemon Link Cable cartridge";
-    if (const auto error = wirelessError(profile); !error.empty())
-        return error;
-    return profile && rfuEnabled ? std::string_view{} :
-        "Unsupported cartridge compatibility: Wireless Adapter requires a supported Pokemon RFU profile";
-}
-
-// A future cable-only profile must not inherit Ruby/Sapphire-specific text.
-static_assert([] {
-    constexpr std::optional<CartridgeProfile> synthetic{CartridgeProfile{
-        42, "Synthetic", Language::English, Family::Kanto, Wireless::No,
-        Rtc::No, Validation::Unverified}};
-    constexpr auto ruby = findProfile(RUBY_US_REV0);
-    constexpr auto emerald = findProfile(POKEMON_EMERALD_US_ROM_FINGERPRINT);
-    constexpr auto device = LinkDevice::WirelessAdapter;
-    const auto genericPairingError = [](const auto &a, const auto &b) {
-        return pairingError(Pairing::CableRequired, a, b) ==
-            GENERIC_WIRELESS_ERROR;
-    };
-    return localAdmissionError(device, synthetic, false) ==
-               GENERIC_WIRELESS_ERROR &&
-        genericPairingError(synthetic, synthetic) &&
-        genericPairingError(synthetic, emerald) && genericPairingError(emerald, synthetic) &&
-        genericPairingError(synthetic, ruby) && genericPairingError(ruby, synthetic);
-}());
 
 constexpr std::optional<size_t> expectedRtcSize(const Cartridge &cart) {
     if (!cart.profile) return std::nullopt;
@@ -937,54 +893,52 @@ static_assert(!emeraldProbeProgressHost(FIRERED_JP));
 static_assert(!emeraldProbeProgressHost(LEAFGREEN_JP));
 
 void receiveStartup(const uint8_t *data, size_t size) {
-    if (size != 22 || net.receivedStartup)
+    if (size != 22 || net.selectedDevice)
         throw std::runtime_error("Invalid GBA Netplay startup");
-    const auto &local = localCartridge();
-    const Cartridge peer{readInteger(data, 8)};
-    // Device agreement first: cartridge guidance
-    // is misleading when the peers selected different link devices.
-    if (data[21] != static_cast<uint8_t>(loadedLinkDevice)) {
-        const auto deviceName = [](uint8_t device) {
-            return device == static_cast<uint8_t>(LinkDevice::LinkCable)
-                ? "Link Cable"
-                : device == static_cast<uint8_t>(LinkDevice::WirelessAdapter)
-                      ? "Wireless Adapter" : "an unknown link device";
-        };
-        char message[224];
-        std::snprintf(message, sizeof(message),
-                      "GBA Netplay link device mismatch (local %s, peer %s); "
-                      "both players must select the same link device in "
-                      "Core Options and reload the game",
-                      deviceName(static_cast<uint8_t>(loadedLinkDevice)),
-                      deviceName(data[21]));
-        throw std::runtime_error(message);
-    }
-    if (const auto error = pairingError(pairing(loadedLinkDevice, local, peer),
-                                        local.profile, peer.profile); !error.empty())
-        throw std::runtime_error(std::string(error));
-    if (local.unverified() || peer.unverified()) {
-        char message[224];
-        std::snprintf(message, sizeof(message),
-                      "GBA Netplay unverified%s pairing: %s <-> %s via %s; not a Verified combination, save risk is the player's",
-                      local.profile->language == Language::Japanese ? " Japanese" : "",
-                      local.profile->name, peer.profile->name,
-                      loadedLinkDevice == LinkDevice::LinkCable
-                          ? "Link Cable" : "Wireless Adapter");
-        logMessage(RETRO_LOG_WARN, message);
-    }
+    const auto peerPreference = static_cast<LinkPreference>(data[21]);
+    if (peerPreference != LinkPreference::Cable &&
+        peerPreference != LinkPreference::WirelessFirst)
+        throw std::runtime_error("Invalid GBA Netplay Startup preference or protocol version");
     const uint64_t epoch = readInteger(data + 8, 8);
     // Restrict the shared startup timestamp to the cartridge's supported era.
     if (epoch < 946684800 || epoch >= 4102444800 ||
         (net.host() && epoch != static_cast<uint64_t>(net.epoch)))
         throw std::runtime_error("Invalid GBA Netplay session clock");
     net.epoch = static_cast<int64_t>(epoch);
+
+    // Reply even when cartridge admission fails. Both peers have the same
+    // identities and preferences, so both can report the same incompatibility.
+    if (!net.host() && !net.sentStartup)
+        sendStartup();
+
+    const auto &local = localCartridge();
+    const Cartridge peer{readInteger(data, 8)};
+    if (pairing(LinkDevice::LinkCable, local, peer) == Pairing::LanguageMismatch)
+        throw std::runtime_error("Japanese and English cartridges cannot link with each other.");
+    if (!local.profile || !peer.profile)
+        throw std::runtime_error("Unsupported cartridge compatibility: GBA Netplay requires supported Pokemon cartridges");
+
+    const auto device = net.preference == LinkPreference::WirelessFirst &&
+        peerPreference == LinkPreference::WirelessFirst &&
+        pairing(LinkDevice::WirelessAdapter, local, peer) == Pairing::Allowed
+        ? LinkDevice::WirelessAdapter : LinkDevice::LinkCable;
+    if (local.unverified() || peer.unverified()) {
+        char message[224];
+        std::snprintf(message, sizeof(message),
+                      "GBA Netplay unverified%s pairing: %s <-> %s via %s; not a Verified combination, save risk is the player's",
+                      local.profile->language == Language::Japanese ? " Japanese" : "",
+                      local.profile->name, peer.profile->name,
+                      device == LinkDevice::LinkCable
+                          ? "Link Cable" : "Wireless Adapter");
+        logMessage(RETRO_LOG_WARN, message);
+    }
     net.peerSaveSize = static_cast<size_t>(readInteger(data + 16, 4));
     net.peerRtcSize = data[20];
     // Log-only: RTC / peer save-size mismatches never block the session.
     logStorageDiagnostics(local, peer, gbaSystem->getSaveRamSize(),
                           net.peerSaveSize, gbaSystem->getRtcSize(),
                           net.peerRtcSize);
-    net.receivedStartup = true;
+    net.selectedDevice = device;
 }
 
 [[maybe_unused]] void sendRemoteReady(bool ready) {
@@ -1200,10 +1154,6 @@ void receiveRfuDataAccepted(const uint8_t *data, size_t size) {
 
 }
 
-bool hasPokemonRfuProfile() {
-    return gbaSystem && gbaSystem->hasPokemonRfuProfile();
-}
-
 void applyPeerFrame() {
     if (net.peerFrame && !gbaSystem->receiveRemoteMultiplayerFrame(*net.peerFrame))
         throw std::runtime_error("Invalid GBA Netplay frame watermark");
@@ -1216,13 +1166,8 @@ void applyPeerReady() {
 }
 
 void startRemoteEmulation() {
-    const bool cable = loadedLinkDevice == LinkDevice::LinkCable;
+    const bool cable = net.selectedDevice == LinkDevice::LinkCable;
     const auto &cart = localCartridge();
-    if (const auto error = localAdmissionError(loadedLinkDevice, cart.profile,
-                                               hasPokemonRfuProfile()); !error.empty()) {
-        failNetplay(std::string(error).c_str());
-        return;
-    }
     const auto id = cart.id;
     const auto &profile = cart.profile;
     const bool unverified = cart.unverified();
@@ -1633,6 +1578,8 @@ void netpacketStart(uint16_t clientId, retro_netpacket_send_t send,
     net.send = send;
     net.pollReceive = pollReceive;
     net.connected = !net.host();
+    if (net.connected)
+        net.preference = readLinkPreference();
     logMessage(RETRO_LOG_INFO,
                net.host() ? "GBA Netplay packet transport started as host"
                           : "GBA Netplay packet transport started as client");
@@ -1687,11 +1634,11 @@ void netpacketReceive(const void *data, size_t size, uint16_t clientId) try {
     const auto packetType = static_cast<PacketType>(bytes[4]);
     const auto device = packetDevice(packetType);
     if (device) {
-        if (*device != loadedLinkDevice)
+        if (net.selectedDevice && *device != net.selectedDevice)
             throw std::runtime_error("GBA Netplay packet for wrong link device");
         const bool snapshot = packetType == PacketType::Ready ||
                               packetType == PacketType::FrameProgress;
-        if (!net.activeDevice && !(net.receivedStartup && snapshot))
+        if (!net.activeDevice && !(net.selectedDevice && snapshot))
             throw std::runtime_error("GBA Netplay packet before device configuration");
     }
     if (device == LinkDevice::WirelessAdapter) {
@@ -1767,23 +1714,32 @@ void netpacketPoll() try {
     // handshake can replace gbaSystem, so run it outside GbaSystem::runFrame.
     pollActiveLink();
     if (net.send && net.connected && !net.failed) {
-        if (!net.sentStartup && (net.host() || net.receivedStartup))
+        if (!net.sentStartup && net.host())
             sendStartup();
-        if (net.sentStartup && net.receivedStartup && !net.activeDevice)
+        if (net.sentStartup && net.selectedDevice && !net.activeDevice) {
             startRemoteEmulation();
+            showMessage(net.activeDevice == LinkDevice::LinkCable
+                ? "GBA Netplay: Link Cable selected. Enter the Cable Club."
+                : "GBA Netplay: Wireless Adapter selected. Enter the Wireless Club Direct Corner.",
+                RETRO_LOG_INFO);
+        }
     }
 } catch (...) {
     failNetplay("Could not poll GBA Netplay");
 }
 
-bool netpacketConnected(uint16_t clientId) {
+bool netpacketConnected(uint16_t clientId) try {
     if (!net.send || !net.host() || !gbaSystem || linkChild ||
         net.connected || net.failed)
         return false;
+    net.preference = readLinkPreference();
     net.peerId = clientId;
     net.epoch = static_cast<int64_t>(std::time(nullptr));
     net.connected = true;
     return true;
+} catch (...) {
+    showMessage("Could not start GBA Netplay peer session", RETRO_LOG_ERROR);
+    return false;
 }
 
 void netpacketDisconnected(uint16_t clientId) try {
@@ -1924,6 +1880,12 @@ void retro_run(void) {
         if (inputPollCallback)
             inputPollCallback();
         if (net.send && net.connected && !net.activeDevice && !net.failed) {
+            // Count frontend frames, not polls or wall time: a paused peer
+            // can resume and complete Startup at any time.
+            constexpr unsigned warningFrames = 600;
+            if (net.startupWaitFrames < warningFrames &&
+                ++net.startupWaitFrames == warningFrames)
+                showMessage("GBA Netplay: still waiting for peer Startup.", RETRO_LOG_WARN);
             submitVideo();
             return;
         }
@@ -2004,7 +1966,7 @@ bool retro_load_game(const retro_game_info *game) {
     try {
         auto candidate = copyRom(*game);
         auto candidateBios = loadBios(readBiosStartupMode());
-        const LinkDevice candidateDevice = readLinkDevice();
+        const auto preference = readLinkPreference();
         std::shared_ptr<std::vector<uint8_t>> candidateSaveFlash;
         std::shared_ptr<std::vector<uint8_t>> candidateRtc;
         if (gbaSystem && loadedRom == candidate) {
@@ -2014,15 +1976,14 @@ bool retro_load_game(const retro_game_info *game) {
         auto candidateSystem = std::make_unique<GbaSystem>(
             candidate, candidateBios, std::move(candidateSaveFlash),
             std::move(candidateRtc));
-        candidateSystem->setRfuAdapterEnabled(candidateDevice == LinkDevice::WirelessAdapter);
+        candidateSystem->setRfuAdapterEnabled(preference == LinkPreference::WirelessFirst);
         updateMemoryMap(candidateSystem.get());
         linkChild.reset();
         loadedRom = std::move(candidate);
         loadedBios = std::move(candidateBios);
         gbaSystem = std::move(candidateSystem);
-        loadedLinkDevice = candidateDevice;
         coreFaulted = false;
-        if (net.sentStartup || net.receivedStartup)
+        if (net.sentStartup || net.selectedDevice)
             failNetplay("GBA content changed during Netplay. Restart the session.");
     } catch (const std::exception &error) {
         logMessage(RETRO_LOG_ERROR, error.what());
@@ -2043,17 +2004,16 @@ bool retro_load_game_special(unsigned type, const retro_game_info *games, size_t
         return false;
     try {
         const auto bios = loadBios(readBiosStartupMode());
-        const LinkDevice device = readLinkDevice();
+        const auto preference = readLinkPreference();
         auto parent = std::make_unique<GbaSystem>(copyRom(games[0]), bios);
         auto child = std::make_unique<GbaSystem>(copyRom(games[1]), bios);
-        parent->setRfuAdapterEnabled(device == LinkDevice::WirelessAdapter);
-        child->setRfuAdapterEnabled(device == LinkDevice::WirelessAdapter);
+        parent->setRfuAdapterEnabled(preference == LinkPreference::WirelessFirst);
+        child->setRfuAdapterEnabled(preference == LinkPreference::WirelessFirst);
         parent->connectLinkChild(*child);
         retro_unload_game();
         gbaSystem = std::move(parent);
         linkChild = std::move(child);
         updateMemoryMap(gbaSystem.get());
-        loadedLinkDevice = device;
         return true;
     } catch (const std::exception &error) {
         logMessage(RETRO_LOG_ERROR, error.what());
