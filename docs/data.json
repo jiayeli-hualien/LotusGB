@@ -22,8 +22,8 @@
       "id": "gen2"
     }
   ],
-  "pageUpdated": "2027-01-01",
-  "releaseDate": "2027-01-01",
+  "pageUpdated": "2027-01-02",
+  "releaseDate": "2027-01-02",
   "verified": [
     {
       "id": "gen1",
@@ -41,5 +41,5 @@
       "status": "pass"
     }
   ],
-  "version": "v0.3.2"
+  "version": "v0.4.0"
 }

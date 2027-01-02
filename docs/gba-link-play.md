@@ -9,9 +9,25 @@ players have the same device selected.
 Both players must use the same language and select the same device.
 Recognized English and Japanese Ruby, Sapphire, Emerald, FireRed and LeafGreen
 can use Link Cable; only Emerald, FireRed and LeafGreen can use Wireless
-Adapter. Japanese games require no extra core option but remain outside the
-formal verified list. Back up your saves. LotusGBA blocks English/Japanese
-cross-language pairs because test coverage is insufficient.
+Adapter. Japanese games need no extra core option. Representative Japanese pairs
+are verified below; same-language pairs that pass the core
+compatibility checks are expected to connect normally, within the
+supported generations, cartridge revisions and link devices — please
+open an issue if one does not. Back up your saves. The original Generation 3 games support
+cross-language trades; Generation 3 cross-language play is still
+being validated, so LotusGBA blocks English/Japanese pairs for now.
+
+## Choosing a link device
+
+| Game | Link Cable | Wireless Adapter |
+| --- | --- | --- |
+| Ruby / Sapphire | Supported | Not supported |
+| Emerald | Supported | Supported |
+| FireRed / LeafGreen | Supported | Supported |
+
+Both players must select the same device, then reload the game after
+switching. For relay sessions, or if Link Cable repeatedly stutters or
+disconnects, prefer Wireless Adapter when both games support it.
 
 Before trading between Kanto and Hoenn, obtain the National Pokédex and
 repair [Celio](https://bulbapedia.bulbagarden.net/wiki/Celio)’s Network Machine
@@ -90,8 +106,10 @@ were reopened and checked after each of the ten trades. The test saves
 already met the trade requirements below. LAN and relay trades with these
 pairs remain unverified.
 
-One side has reportedly frozen when connecting in wireless mode through the
-RetroArch GUI. The cause is unconfirmed.
+While the in-game connection is being set up, network latency and device
+performance can cause brief frame drops or audio stutter. If both games
+support Wireless Adapter, you can also try wireless mode. Wireless mode
+has had reports of one side's picture freezing; the cause is unconfirmed.
 
 ## Which games can connect?
 
@@ -124,17 +142,19 @@ play requires core-v0.1.12 or later.
 The automated tests used two local processes. They do not establish LAN
 or relay reliability. Mixed pairs have no confirmed relay results.
 
-### Bounded Japanese results
+### Japanese games
 
-Earlier development and diagnostic builds completed Japanese Emerald
-headless trades over Cable and RFU, including a Cable cold-reload check.
-On 2026-12-31, an isolated diagnostic build with prepared save copies also
-completed a zero-added-delay RFU trade with Japanese FireRed hosting
-and Emerald joining; both saves passed checksum and cold-reload checks.
-Japanese games remain outside the formal verified list (the core reports
-Unverified). These results cover the listed conditions only. Other host
-orders, pairs, native-progress saves, battles and actual LAN/relay play
-still need acceptance tests.
+Japanese Emerald ↔ Emerald trades are verified over Link Cable and
+Wireless Adapter, including LAN and relay sessions. Save persistence for
+these Japanese pairs is verified by headless cold-reload checks, and both
+saves were also reopened and checked after a manual frontend session. Local automated trades also passed for Japanese
+Ruby ↔ Sapphire, FireRed ↔ LeafGreen (Cable and Wireless) and
+Ruby ↔ Emerald. Other Japanese pairs, other host orders, battles and
+some revisions are not yet verified;
+same-language pairs that pass the core compatibility checks are
+expected to connect normally, within the supported generations,
+cartridge revisions and link devices. Report problems as issues. Trades and battles are
+verified separately.
 
 When reporting issues, include core and RetroArch versions, device, LAN or
 relay, the step that failed and both logs. Do not attach ROMs or saves.

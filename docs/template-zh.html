@@ -203,7 +203,7 @@
   .classics{border:1px solid var(--line);border-radius:var(--radius);overflow:hidden;background:var(--surface);box-shadow:var(--shadow)}
   .classic-row{display:grid;grid-template-columns:118px 1fr auto;gap:14px;align-items:center;padding:20px;border-top:1px solid var(--line)}
   .classic-row:first-child{border-top:none}
-  .classic-row .pair-name{font-family:"Noto Serif TC",serif;font-weight:900;font-size:1.22rem;line-height:1.35}
+  .classic-row .pair-name{display:block;font-family:"Noto Serif TC",serif;font-weight:900;font-size:1.22rem;line-height:1.35}
   .classic-row .pair-name .arrow{color:var(--lotus);font-family:"Noto Sans TC",sans-serif;font-weight:700;padding:0 2px}
   .classic-row .pair-sub{display:block;font-weight:400;color:var(--ink-2);font-size:.9rem;margin-top:3px}
   @media (max-width:680px){
@@ -428,18 +428,18 @@
 <section class="block wrap" id="testing">
 <div class="sec-head"><h2>為什麼可以放心交換？</h2><p>交換成功後，重新開啟遊戲，換來的寶可夢也應該還在。</p></div>
 <div class="classics">
-<div class="test-row"><div class="test-num">1</div><div><h3>連線前，先幫你檢查</h3><p>我們會檢查雙方的遊戲版本，擋下已知不相容的組合。日文版還在實驗中，尚未正式支援。</p></div></div>
+<div class="test-row"><div class="test-num">1</div><div><h3>連線前，先幫你檢查</h3><p>我們會檢查雙方的遊戲版本，擋下已知不相容的組合。日文版與英文版都支援；日英混連會被擋下——第一、二世代混語言可能損壞存檔，第三世代跨語言連線驗證中，目前同樣阻擋。</p></div></div>
 <div class="test-row"><div class="test-num">2</div><div><h3>不同版本、不同距離，都測過</h3><p>測試涵蓋不同遊戲版本組合，也包含把網路延遲拉長的情況，不只測最順的面對面連線。</p></div></div>
 <div class="test-row"><div class="test-num">3</div><div><h3>換完之後，寶可夢還在嗎？</h3><p>我們有測試交換完之後存檔再讀檔沒問題：交換或對戰後正常關閉遊戲、重新打開，寶可夢還在、存檔讀得回來，才算通過。</p><p class="note">交換前先備份存檔，仍然是最保險的做法。</p></div></div>
 </div>
 </section>
 
 <section class="block wrap" id="verified">
-<div class="sec-head"><h2>已驗證組合</h2><p>以下列出三組經過實際測試的經典組合，完整驗證結果請參閱 GitHub 文件。</p></div>
+<div class="sec-head"><h2>已驗證組合</h2><p>以下列出各平台經過實際測試的代表組合，完整驗證結果請參閱 GitHub 文件。</p></div>
 <div class="classics" aria-label="代表性經典款配對">
-<div class="classic-row"><span class="plat">GB / GBC</span><div class="pair-main"><span class="pair-name">英文版 紅 <span class="arrow">↔</span> 藍／黃</span><span class="pair-sub">第一代跨版本交換與對戰</span></div><span class="status pass">測試通過</span></div>
-<div class="classic-row"><span class="plat">GB / GBC</span><div class="pair-main"><span class="pair-name">英文版 金 <span class="arrow">↔</span> 水晶</span><span class="pair-sub">第二代跨版本交換（對戰為代表組驗證）</span></div><span class="status pass">測試通過</span></div>
-<div class="classic-row"><span class="plat">GBA</span><div class="pair-main"><span class="pair-name">英文版 火紅／葉綠 <span class="arrow">↔</span> 綠寶石</span><span class="pair-sub">有線交換（模擬連接線）· 無線交換（模擬 GBA 無線連接器）</span></div><span class="status pass">測試通過</span></div>
+<div class="classic-row"><span class="plat">GB</span><div class="pair-main"><span class="pair-name">英文版 紅 <span class="arrow">↔</span> 藍／黃</span><span class="pair-name">日文版 赤 <span class="arrow">↔</span> 緑</span></div><span class="status pass">測試通過</span></div>
+<div class="classic-row"><span class="plat">GBC</span><div class="pair-main"><span class="pair-name">英文版 金 <span class="arrow">↔</span> 水晶</span><span class="pair-name">日文版 水晶 <span class="arrow">↔</span> 金</span></div><span class="status pass">測試通過</span></div>
+<div class="classic-row"><span class="plat">GBA</span><div class="pair-main"><span class="pair-name">英文版 火紅／葉綠 <span class="arrow">↔</span> 綠寶石</span><span class="pair-name">日文版 綠寶石 <span class="arrow">↔</span> 綠寶石</span></div><span class="status pass">測試通過</span></div>
 </div>
 <p class="table-note">細節的條件看 <a href="{{repo_url}}" target="_blank" rel="noopener">repo 文件</a>，最新資訊以 repo 文件為準。</p>
 </section>
@@ -448,9 +448,11 @@
 <div class="sec-head"><h2>已知限制</h2></div>
 <div class="limits"><ul class="limit-list">
 <li><strong>離開交換廳時可能要稍等一下</strong>。</li>
-<li><strong>兩台裝置都要跑滿 60 FPS 才能順暢交換寶可夢</strong>，不然可能會出現畫面卡頓（例如 Galaxy A15 這種中低階手機）。</li>
+<li><strong>兩台裝置都跑滿 60 FPS 時，交換寶可夢最順暢</strong>。效能問題已用 issue 追蹤，持續改善中。</li>
 <li><strong>雙方須使用相同版本的核心來連線</strong>。</li>
-<li><strong>日文版還在實驗中</strong>，尚未正式支援。</li>
+<li><strong>GBA 連線裝置</strong>：紅寶石／藍寶石只能用 Link Cable；綠寶石、火紅／葉綠兩種都可。雙方選相同裝置，切換後重新載入；中繼或 Cable 反覆卡頓時優先試 Wireless Adapter。詳見 GBA 指南。</li>
+<li><strong>連線時的短暫卡頓</strong>：建立遊戲內連線時，受網路延遲與裝置效能影響，可能出現短暫掉幀或音效卡頓。若雙方遊戲皆支援 Wireless Adapter，也可嘗試使用無線模式。</li>
+<li><strong>雙方要用同一語言的遊戲</strong>；通過核心相容性檢查的同語言組合，預期可正常連線（仍受支援世代、卡匣版本及連線裝置限制），遇到問題請開 issue。</li>
 </ul></div>
 <div class="limits-meta"><span>本頁依 {{version}}（{{release_date}} 發布）整理，{{page_updated}} 更新。</span><a href="{{discussions_url}}" target="_blank" rel="noopener">有問題或想許願，來 Discussions 聊 ↗</a></div>
 </section>

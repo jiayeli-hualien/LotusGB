@@ -3,12 +3,15 @@
 [繁體中文](gb-link-play.zh-TW.md) | English
 
 LotusGB lets two players trade and battle over RetroArch Netplay using their
-own ROMs and saves. The formal verification list focuses on English Pokémon
-games. Compatible cross-version pairs may use different ROMs. Both players
-must use the same LotusGB build; the v7 development
-protocol is incompatible with earlier versions. Use games in the same
-language: mixing Japanese and English games can corrupt game data.
-Japanese play remains experimental; bounded test results appear below.
+own ROMs and saves. English and Japanese Pokémon games are supported.
+Representative pairs in both languages are verified below; same-language pairs that pass the core
+compatibility checks are expected to connect normally, within the
+supported generations, cartridge revisions and link devices — please
+open an issue if one does not. Compatible cross-version pairs may use different ROMs. Both
+players must use the same LotusGB build; the v7 protocol is incompatible
+with earlier versions. Use games in the same language: cross-language play in
+Generations 1–2 can corrupt save data and is not supported, so
+cross-language pairs are blocked.
 
 GBC infrared (Mystery Gift) is not supported over the network; use the link
 cable mode for trades and battles.
@@ -80,8 +83,10 @@ those on `auto` or `cgb`.
 ## Which games can connect?
 
 These results are from RetroArch Netplay sessions with English games. LAN
-tests used two Windows PCs. A dash means no verified result. Unlisted
-combinations are not guaranteed to work.
+tests used two Windows PCs. A dash means no verified result yet. Same-language combinations that pass the core
+compatibility checks are expected to connect normally, within the
+supported generations, cartridge revisions and link devices; report
+problems as issues with both logs.
 
 | Game pair | Direct LAN | Relay server |
 | --- | --- | --- |
@@ -111,19 +116,19 @@ These headless tests simulated frame delays and passed party checks. The
 numbers do not establish a ping limit for real Netplay. The Red/Yellow
 delay test requires core-v0.1.6 or later.
 
-### Japanese games and the v7 development build
+### Japanese games
 
-From 2026-12-27 to 12-29, earlier headless builds completed Japanese Red
-Rev 1 ↔ Green, Gold ↔ Gold, Crystal ↔ Crystal, and Gold ↔ Crystal with
-Crystal hosting. Both saves passed checksum and cold-reload checks. These
-bounded results predate v7. Japanese Blue, Yellow, Silver, other revisions,
-battles and actual LAN/relay play still need acceptance tests. Japanese games
-remain outside the formal verified list.
-
-A macOS v7 development build completed one English Red/Blue trade and one
-Gold/Silver trade in headless tests at zero added delay, with both saves
-reopened. Candidate delay, Japanese and frontend acceptance remains pending.
-See the [link model](gb-link-model.md).
+Representative Japanese trades are verified with the 0.4.0 protocol:
+Crystal (rev 0) ↔ Gold (Rev 1) in both host directions, Red ↔ Green,
+Gold ↔ Gold and Crystal ↔ Crystal, each with checksum and headless cold-reload
+checks (fresh-process reload on both sides). Silver trades passed with a prepared save copy; native-progress
+Silver, Blue and Yellow saves are still being prepared, so those pairs are not yet listed as verified;
+same-language pairs that pass the core compatibility checks are
+expected to connect normally, within the supported generations,
+cartridge revisions and link devices. Japanese battles
+and Japanese Gen 1/2 LAN/relay sessions are not yet verified. Trades and
+battles are verified separately; a verified trade does not imply a
+verified battle.
 
 ## Known limitations
 
