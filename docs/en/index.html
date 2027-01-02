@@ -301,7 +301,7 @@
 <body>
 
 <header class="topbar"><div class="wrap topbar-in">
-<a class="brand" href="#top" aria-label="LotusGB home"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 6c4 6 4 12 0 18-4-6-4-12 0-18Z" fill="#e86a92"/><path d="M8 15c7 1 12 5 15 11-7 1-12-3-15-11Z" fill="#2a9d8f"/><path d="M40 15c-3 8-8 12-15 11 3-6 8-10 15-11Z" fill="#2a9d8f"/><path d="M7 31c6 6 12 9 17 9s11-3 17-9c-2 8-8 13-17 13S9 39 7 31Z" fill="#f2b04a"/></svg>LotusGB<span class="ver">v0.3.2</span></a>
+<a class="brand" href="#top" aria-label="LotusGB home"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 6c4 6 4 12 0 18-4-6-4-12 0-18Z" fill="#e86a92"/><path d="M8 15c7 1 12 5 15 11-7 1-12-3-15-11Z" fill="#2a9d8f"/><path d="M40 15c-3 8-8 12-15 11 3-6 8-10 15-11Z" fill="#2a9d8f"/><path d="M7 31c6 6 12 9 17 9s11-3 17-9c-2 8-8 13-17 13S9 39 7 31Z" fill="#f2b04a"/></svg>LotusGB<span class="ver">v0.4.0</span></a>
 <nav class="topnav" aria-label="Page navigation">
 <a href="#install">Install</a><a href="#testing">Why can you trade with confidence?</a><a href="#verified">Verified game combinations</a><a href="#limits">Known limitations</a><a class="lang" href="../">中文</a><a class="gh" href="https://github.com/jiayeli-hualien/LotusGB" target="_blank" rel="noopener">GitHub</a>
 </nav></div></header>
@@ -326,7 +326,7 @@
 <a class="btn btn-primary" href="#install">Install in three steps</a>
 <a class="btn btn-ghost" href="https://github.com/jiayeli-hualien/LotusGB" target="_blank" rel="noopener">View source</a>
 </div>
-<p class="hero-note">Current public release: <span class="mono">v0.3.2</span>.</p>
+<p class="hero-note">Current public release: <span class="mono">v0.4.0</span>.</p>
 </div>
 <div class="stage">
       <svg class="cable-top" aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none">
@@ -428,18 +428,19 @@
 <section class="block wrap" id="testing">
 <div class="sec-head"><h2>Why can you trade with confidence?</h2><p>When you reopen the game after a successful trade, the Pokémon you received should still be there.</p></div>
 <div class="classics">
-<div class="test-row"><div class="test-num">1</div><div><h3>We check your games before you connect</h3><p>We check both game versions and block combinations known to be incompatible. Japanese versions are still experimental and not officially supported yet.</p></div></div>
+<div class="test-row"><div class="test-num">1</div><div><h3>We check your games before you connect</h3><p>We check both game versions and block combinations known to be incompatible. English and Japanese versions are both supported; mixing languages is blocked because it can corrupt save data.</p></div></div>
 <div class="test-row"><div class="test-num">2</div><div><h3>Tested across versions and distances</h3><p>Testing covers different game-version combinations and longer network delays, not just the smoothest face-to-face connection.</p></div></div>
 <div class="test-row"><div class="test-num">3</div><div><h3>After the trade, is your Pokémon still there?</h3><p>We test that saves still load after trading: after a trade or battle, the game is closed normally and reopened, and it only counts as a pass if the Pokémon is still there and the save loads.</p><p class="note">Backing up your save before trading remains the safest approach.</p></div></div>
 </div>
 </section>
 
 <section class="block wrap" id="verified">
-<div class="sec-head"><h2>Verified game combinations</h2><p>Here are three classic game combinations we’ve tested. See the documentation on GitHub for the full results.</p></div>
+<div class="sec-head"><h2>Verified game combinations</h2><p>Here are four classic game combinations we’ve tested. See the documentation on GitHub for the full results.</p></div>
 <div class="classics" aria-label="Representative classic pairings">
 <div class="classic-row"><span class="plat">GB / GBC</span><div class="pair-main"><span class="pair-name">English Red <span class="arrow">↔</span> Blue / Yellow</span><span class="pair-sub">Gen 1 cross-version trading and battling</span></div><span class="status pass">Verified Pass</span></div>
 <div class="classic-row"><span class="plat">GB / GBC</span><div class="pair-main"><span class="pair-name">English Gold <span class="arrow">↔</span> Crystal</span><span class="pair-sub">Gen 2 cross-version trading (battling verified for representative pairings)</span></div><span class="status pass">Verified Pass</span></div>
 <div class="classic-row"><span class="plat">GBA</span><div class="pair-main"><span class="pair-name">English FireRed / LeafGreen <span class="arrow">↔</span> Emerald</span><span class="pair-sub">Wired trading (simulated Link Cable) · wireless trading (simulated GBA Wireless Adapter)</span></div><span class="status pass">Verified Pass</span></div>
+<div class="classic-row"><span class="plat">GB / GBA</span><div class="pair-main"><span class="pair-name">Japanese Crystal <span class="arrow">↔</span> Gold, Emerald <span class="arrow">↔</span> Emerald</span><span class="pair-sub">Gen 2 and Gen 3 representative trades</span></div><span class="status pass">Verified Pass</span></div>
 </div>
 <p class="table-note">For detailed conditions, see the <a href="https://github.com/jiayeli-hualien/LotusGB" target="_blank" rel="noopener">repository documentation</a>; the repository is the latest source.</p>
 </section>
@@ -450,9 +451,9 @@
 <li><strong>Leaving the trade room may take a moment</strong>.</li>
 <li><strong>Both devices need to run at a full 60 FPS for smooth Pokémon trading</strong>; otherwise the picture may stutter (for example on mid-to-low-end phones like the Galaxy A15).</li>
 <li><strong>Both players must use the same core version</strong> to connect.</li>
-<li><strong>Japanese versions are still experimental</strong> and not officially supported yet.</li>
+<li><strong>Both players must use the same language</strong>; unlisted same-language pairs are expected to work — please open an issue if one does not.</li>
 </ul></div>
-<div class="limits-meta"><span>This page reflects v0.3.2 (released 2027-01-01), updated 2027-01-01.</span><a href="https://github.com/jiayeli-hualien/LotusGB/discussions" target="_blank" rel="noopener">Questions or wishes? Join Discussions ↗</a></div>
+<div class="limits-meta"><span>This page reflects v0.4.0 (released 2027-01-02), updated 2027-01-02.</span><a href="https://github.com/jiayeli-hualien/LotusGB/discussions" target="_blank" rel="noopener">Questions or wishes? Join Discussions ↗</a></div>
 </section>
 </main>
 

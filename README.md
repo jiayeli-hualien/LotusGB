@@ -84,9 +84,15 @@ pair was individually verified.
 | Gen 3 (Kanto ↔ Hoenn) | Wireless Adapter, Direct Corner | FireRed / LeafGreen (Rev 0 / Rev 1) ↔ Emerald | Local trades verified with Emerald hosting the network session and either player leading in-game; five setups passed at 0 ms and 100 ms simulated one-way delay. LAN, relay, and FireRed/LeafGreen as network host remain unverified. |
 | Gen 3 (Kanto ↔ Hoenn) | Link Cable | FireRed / LeafGreen ↔ Ruby / Sapphire / Emerald | Selected English Rev 0 pairs, plus FireRed Rev 1 ↔ Emerald, passed local trades with save reload checks. LAN and relay play remain unverified. |
 
-Japanese games remain experimental. Earlier development builds passed bounded
-local trade cases; see the [GB guide](docs/gb-link-play.md) and
-[GBA guide](docs/gba-link-play.md) for that evidence.
+Since 0.4.0, Japanese games are supported at the protocol level across
+Generations 1–3, the same as English games. Representative Japanese pairs
+are verified — Crystal ↔ Gold in both host directions, Red ↔ Green, and
+Emerald ↔ Emerald over Link Cable and Wireless Adapter, including LAN and
+relay trades. Unlisted same-language pairs are expected to work; if one
+does not, please open an issue. Japanese ↔ English pairs stay blocked:
+mixing languages can corrupt save data. Japanese battles and some
+revisions are not yet verified; see the [GB guide](docs/gb-link-play.md)
+and [GBA guide](docs/gba-link-play.md) for the exact scope.
 
 Simulated one-way delay is a local test condition. It is not a ping or
 round-trip-time guarantee for real Netplay. Relay ping values above are
