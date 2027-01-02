@@ -83,7 +83,11 @@ test: test-vblank test-fixed-input
 endif
 
 test-vblank: $(build_dir)/libretro_core_test
-	$<
+	$< $(GB_LIBRETRO_TEST_ARGS)
+
+.PHONY: test-pair-dmg test-pair-cgb test-pair-long
+test-pair-dmg test-pair-cgb test-pair-long: test-pair-%: $(build_dir)/libretro_core_test
+	$< --pair-$*
 
 test-fixed-input: $(build_dir)/libretro_fixed_input_test
 	$<
@@ -105,19 +109,35 @@ $(build_dir)/lotusgb_libretro.info: $(core_info) $(core_version_stamp) | $(build
 	sed 's/^display_version = .*/display_version = "$(LOTUS_CORE_VERSION)"/' $< > $@.tmp
 	mv -f $@.tmp $@
 
-$(build_dir)/libretro_core_test: libretro_core_test.cpp libretro_core.cpp \
-		$(core_sources) $(core_headers) $(libretro_header) $(libretro_headers) $(generated_tables) $(test_fixtures) | $(build_dir_stamp)
-	$(CXX) $(CPPFLAGS) -DLOTUSGB_LIBRETRO_TEST_TIMEOUT_MS=250 \
-		-DLOTUSGB_LIBRETRO_TEST_ASSET_DIR=\"$(asset_dir)\" \
-		-o $@ libretro_core_test.cpp libretro_core.cpp $(core_sources) $(netpacket_test_libs)
+# Both test executables use the same GB core sources. Compile those sources
+# once, and keep the adapter/test objects separate for the fixed-step variant.
+# The build configuration stamp invalidates objects when compiler flags change.
+test_object_dir := $(build_dir)/libretro-test-obj
+test_core_objects := $(patsubst ../lib/%.cpp,$(test_object_dir)/%.o,$(core_sources))
+test_config_stamp := $(test_object_dir)/.config
+test_defines := -DLOTUSGB_LIBRETRO_TEST_TIMEOUT_MS=250 -DLOTUSGB_LIBRETRO_TEST_ASSET_DIR=\"$(asset_dir)\"
+.PHONY: libretro-test-config-force
+$(test_config_stamp): libretro-test-config-force | $(build_dir_stamp)
+	@mkdir -p $(test_object_dir)
+	@tmp="$@.tmp.$$$$"; \
+	printf '%s\n' '$(CXX)' '$(CPPFLAGS)' > "$$tmp"; \
+	if cmp -s "$$tmp" "$@"; then rm -f "$$tmp"; else mv -f "$$tmp" "$@"; fi
+
+$(test_object_dir)/%.o: ../lib/%.cpp $(core_headers) $(generated_tables) Makefile $(test_config_stamp)
+	$(CXX) $(CPPFLAGS) -c $< -o $@
+
+$(test_object_dir)/vblank-%.o: %.cpp $(core_headers) $(libretro_header) $(libretro_headers) $(generated_tables) $(test_fixtures) Makefile $(test_config_stamp)
+	$(CXX) $(CPPFLAGS) $(test_defines) -c $< -o $@
+
+$(test_object_dir)/fixed-%.o: %.cpp $(core_headers) $(libretro_header) $(libretro_headers) $(generated_tables) $(test_fixtures) Makefile $(test_config_stamp)
+	$(CXX) $(CPPFLAGS) $(test_defines) -DLOTUSGB_TEST_FIXED_FRAME_STEP -c $< -o $@
+
+$(build_dir)/libretro_core_test: $(test_object_dir)/vblank-libretro_core_test.o $(test_object_dir)/vblank-libretro_core.o $(test_core_objects)
+	$(CXX) $(CPPFLAGS) -o $@ $^ $(netpacket_test_libs)
 
 # Fixed-step diagnostic executable, never installed as the ordinary core.
-$(build_dir)/libretro_fixed_input_test: libretro_core_test.cpp libretro_core.cpp \
-		$(core_sources) $(core_headers) $(libretro_header) $(libretro_headers) $(generated_tables) $(test_fixtures) | $(build_dir_stamp)
-	$(CXX) $(CPPFLAGS) -DLOTUSGB_TEST_FIXED_FRAME_STEP \
-		-DLOTUSGB_LIBRETRO_TEST_TIMEOUT_MS=250 \
-		-DLOTUSGB_LIBRETRO_TEST_ASSET_DIR=\"$(asset_dir)\" \
-		-o $@ libretro_core_test.cpp libretro_core.cpp $(core_sources) $(netpacket_test_libs)
+$(build_dir)/libretro_fixed_input_test: $(test_object_dir)/fixed-libretro_core_test.o $(test_object_dir)/fixed-libretro_core.o $(test_core_objects)
+	$(CXX) $(CPPFLAGS) -o $@ $^ $(netpacket_test_libs)
 
 $(build_dir)/libretro_rom_runner: libretro_rom_runner.cpp $(libretro_header) include/dynamic_library.hpp | $(build_dir_stamp)
 	$(CXX) $(CPPFLAGS) -o $@ libretro_rom_runner.cpp $(rom_runner_libs)

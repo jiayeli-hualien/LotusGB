@@ -4564,82 +4564,7 @@ void testSerialLifecycle() {
     testMobileInitialization();
 }
 
-int main(int argc, char **argv) {
-    retro_set_environment(environmentCallback);
-    retro_set_video_refresh(videoRefreshCallback);
-    retro_set_audio_sample_batch(audioSampleBatchCallback);
-    retro_set_input_poll(inputPollCallback);
-    retro_set_input_state(inputStateCallback);
-    retro_init();
-    expect(achievementsOptedOut,
-           "core opts out of RetroAchievements support");
-
-#ifdef _WIN32
-    expect(test_platform::initialize(), "initialize Winsock");
-    if (argc == 10 && std::string(argv[1]) == "--netpacket-child") {
-        const auto player = std::stoul(argv[2]);
-        const auto clock = std::stoul(argv[3]);
-        const auto local = std::stoul(argv[4]);
-        const auto peer = std::stoul(argv[5]);
-        const auto count = std::stoul(argv[6]);
-        const auto pace = std::stoul(argv[7]);
-        const auto mode = std::stoul(argv[8]);
-        const auto simultaneous = std::stoul(argv[9]);
-        expect(player <= 1 && clock <= 1 && local > 0 && local <= 65535 &&
-                   peer > 0 && peer <= 65535 && (count == 64 || count == 4096) &&
-                   (pace == 0 || pace == 17 || pace == 33) && mode <= 2 &&
-                   simultaneous <= 1,
-               "valid Netpacket child arguments");
-        const auto socket = test_platform::openChildSocket(local, peer);
-        expect(socket != test_platform::invalidSocket, "open child loopback UDP socket");
-        runNetpacketPairEndpoint(player, clock != 0, socket, count,
-                                 std::chrono::milliseconds(pace),
-                                 static_cast<NetpacketSerialMode>(mode),
-                                 simultaneous != 0);
-    }
-#endif
-    if (argc == 2) {
-        const std::string option = argv[1];
-        bool ok = true;
-        if (option == "--check-serial-d1") {
-            testSerialSession();
-            ok = checkPausedSerialRequests();
-        } else if (option == "--check-serial-d2") {
-            testSerialAdapter();
-            ok = checkPausedSerialRequests();
-        } else if (option == "--check-serial-d3") {
-            testSerialBlocks();
-        } else if (option == "--check-serial-d4") {
-            testSerialLifecycle();
-        } else if (option == "--check-mobile-init") {
-            testMobileInitialization();
-        } else if (option == "--check-normal-to-fast") {
-            checkNormalToFastRestart();
-        } else if (option == "--check-paused-reply") {
-            ok = checkPausedSerialRequests();
-        } else {
-            std::cerr << "Unknown test option: " << option << '\n';
-            ok = false;
-        }
-        retro_deinit();
-        return ok ? EXIT_SUCCESS : EXIT_FAILURE;
-    }
-    if (argc != 1) {
-        expect(argc == 4 && (std::string(argv[1]) == "--tobu-input" || std::string(argv[1]) == "--tobudx-check"),
-               "usage: libretro_core_test [--tobu-input|--tobudx-check ROM OUTPUT_DIR]");
-        try {
-            measureTobuInput(argv[2], argv[3], std::string(argv[1]) == "--tobudx-check");
-        } catch (const std::exception &error) {
-            std::cerr << "Tobu input measurement failed: " << error.what() << '\n';
-            retro_unload_game();
-            retro_deinit();
-            return EXIT_FAILURE;
-        }
-        retro_unload_game();
-        retro_deinit();
-        return EXIT_SUCCESS;
-    }
-
+void testLibretroCore() {
     testLibretroReportsApiAndVideoTiming();
     testLibretroLoadsOptionalBootRomFromSystemDirectory();
     testLibretroLoadsAcid2AndPublishesReferenceFrame();
@@ -4685,22 +4610,123 @@ int main(int argc, char **argv) {
     expect(checkPausedSerialRequests(),
            "SC pauses preserve the pending request and the next reply ID");
     testLibretroNetpacketMidExchangeStallIsNotIdleCompleted();
-    testLibretroNetpacketTwoProcessExchange(64, true, true, NetpacketSerialMode::Dmg);
-    testLibretroNetpacketTwoProcessExchange(4096, false, false, NetpacketSerialMode::Dmg);
-    testLibretroNetpacketTwoProcessExchange(64, true, true, NetpacketSerialMode::CgbNormal);
-    testLibretroNetpacketTwoProcessExchange(64, true, false, NetpacketSerialMode::CgbFast);
-    // Both games arm external clock with role byte 02, then both switch to
-    // internal clock with 01 at the same gate, as in a synchronous
-    // Gold/Silver trade confirmation. Arbitration must still deliver
-    // complementary 02/01 role bytes and an ordered payload stream.
-    testLibretroNetpacketTwoProcessExchange(64, true, true,
-                                            NetpacketSerialMode::CgbNormal, true);
-    testLibretroNetpacketTwoProcessExchange(64, false, true,
-                                            NetpacketSerialMode::CgbFast, true);
-    // Gen 1 uses the same simultaneous role rule.
-    testLibretroNetpacketTwoProcessExchange(64, true, true,
-                                            NetpacketSerialMode::Dmg, true);
+}
 
+// The latency profiles deliberately wait in real time. Keep the long transfer
+// and the two families of short transfers independently runnable in CI.
+void testLibretroPairExchanges(const std::string &group) {
+    const bool all = group.empty();
+    if (all || group == "--pair-dmg")
+        testLibretroNetpacketTwoProcessExchange(64, true, true, NetpacketSerialMode::Dmg);
+    if (all || group == "--pair-long")
+        testLibretroNetpacketTwoProcessExchange(4096, false, false, NetpacketSerialMode::Dmg);
+    if (all || group == "--pair-cgb") {
+        testLibretroNetpacketTwoProcessExchange(64, true, true, NetpacketSerialMode::CgbNormal);
+        testLibretroNetpacketTwoProcessExchange(64, true, false, NetpacketSerialMode::CgbFast);
+        // Both games arm external clock with role byte 02, then both switch to
+        // internal clock with 01 at the same gate, as in a synchronous
+        // Gold/Silver trade confirmation. Arbitration must still deliver
+        // complementary 02/01 role bytes and an ordered payload stream.
+        testLibretroNetpacketTwoProcessExchange(64, true, true,
+                                                NetpacketSerialMode::CgbNormal, true);
+        testLibretroNetpacketTwoProcessExchange(64, false, true,
+                                                NetpacketSerialMode::CgbFast, true);
+    }
+    // Gen 1 uses the same simultaneous role rule.
+    if (all || group == "--pair-dmg")
+        testLibretroNetpacketTwoProcessExchange(64, true, true,
+                                                NetpacketSerialMode::Dmg, true);
+}
+
+int main(int argc, char **argv) {
+    retro_set_environment(environmentCallback);
+    retro_set_video_refresh(videoRefreshCallback);
+    retro_set_audio_sample_batch(audioSampleBatchCallback);
+    retro_set_input_poll(inputPollCallback);
+    retro_set_input_state(inputStateCallback);
+    retro_init();
+    expect(achievementsOptedOut,
+           "core opts out of RetroAchievements support");
+
+#ifdef _WIN32
+    expect(test_platform::initialize(), "initialize Winsock");
+    if (argc == 10 && std::string(argv[1]) == "--netpacket-child") {
+        const auto player = std::stoul(argv[2]);
+        const auto clock = std::stoul(argv[3]);
+        const auto local = std::stoul(argv[4]);
+        const auto peer = std::stoul(argv[5]);
+        const auto count = std::stoul(argv[6]);
+        const auto pace = std::stoul(argv[7]);
+        const auto mode = std::stoul(argv[8]);
+        const auto simultaneous = std::stoul(argv[9]);
+        expect(player <= 1 && clock <= 1 && local > 0 && local <= 65535 &&
+                   peer > 0 && peer <= 65535 && (count == 64 || count == 4096) &&
+                   (pace == 0 || pace == 17 || pace == 33) && mode <= 2 &&
+                   simultaneous <= 1,
+               "valid Netpacket child arguments");
+        const auto socket = test_platform::openChildSocket(local, peer);
+        expect(socket != test_platform::invalidSocket, "open child loopback UDP socket");
+        runNetpacketPairEndpoint(player, clock != 0, socket, count,
+                                 std::chrono::milliseconds(pace),
+                                 static_cast<NetpacketSerialMode>(mode),
+                                 simultaneous != 0);
+    }
+#endif
+    if (argc == 2) {
+        const std::string option = argv[1];
+        if (option == "--core" || option == "--pair-dmg" ||
+            option == "--pair-cgb" || option == "--pair-long") {
+            if (option == "--core")
+                testLibretroCore();
+            else
+                testLibretroPairExchanges(option);
+            retro_unload_game();
+            retro_deinit();
+            std::cout << "Libretro adapter test group passed: " << option << '\n';
+            return EXIT_SUCCESS;
+        }
+        bool ok = true;
+        if (option == "--check-serial-d1") {
+            testSerialSession();
+            ok = checkPausedSerialRequests();
+        } else if (option == "--check-serial-d2") {
+            testSerialAdapter();
+            ok = checkPausedSerialRequests();
+        } else if (option == "--check-serial-d3") {
+            testSerialBlocks();
+        } else if (option == "--check-serial-d4") {
+            testSerialLifecycle();
+        } else if (option == "--check-mobile-init") {
+            testMobileInitialization();
+        } else if (option == "--check-normal-to-fast") {
+            checkNormalToFastRestart();
+        } else if (option == "--check-paused-reply") {
+            ok = checkPausedSerialRequests();
+        } else {
+            std::cerr << "Unknown test option: " << option << '\n';
+            ok = false;
+        }
+        retro_deinit();
+        return ok ? EXIT_SUCCESS : EXIT_FAILURE;
+    }
+    if (argc != 1) {
+        expect(argc == 4 && (std::string(argv[1]) == "--tobu-input" || std::string(argv[1]) == "--tobudx-check"),
+               "usage: libretro_core_test [--tobu-input|--tobudx-check ROM OUTPUT_DIR]");
+        try {
+            measureTobuInput(argv[2], argv[3], std::string(argv[1]) == "--tobudx-check");
+        } catch (const std::exception &error) {
+            std::cerr << "Tobu input measurement failed: " << error.what() << '\n';
+            retro_unload_game();
+            retro_deinit();
+            return EXIT_FAILURE;
+        }
+        retro_unload_game();
+        retro_deinit();
+        return EXIT_SUCCESS;
+    }
+
+    testLibretroCore();
+    testLibretroPairExchanges("");
 
     retro_unload_game();
     retro_deinit();

@@ -38,9 +38,9 @@ jobs:
     outputs:
       suites: ${{ steps.select.outputs.suites }}
       platforms: ${{ steps.select.outputs.platforms }}
+      sanitizers: ${{ steps.select.outputs.sanitizers }}
     steps:
       - uses: actions/checkout@v7
-        if: github.event_name == 'pull_request'
         with:
           fetch-depth: 2
       - id: select
@@ -49,8 +49,7 @@ jobs:
             python3 tools/test_ci_matrix.py
             python3 tools/ci_matrix.py >> "$GITHUB_OUTPUT"
           else
-            echo 'suites=["gb","gba"]' >> "$GITHUB_OUTPUT"
-            echo 'platforms=false' >> "$GITHUB_OUTPUT"
+            python3 tools/ci_matrix.py --all >> "$GITHUB_OUTPUT"
           fi
 
   platforms:
@@ -113,19 +112,38 @@ jobs:
   sanitizers:
     needs: scope
     if: contains(needs.scope.outputs.suites, 'gb') || contains(needs.scope.outputs.suites, 'gba')
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: ${{ fromJSON(needs.scope.outputs.sanitizers) }}
     runs-on: ubuntu-latest
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 300M
+      ASAN_OPTIONS: detect_leaks=0:quarantine_size_mb=16
+      SANITIZER_SUITE: ${{ matrix.suite }}
     steps:
       - uses: actions/checkout@v7
-      - name: Build and test GB core with UBSan and ASan
-        if: contains(needs.scope.outputs.suites, 'gb')
-        env:
-          ASAN_OPTIONS: detect_leaks=0:quarantine_size_mb=16
-        run: make -j"$(nproc)" test-gb SANITIZE=1
-      - name: Build and test GBA core with UBSan and ASan
-        if: contains(needs.scope.outputs.suites, 'gba')
-        env:
-          ASAN_OPTIONS: detect_leaks=0:quarantine_size_mb=16
-        run: make -j"$(nproc)" test-gba SANITIZE=1
+      - uses: actions/cache@v4
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: linux-sanitizer-ccache-v1-${{ matrix.suite }}-${{ github.sha }}
+          restore-keys: linux-sanitizer-ccache-v1-${{ matrix.suite }}-
+      - name: Enable compiler cache
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ccache
+          echo "/usr/lib/ccache" >> "$GITHUB_PATH"
+      - name: Build and test selected core with UBSan and ASan
+        run: |
+          if [[ "$SANITIZER_SUITE" == gb ]]; then
+            make -j"$(nproc)" test-gb SANITIZE=1 GB_LIBRETRO_TEST_ARGS=--core
+          else
+            make -j"$(nproc)" "test-$SANITIZER_SUITE" SANITIZE=1
+          fi
+      - name: Cache statistics
+        if: always()
+        run: ccache -s >> "$GITHUB_STEP_SUMMARY"
 
   build-and-test:
     needs: [lint, scope, regression, platforms, sanitizers]
