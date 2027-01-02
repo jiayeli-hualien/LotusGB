@@ -121,9 +121,7 @@ delay test requires core-v0.1.6 or later.
 Representative Japanese trades are verified with the 0.4.0 protocol:
 Crystal (rev 0) ↔ Gold (Rev 1) in both host directions, Red ↔ Green,
 Gold ↔ Gold and Crystal ↔ Crystal, each with checksum and headless cold-reload
-checks (fresh-process reload on both sides). Frontend/Windows sessions
-reopening both saves after a manual Japanese trade are not yet confirmed
-and are not claimed. Silver trades passed with a prepared save copy; native-progress
+checks (fresh-process reload on both sides). Silver trades passed with a prepared save copy; native-progress
 Silver, Blue and Yellow saves are still being prepared, so those pairs are not yet listed as verified;
 same-language pairs that pass the core compatibility checks are
 expected to connect normally, within the supported generations,
